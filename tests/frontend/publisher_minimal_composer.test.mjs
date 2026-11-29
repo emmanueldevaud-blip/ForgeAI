@@ -533,6 +533,8 @@ console.log('19. Story : barre façon Instagram et palette de stickers, Reel inc
   for (const kind of ['emoji', 'mention', 'hashtag', 'date', 'time']) {
     assert.match(html, new RegExp(`data-sticker="${kind}"`), `sticker ${kind} proposé`);
   }
+  assert.match(html, /data-sticker="hashtag"\s+data-value="jepepagtrail"/, 'raccourci #jepepagtrail dans le menu');
+  assert.match(html, /#jepepagtrail<\/button>/, 'libellé lisible du raccourci');
   const css = read('src/public/css/publisher.css');
   assert.match(css, /\.pmc-toolbar\s*\{/, 'barre haute stylée');
   assert.match(css, /\.pmc-sticker-palette\[hidden\]\s*\{/, 'palette masquable');
@@ -549,6 +551,7 @@ console.log('20. Stickers locaux : calques texte avec pastille, limite de 3 resp
   const { PublisherMinimalComposer, stickerText } = loadComposer(makeStore([]));
   assert.equal(stickerText('mention'), '@');
   assert.equal(stickerText('hashtag'), '#');
+  assert.equal(stickerText('hashtag', 'jepepagtrail'), '#jepepagtrail', 'raccourci hashtag complet');
   assert.equal(stickerText('emoji', '🔥'), '🔥');
   assert.equal(stickerText('date', new Date(2026, 10, 27)), '27/11/2026');
   assert.match(stickerText('time', new Date(2026, 10, 27, 9, 5)), /^\d{2}:\d{2}$/, 'heure courte');
@@ -641,6 +644,99 @@ console.log('23. Outils et placeholder repliés à l’arrivée, dépliés seule
   composer._toggleTextTools(true);
   assert.match(composer.element.innerHTML, /data-pmc-sticker-palette[^>]*\shidden/, 'exclusion mutuelle des palettes');
   assert.doesNotMatch(composer.element.innerHTML, /pmc-overlay--dormant/, 'Aa rouvre le placeholder');
+}
+
+console.log('24. Aucun cadre/poignée de sélection avant Aa ou sticker');
+{
+  const store = makeStore(makeMedia().slice(0, 1));
+  const { PublisherMinimalComposer } = loadComposer(store, { createElement: () => makeElement() });
+  const composer = new PublisherMinimalComposer({ format: 'story' });
+  composer.mount({ appendChild(el) { el.parentNode = this; } });
+  const css = read('src/public/css/publisher.css');
+  assert.match(css, /\.pmc-overlay--dormant\.active \.pmc-handle[\s\S]*?display:\s*none/, 'poignées masquées en CSS sur calque dormant');
+  assert.match(css, /\.pmc-overlay-actions\[hidden\]\s*\{\s*display:\s*none/, 'barre d’actions masquée en CSS');
+  assert.match(composer.element.innerHTML, /data-pmc-overlay-actions[^>]*\shidden/, 'barre d’actions absente à l’arrivée');
+  assert.match(composer.element.innerHTML, /class="pmc-overlay-actions pmc-overlay--slot-\d+"[^>]*\shidden/, 'barre pas active à l’arrivée');
+  assert.doesNotMatch(composer.element.innerHTML, /class="[^"]*pmc-overlay--dormant[^"]*\bactive\b/, 'calque dormant pas actif');
+  assert.equal(composer._isLayerDormant(0), true, 'calque vide dormant à l’arrivée');
+
+  composer.element.querySelector('[data-action="pmc-tool-text"]').click();
+  assert.doesNotMatch(composer.element.innerHTML, /data-pmc-overlay-actions[^>]*\shidden/, 'barre visible après Aa');
+  assert.match(composer.element.innerHTML, /class="pmc-overlay pmc-overlay--layer[^"]*\bactive\b/, 'calque actif après Aa');
+  assert.equal(composer._isLayerDormant(0), false, 'calque réveillé par Aa');
+
+  composer.element.querySelector('[data-action="pmc-tool-text"]').click();
+  assert.match(composer.element.innerHTML, /data-pmc-overlay-actions[^>]*\shidden/, 'barre repliée quand Aa referme');
+  composer.element.querySelector('[data-action="pmc-stickers"]').click();
+  assert.equal(composer.stickersOpen, true);
+  assert.equal(composer._isLayerDormant(0), false, 'calque réveillé par la palette stickers');
+  assert.equal(composer.element.querySelector('[data-pmc-overlay-actions]').hidden, false, 'barre révélée par stickers');
+}
+
+console.log('25. Sticker # : curseur après le préfixe, raccourci #jepepagtrail');
+{
+  const { PublisherMinimalComposer } = loadComposer(makeStore(makeMedia().slice(0, 1)), {
+    createElement: () => makeElement(),
+  });
+  const composer = new PublisherMinimalComposer({ format: 'story' });
+  composer.mount({ appendChild(el) { el.parentNode = this; } });
+  const focusCalls = [];
+  const originalFocusLayer = composer._focusLayer.bind(composer);
+  composer._focusLayer = (index, caret) => {
+    focusCalls.push({ index, caret });
+    return originalFocusLayer(index, caret);
+  };
+  composer._addSticker('hashtag');
+  assert.equal(composer.layers[0].text, '#');
+  assert.deepEqual(focusCalls.at(-1), { index: 0, caret: 1 }, 'curseur après #');
+  composer._addSticker('hashtag', 'jepepagtrail');
+  assert.equal(composer.layers[1].text, '#jepepagtrail');
+  assert.deepEqual(focusCalls.at(-1), { index: 1, caret: '#jepepagtrail'.length }, 'curseur en fin de raccourci');
+
+  // Placement réel du curseur dans le contenteditable (Range/Selection).
+  const offsets = [];
+  const doc = {
+    createElement: () => makeElement(),
+    createRange() {
+      const range = {
+        setStart(node, offset) { range.offset = offset; },
+        collapse() {},
+      };
+      return range;
+    },
+  };
+  const previousWindow = globalThis.window;
+  globalThis.window = {
+    getSelection() {
+      return {
+        removeAllRanges() {},
+        addRange(range) { offsets.push(range.offset); },
+      };
+    },
+  };
+  try {
+    const text = '#jepepagtrail';
+    const layer = {
+      textContent: text,
+      firstChild: { nodeType: 3, textContent: text },
+      ownerDocument: doc,
+      focused: false,
+      focus() { this.focused = true; },
+    };
+    composer.element = {
+      querySelector(selector) {
+        return selector.includes('[data-pmc-layer-text') ? layer : null;
+      },
+    };
+    composer._focusLayer(0, 1);
+    assert.equal(layer.focused, true);
+    assert.equal(offsets.at(-1), 1, 'curseur placé juste après #');
+    composer._focusLayer(0, text.length);
+    assert.equal(offsets.at(-1), text.length, 'curseur placé en fin de hashtag');
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
 }
 
 console.log('\nCompositeur minimal (médias multiples + calques de texte) OK.');

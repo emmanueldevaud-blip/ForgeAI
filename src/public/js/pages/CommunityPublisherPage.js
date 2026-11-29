@@ -19,7 +19,7 @@ import { createPublisherCaptionEditor } from '../components/PublisherCaptionEdit
 import { createPublisherPreview } from '../components/PublisherPreview.js?v=6';
 import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=11';
 import { createPublisherPostEditor } from '../editors/PublisherPostEditor.js?v=3';
-import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=16';
+import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=18';
 import { storySlidesReady } from '../services/storyPublishPipeline.js?v=4';
 
 /**
@@ -511,6 +511,13 @@ export class CommunityPublisherPage {
   _renderStep() {
     if (this._renderedStep === this.currentStep) {
       return;
+    }
+    // L'aperçu musical est un <audio> détaché du DOM : remplacer le contenu
+    // de l'étape ne suffit pas à couper le son. Détruire le composant sortant
+    // appelle _stopPreview() et désabonne son écoute du store.
+    if (this.currentStep !== 'music' && this.musicStep) {
+      this.musicStep.destroy();
+      this.musicStep = null;
     }
     this._renderedStep = this.currentStep;
     const content = this.element.querySelector('[data-step-content]');

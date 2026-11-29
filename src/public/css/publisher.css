@@ -2273,6 +2273,7 @@
   cursor: pointer;
   font-size: 17px;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .pmc-sticker-btn:hover { background: rgba(255, 255, 255, 0.2); }
@@ -2461,6 +2462,10 @@
   pointer-events: auto;
 }
 
+/* La barre d'actions suit le même état dormant que le calque : absente à
+   l'arrivée sur le Composer, visible seulement après Aa ou un sticker. */
+.pmc-overlay-actions[hidden] { display: none; }
+
 .pmc-overlay-btn {
   min-width: 32px;
   min-height: 32px;
@@ -2529,6 +2534,13 @@
 
 .pmc-overlay.active .pmc-move-handle { display: block; }
 .pmc-move-handle::before { content: '✥'; }
+
+/* Avant Aa/sticker, le premier calque vide est « dormant » : même s'il est
+   actif, aucune poignée ni poignée de déplacement ne doit apparaître. */
+.pmc-overlay--dormant.active .pmc-handle,
+.pmc-overlay--dormant.active .pmc-move-handle,
+.pmc-overlay--dormant .pmc-handle,
+.pmc-overlay--dormant .pmc-move-handle { display: none; }
 
 /* Mini-barre d'outils : couleurs, polices, G/I/S, alignement et fond.
    Elle suit le calque actif, reste dans la largeur de la photo et ne défile pas. */

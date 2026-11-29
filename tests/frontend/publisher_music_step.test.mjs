@@ -51,6 +51,8 @@ const LEGACY_5_STEPS = ['media', 'adjust', 'caption', 'preview', 'publish'];
   check('T1: _getStepContent case music', /case 'music':\s*return '<div class="publisher-music-host" data-music-host><\/div>'/.test(pageSrc));
   check('T1: _bindStepEvents case music', /case 'music':\s*this\._mountMusicStep\(\);/.test(pageSrc));
   check('T1: _mountMusicStep present', /_mountMusicStep\(\)\s*\{/.test(pageSrc));
+  check('T1: sortie d etape detruit le step (coupe l aperçu)',
+    /_renderStep\(\)[\s\S]*?this\.musicStep\.destroy\(\)/.test(pageSrc));
 }
 
 // ---------- T2 : Composer sans musique ----------
@@ -253,6 +255,42 @@ function makeEl() {
   check('T4b: lecture locale sans URL injectée dans draft.music', JSON.stringify(store.draft) === before);
   check('T4b: URL mémorisée en mémoire uniquement', step._previews.get('a1') === 'https://audio.example/a.mp3');
   step.destroy();
+}
+
+// ---------- T4c : sortie du composant = aperçu audio coupé ----------
+{
+  console.log('T4c: destroy()/_stopPreview() met en pause le lecteur d aperçu');
+  const previousDocument = globalThis.document;
+  const players = [];
+  globalThis.document = {
+    createElement(tag) {
+      const player = {
+        tagName: tag, preload: '', src: '', paused: false, pauseCalls: 0,
+        addEventListener() {},
+        play() { this.paused = false; return Promise.resolve(); },
+        pause() { this.paused = true; this.pauseCalls += 1; },
+      };
+      players.push(player);
+      return player;
+    },
+  };
+  try {
+    sharedStore.draft = { music: { trackId: null }, design: {} };
+    const step = new PublisherMusicStep({ searchInstagramMusic: async () => ({ items: [] }) });
+    const host = makeEl();
+    step.mount(host);
+    step._togglePreview({ audio_id: 'a1', download_url: 'https://audio.example/a.mp3' });
+    check('T4c: aperçu démarré (lecteur créé hors DOM)', players.length === 1 && players[0].paused === false);
+    step._stopPreview();
+    check('T4c: _stopPreview() appelle pause()', players[0].pauseCalls === 1 && players[0].paused === true);
+    check('T4c: _stopPreview() libère la référence', step._audio === null && step._previewTrackId === null);
+    step._togglePreview({ audio_id: 'a1', download_url: 'https://audio.example/a.mp3' });
+    step.destroy();
+    check('T4c: destroy() coupe aussi le lecteur en cours', players[1].pauseCalls === 1 && players[1].paused === true);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
 }
 
 // ---------- T5 : persistance publisherDraftService (API) ----------

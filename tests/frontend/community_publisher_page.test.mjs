@@ -66,7 +66,7 @@ const documentStub = { createElement: () => makeFake() };
 // --- Stubs store / services / createurs ---
 const calls = {
   nextStep: 0, prevStep: 0, publish: 0, saveDraft: 0, routerNavigate: null,
-  pickerMounted: false, prepareFormat: null, clearCurrent: 0,
+  pickerMounted: false, prepareFormat: null, clearCurrent: 0, musicDestroyed: 0,
 };
 const listeners = new Set();
 const publisherStoreStub = {
@@ -141,7 +141,11 @@ const createPublisherPreviewStub = () => ({ mount: () => {}, destroy: () => {} }
 const createPublisherMinimalComposerStub = () => ({ mount: () => {}, destroy: () => {}, save: async () => true });
 const createPublisherMusicStepStub = () => {
   calls.musicMounted = true;
-  return { mount: () => {}, destroy: () => {} };
+  return {
+    destroyed: false,
+    mount: () => {},
+    destroy() { this.destroyed = true; calls.musicDestroyed += 1; },
+  };
 };
 const routerStub = { navigate: (to) => { calls.routerNavigate = to; } };
 
@@ -315,6 +319,27 @@ function makePage() {
     publisherStoreStub.ui.currentStep === 'music' && page.currentStep === 'music'
     && page._renderedStep === 'music');
   page.destroy();
+  publisherStoreStub.draft.format = 'post';
+  publisherStoreStub.ui.currentStep = 'media';
+  publisherStoreStub._notify();
+}
+
+{
+  console.log('T6b: quitter l etape Musique detruit le composant (stopPreview)');
+  publisherStoreStub.draft.format = 'story';
+  publisherStoreStub.ui.currentStep = 'music';
+  calls.musicDestroyed = 0;
+  const page = new CommunityPublisherPage(routerStub, { format: 'story' });
+  publisherStoreStub._notify();
+  page.render();
+  const music = page.musicStep;
+  check('T6b: musicStep monte a l entree de l etape', music !== null && music.destroyed === false);
+  publisherStoreStub.ui.currentStep = 'caption';
+  publisherStoreStub._notify();
+  check('T6b: sortie music -> caption detruit musicStep (audio coupe)', music.destroyed === true && page.musicStep === null);
+  check('T6b: etape caption rendue', page._renderedStep === 'caption');
+  page.destroy();
+  check('T6b: destroy page ne double pas la destruction', music.destroyed === true && page.musicStep === null);
   publisherStoreStub.draft.format = 'post';
   publisherStoreStub.ui.currentStep = 'media';
   publisherStoreStub._notify();

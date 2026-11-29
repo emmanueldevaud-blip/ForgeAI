@@ -128,7 +128,10 @@ function clamp(value, min, max) {
 export function stickerText(kind, arg) {
   if (kind === 'emoji') return EMOJI_STICKERS.includes(String(arg)) ? String(arg) : '';
   if (kind === 'mention') return '@';
-  if (kind === 'hashtag') return '#';
+  if (kind === 'hashtag') {
+    const tag = String(arg ?? '').replace(/^#+/, '').trim();
+    return tag ? `#${tag}` : '#';
+  }
   const now = arg instanceof Date && !Number.isNaN(arg.getTime()) ? arg : new Date();
   if (kind === 'date') {
     return new Intl.DateTimeFormat('fr-FR', {
@@ -428,6 +431,8 @@ export class PublisherMinimalComposer {
         <span class="pmc-sticker-group">
           <button type="button" class="pmc-sticker-btn" data-sticker="mention" aria-label="Mention" ${full ? 'disabled' : ''}>@</button>
           <button type="button" class="pmc-sticker-btn" data-sticker="hashtag" aria-label="Hashtag" ${full ? 'disabled' : ''}>#</button>
+          <button type="button" class="pmc-sticker-btn pmc-sticker-btn--tag" data-sticker="hashtag"
+                  data-value="jepepagtrail" aria-label="Hashtag #jepepagtrail" ${full ? 'disabled' : ''}>#jepepagtrail</button>
           <button type="button" class="pmc-sticker-btn" data-sticker="date" aria-label="Date du jour" ${full ? 'disabled' : ''}>📅</button>
           <button type="button" class="pmc-sticker-btn" data-sticker="time" aria-label="Heure actuelle" ${full ? 'disabled' : ''}>🕒</button>
         </span>
@@ -448,14 +453,20 @@ export class PublisherMinimalComposer {
    * Une seule barre d'actions tactile suit le calque actif (ordre + suppression).
    * Le panneau latéral ne contient aucun champ de saisie.
    */
+  /** Un calque vide reste « dormant » tant qu'aucun outil texte/sticker n'a été ouvert. */
+  _isLayerDormant(index) {
+    const layer = this.layers[index];
+    return !layer || (!cleanText(layer.text) && !this.textToolsOpen && !this.stickersOpen);
+  }
+
   _renderOverlays() {
     return this.layers.map((layer, index) => {
       const text = cleanText(layer.text);
       const slot = asLayerSlot(layer.id) ?? index;
       const active = index === this.activeLayerIndex;
-      // Tant que Aa n'a pas été tapé, un calque vide reste invisible : ni
-      // placeholder « Touchez pour écrire », ni cadre d'édition.
-      const dormant = !text && !this.textToolsOpen;
+      // Tant que Aa ou la palette de stickers n'a pas été tapé, un calque vide
+      // reste invisible : ni placeholder, ni cadre, ni poignées de sélection.
+      const dormant = this._isLayerDormant(index);
       // Poignées sur tous les calques ; seules celles du calque actif sont
       // affichées en CSS. Ainsi un changement de sélection n'a pas à reconstruire
       // le DOM (le focus du texte reste intact). Le Reel est exclu : son rendu
@@ -464,7 +475,7 @@ export class PublisherMinimalComposer {
         ? `<span class="pmc-move-handle" data-pmc-move contenteditable="false" aria-hidden="true"></span>`
           + CORNERS.map((corner) => `<span class="pmc-handle pmc-handle--${corner}" data-pmc-handle data-corner="${corner}" contenteditable="false" aria-hidden="true"></span>`).join('')
         : '';
-      return `<div class="pmc-overlay pmc-overlay--layer pmc-overlay--slot-${slot}${text ? '' : ' pmc-overlay--placeholder'}${dormant ? ' pmc-overlay--dormant' : ''}${active ? ' active' : ''}"
+      return `<div class="pmc-overlay pmc-overlay--layer pmc-overlay--slot-${slot}${text ? '' : ' pmc-overlay--placeholder'}${dormant ? ' pmc-overlay--dormant' : ''}${active && !dormant ? ' active' : ''}"
                 data-pmc-overlay data-layer-index="${index}" data-index="${index}"
                 data-pmc-layer-text="${index}"
                 ${index === 0 ? 'data-pmc-text ' : ''}contenteditable="true" spellcheck="false"
@@ -515,9 +526,10 @@ export class PublisherMinimalComposer {
   _renderLayerActions() {
     const index = this.activeLayerIndex;
     const slot = asLayerSlot(this.layers[index]?.id) ?? index;
-    return `<div class="pmc-overlay-actions pmc-overlay--slot-${slot} active"
+    const dormant = this._isLayerDormant(index);
+    return `<div class="pmc-overlay-actions pmc-overlay--slot-${slot}${dormant ? '' : ' active'}"
                 data-pmc-overlay-actions data-layer-index="${index}" data-index="${index}"
-                style="z-index:${20 + this.layers.length}">
+                ${dormant ? 'hidden' : ''} style="z-index:${20 + this.layers.length}">
         <div class="pmc-action-row">
           <button type="button" class="pmc-overlay-btn" data-action="pmc-layer-up" data-index="${index}"
                   aria-label="Monter le calque ${index + 1}" ${index === this.layers.length - 1 ? 'disabled' : ''}>↑</button>
@@ -756,7 +768,9 @@ export class PublisherMinimalComposer {
   _refreshLayerState() {
     const index = this.activeLayerIndex;
     Array.from(this.element?.querySelectorAll?.('[data-pmc-overlay]') || []).forEach((node, nodeIndex) => {
-      node.classList?.toggle?.('active', nodeIndex === index);
+      const dormant = this._isLayerDormant(nodeIndex);
+      node.classList?.toggle?.('active', nodeIndex === index && !dormant);
+      node.classList?.toggle?.('pmc-overlay--dormant', dormant);
     });
     Array.from(this.element?.querySelectorAll?.('[data-pmc-layer-chip]') || []).forEach((node, nodeIndex) => {
       node.classList?.toggle?.('active', nodeIndex === index);
@@ -768,7 +782,9 @@ export class PublisherMinimalComposer {
     const actions = this.element?.querySelector?.('[data-pmc-overlay-actions]');
     if (actions) {
       const slot = asLayerSlot(this.layers[index]?.id) ?? index;
-      actions.className = `pmc-overlay-actions pmc-overlay--slot-${slot} active`;
+      const dormant = this._isLayerDormant(index);
+      actions.hidden = dormant;
+      actions.className = `pmc-overlay-actions pmc-overlay--slot-${slot}${dormant ? '' : ' active'}`;
       actions.dataset.index = String(index);
       actions.dataset.layerIndex = String(index);
       const up = actions.querySelector?.('[data-action="pmc-layer-up"]');
@@ -908,10 +924,26 @@ export class PublisherMinimalComposer {
     win.addEventListener('pointercancel', end);
   }
 
-  /** Donne le focus au texte éditable d'un calque (clavier mobile). */
-  _focusLayer(index) {
+  /** Donne le focus au texte éditable d'un calque (clavier mobile).
+   *  `caret` place le curseur après le préfixe saisi (# / @), pas devant. */
+  _focusLayer(index, caret = null) {
     const node = this.element?.querySelector?.(`[data-pmc-layer-text="${index}"]`);
-    node?.focus?.();
+    if (!node) return node;
+    node.focus?.();
+    if (caret === null) return node;
+    const doc = node.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    const win = typeof window !== 'undefined' ? window : null;
+    if (!doc?.createRange || !win?.getSelection) return node;
+    const first = node.firstChild;
+    const textNode = first && first.nodeType === 3 ? first : null;
+    const text = String(textNode?.textContent ?? node?.textContent ?? '');
+    const offset = Math.max(0, Math.min(Number.isFinite(caret) ? caret : text.length, text.length));
+    const range = doc.createRange();
+    range.setStart(textNode || node, offset);
+    range.collapse(true);
+    const selection = win.getSelection();
+    selection?.removeAllRanges?.();
+    selection?.addRange?.(range);
     return node;
   }
 
@@ -934,6 +966,7 @@ export class PublisherMinimalComposer {
     const button = this.element?.querySelector?.('[data-action="pmc-stickers"]');
     button?.setAttribute?.('aria-expanded', String(this.stickersOpen));
     if (this.stickersOpen) this._toggleTextTools(false);
+    this._refreshLayerState();
   }
 
   /** Un sticker est un simple calque texte avec style de pastille claire. */
@@ -941,17 +974,23 @@ export class PublisherMinimalComposer {
     if (this.format !== 'story') return false;
     const text = stickerText(kind, value);
     if (!text) return false;
+    // Le curseur doit arriver APRÈS le préfixe saisi, sinon la première lettre
+    // tapée repousse le `#` et casse le hashtag. Le raccourci '#jepepagtrail'
+    // place le curseur en fin de texte pour laisser enchaîner directement.
+    const prefixed = kind === 'mention' || kind === 'hashtag';
+    const caret = prefixed ? (value ? text.length : 1) : null;
     const added = this._addLayer({
       text,
       style: { ...STICKER_STYLE },
-      focus: kind === 'mention' || kind === 'hashtag',
+      focus: prefixed,
+      caret,
     });
     if (added) this._toggleStickers(false);
     return added;
   }
 
   /** Ajoute un calque libre, sans dépasser la limite de 3. */
-  _addLayer({ text = '', style = null, focus = true } = {}) {
+  _addLayer({ text = '', style = null, focus = true, caret = null } = {}) {
     this._syncTextsFromDom();
     // Un calque vide (le premier au montage) est réutilisé : un sticker posé
     // avant toute frappe ne gaspille pas une des 3 places.
@@ -961,7 +1000,7 @@ export class PublisherMinimalComposer {
       this.layers[empty].style = style ? normalizeStyle(style) : { ...DEFAULT_STYLE };
       this.activeLayerIndex = empty;
       this._render();
-      if (focus) this._focusLayer(empty);
+      if (focus) this._focusLayer(empty, caret);
       this._writeDesign();
       return true;
     }
@@ -975,7 +1014,7 @@ export class PublisherMinimalComposer {
     });
     this.activeLayerIndex = this.layers.length - 1;
     this._render();
-    if (focus) this._focusLayer(this.activeLayerIndex);
+    if (focus) this._focusLayer(this.activeLayerIndex, caret);
     this._writeDesign();
     return true;
   }
@@ -1017,6 +1056,7 @@ export class PublisherMinimalComposer {
         handles.forEach((handle) => node.appendChild(handle));
       }
       node.classList?.toggle?.('pmc-overlay--placeholder', !text);
+      node.classList?.toggle?.('pmc-overlay--dormant', this._isLayerDormant(index));
     };
     if (overlays.length) overlays.forEach((node, index) => apply(node, index));
     else apply(this.element?.querySelector?.('[data-pmc-overlay]'), 0);

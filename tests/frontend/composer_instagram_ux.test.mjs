@@ -138,7 +138,7 @@ console.log('3. Câblage et styles');
   assert.match(component, /function isTouchLayout\(\)/);
   assert.match(component, /addEventListener\?\.\('pointerdown'/);
   const pageSrc = read('src/public/js/pages/CommunityPublisherPage.js');
-  assert.match(pageSrc, /PublisherMinimalComposer\.js\?v=16/);
+  assert.match(pageSrc, /PublisherMinimalComposer\.js\?v=18/);
   assert.match(pageSrc, /PublisherMusicStep\.js\?v=11/);
   assert.match(pageSrc, /waitForPublishJobs\(jobIds\)/, 'le vrai statut du job est vérifié avant succès');
   assert.match(pageSrc, /Instagram n'est pas connecté/, 'préflight Meta explicite avant publication');
@@ -161,13 +161,13 @@ console.log('3. Câblage et styles');
   assert.match(cssMobile, /height: 100dvh/, 'picker iPhone suit le viewport visible');
   assert.match(cssMobile, /width: min\(100%, 16dvh\)/, 'aperçu Story compact après sélection');
   const index = read('src/public/index.html');
-  assert.match(index, /publisher\.css\?v=34/);
+  assert.match(index, /publisher\.css\?v=36/);
   assert.match(index, /api\.js\?v=3/);
-  assert.match(index, /app-erp\.js\?v=179/);
+  assert.match(index, /app-erp\.js\?v=182/);
   const appSrc = read('src/public/js/app-erp.js');
   assert.match(appSrc, /CommunityManagerCalendarPage\.js\?v=16/, 'import Calendar rafraîchi après correction');
   const swSrc = read('src/public/sw.js');
-  assert.match(swSrc, /forgeai-static-v38/, 'cache static purgé après correction');
+  assert.match(swSrc, /forgeai-static-v41/, 'cache static purgé après correction');
   assert.match(swSrc, /fetch\(request, \{ cache: 'reload' \}\)/, 'revalidation SW sans 304 périmé');
 }
 

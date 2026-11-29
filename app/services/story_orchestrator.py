@@ -753,12 +753,12 @@ class StoryOrchestrator:
         if status:
             query = query.where(StoryDraft.status == status)
         query = query.order_by(StoryDraft.created_at.desc())
-        total = (await self.db.execute(
-            select(sa.func.count(StoryDraft.id)).where(StoryDraft.athlete_id == athlete.id)
-            if not status else select(sa.func.count(StoryDraft.id)).where(
-                StoryDraft.athlete_id == athlete.id, StoryDraft.status == status
-            )
-        )).scalar() or 0
+        count_query = select(func.count(StoryDraft.id)).where(
+            StoryDraft.athlete_id == athlete.id
+        )
+        if status:
+            count_query = count_query.where(StoryDraft.status == status)
+        total = (await self.db.execute(count_query)).scalar() or 0
         query = query.offset((page - 1) * page_size).limit(page_size)
         rows = (await self.db.execute(query)).scalars().all()
         return {

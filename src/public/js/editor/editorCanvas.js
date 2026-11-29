@@ -39,8 +39,7 @@ export class EditorCanvas {
     this.canvas.setAttribute('data-editor-canvas', '1');
     container.appendChild(this.canvas);
     this.ctx = this.canvas.getContext('2d');
-    this._measureCanvas = document.createElement('canvas');
-    this._mctx = this._measureCanvas.getContext('2d');
+    this._ensureMeasureCtx();
     if (typeof ResizeObserver !== 'undefined') {
       this._ro = new ResizeObserver(() => this.requestRender());
       this._ro.observe(container);
@@ -215,10 +214,40 @@ export class EditorCanvas {
     ctx.restore();
   }
 
+  /**
+   * Contexte de mesure texte, créé à la demande.
+   *
+   * L'export Story construit un `EditorCanvas` hors écran qui n'est jamais
+   * `mount()`é : `_mctx` restait donc null et `ctx.font = font` plantait sur
+   * Safari/iOS dès qu'une slide contenait du texte. On initialise paresseusement
+   * le canvas de mesure, avec un repli approximatif hors navigateur.
+   */
+  _ensureMeasureCtx() {
+    if (this._mctx) return this._mctx;
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      const canvas = document.createElement('canvas');
+      const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+      if (ctx) {
+        this._measureCanvas = canvas;
+        this._mctx = ctx;
+        return ctx;
+      }
+    }
+    // Repli pour les tests Node / canvas indisponible : mesure approximative.
+    this._mctx = {
+      font: '',
+      measureText(text) {
+        const size = Number(String(this.font).match(/(\d+(?:\.\d+)?)px/)?.[1] || 32);
+        return { width: String(text ?? '').length * size * 0.6 };
+      },
+    };
+    return this._mctx;
+  }
+
   textMetrics(el) {
     const font = `${el.italic ? 'italic ' : ''}${el.bold ? 'bold ' : ''}${el.size || 32}px ${el.font || 'Arial'}`;
     const lineH = (el.size || 32) * 1.25;
-    const ctx = this._mctx;
+    const ctx = this._ensureMeasureCtx();
     ctx.font = font;
     const maxWidth = Math.max(20, el.w);
     const paragraphs = String(el.text ?? '').split('\n');

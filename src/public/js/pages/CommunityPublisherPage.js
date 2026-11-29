@@ -11,7 +11,7 @@
  */
 
 import { publisherStore } from '../stores/publisherStore.js';
-import { publisherDraftService } from '../services/publisherDraftService.js?v=7';
+import { publisherDraftService } from '../services/publisherDraftService.js?v=8';
 import { getMetaSettings } from '../services/adminApi.js';
 import { getInstagramConnectionStatus, getSuggestedPhotosForActivity } from '../services/sportApi.js?v=20';
 import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=3';
@@ -20,7 +20,7 @@ import { createPublisherPreview } from '../components/PublisherPreview.js?v=5';
 import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=11';
 import { createPublisherPostEditor } from '../editors/PublisherPostEditor.js?v=3';
 import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=16';
-import { storySlidesReady } from '../services/storyPublishPipeline.js?v=2';
+import { storySlidesReady } from '../services/storyPublishPipeline.js?v=3';
 
 /**
  * Métadonnées des étapes (libellé + icône).

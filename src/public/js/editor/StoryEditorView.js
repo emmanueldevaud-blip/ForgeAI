@@ -8,12 +8,12 @@
  */
 
 import { EditorState, FORMATS, normalizeDesign } from './editorState.js?v=2';
-import { EditorCanvas } from './editorCanvas.js?v=2';
+import { EditorCanvas } from './editorCanvas.js?v=3';
 import { EditorInteraction } from './editorInteraction.js?v=1';
 import { EditorPanels } from './editorPanels.js?v=3';
 import { EditorTimeline } from './editorTimeline.js?v=2';
 import { coverCrop } from './editorGeometry.js?v=1';
-import { exportStorySlides, storyPhotoId } from '../services/storyPublishPipeline.js?v=2';
+import { exportStorySlides, storyPhotoId } from '../services/storyPublishPipeline.js?v=3';
 
 const esc = (t) =>
   String(t ?? '').replace(

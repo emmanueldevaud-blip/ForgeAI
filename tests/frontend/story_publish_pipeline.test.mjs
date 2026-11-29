@@ -52,7 +52,7 @@ console.log('2. Rendu hors écran sans canvas monté');
 {
   const previousImage = globalThis.Image;
   const previousDocument = globalThis.document;
-  const ctx = new Proxy({}, {
+  const ctx = new Proxy({ measureText: (text) => ({ width: String(text).length * 20 }) }, {
     get(target, prop) {
       if (prop === 'canvas') return null;
       if (!(prop in target)) target[prop] = () => {};
@@ -85,6 +85,57 @@ console.log('2. Rendu hors écran sans canvas monté');
     });
     check('export hors écran aboutit', result.slides[0].published_photo_id === 55);
     check('fichier uploadé nommé', uploaded[0]?.name === 'story-9-1.jpg');
+
+    // Régression Safari/iOS : une slide avec texte utilise le contexte de mesure
+    // paresseux d'EditorCanvas, même sans mount().
+    const withText = design(22);
+    withText.elements = [{
+      id: 'texte', type: 'text', text: 'Story avec texte', x: 540, y: 960,
+      w: 864, h: 180, size: 72, font: 'Arial', color: '#ffffff', rotation: 0,
+    }];
+    const uploadedText = [];
+    const textResult = await exportStorySlides({
+      draftId: 10,
+      slides: [{}],
+      designDocuments: [withText],
+      deps: {
+        photoFileUrl: (id, size) => `/photos/${id}/file?size=${size}`,
+        uploadPhotos: async (files) => { uploadedText.push(files[0]); return [{ id: 56 }]; },
+      },
+    });
+    check('export avec texte sans canvas monté', textResult.slides[0].published_photo_id === 56);
+
+    // Cas Safari reproduit : getContext('2d') du canvas de mesure renvoie null
+    // alors que le canvas d'export fonctionne. La mesure doit basculer sur son
+    // repli au lieu de planter sur `ctx.font = font`.
+    const previousCreateElement = globalThis.document.createElement;
+    let created = 0;
+    globalThis.document.createElement = () => {
+      created += 1;
+      return {
+        width: 0,
+        height: 0,
+        style: {},
+        // 1er canvas = export (valide), 2e = mesure (contexte indisponible).
+        getContext: () => (created === 1 ? ctx : null),
+        toBlob: (cb) => cb(new Blob(['jpeg'], { type: 'image/jpeg' })),
+      };
+    };
+    try {
+      const fallbackResult = await exportStorySlides({
+        draftId: 11,
+        slides: [{}],
+        designDocuments: [withText],
+        deps: {
+          photoFileUrl: (id, size) => `/photos/${id}/file?size=${size}`,
+          uploadPhotos: async () => [{ id: 57 }],
+        },
+      });
+      check('export avec texte et contexte de mesure indisponible',
+        fallbackResult.slides[0].published_photo_id === 57);
+    } finally {
+      globalThis.document.createElement = previousCreateElement;
+    }
   } finally {
     globalThis.Image = previousImage;
     globalThis.document = previousDocument;

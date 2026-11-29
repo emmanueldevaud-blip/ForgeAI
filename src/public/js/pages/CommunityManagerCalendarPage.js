@@ -22,7 +22,7 @@ import {
   getSuggestedPhotosForActivity,
 } from '../services/sportApi.js?v=17';
 import { createStoryStudioPage } from './StoryStudioPage.js?v=2';
-import { createCommunityPublisherPage } from './CommunityPublisherPage.js?v=37';
+import { createCommunityPublisherPage } from './CommunityPublisherPage.js?v=38';
 
 const MONTHS = [
   'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',

@@ -447,6 +447,16 @@ console.log('16. Export Story : souligné et fond réellement dessinés dans le 
   assert.ok(calls.some(([name, text]) => name === 'text' && text === 'Ligne'), 'texte dessiné');
   assert.equal(calls.filter(([name]) => name === 'stroke').length, 1, 'souligné dessiné');
   assert.equal(calls.filter(([name]) => name === 'stroke')[0][1], '#ffffff', 'souligné de la couleur du texte');
+
+  // Régression : l'export Story utilise un EditorCanvas jamais monté. La mesure
+  // texte ne doit pas planter avec `ctx.font = font` sur un contexte null.
+  const bare = new EditorCanvas({ state: {} });
+  const metrics = bare.textMetrics({
+    id: 'bare', type: 'text', text: 'Ligne sans mount', x: 0, y: 0,
+    w: 864, h: 180, size: 72, font: 'Arial', color: '#ffffff',
+  });
+  assert.ok(metrics.lines.length > 0, 'texte mesuré sans mount ni _mctx préalable');
+  assert.ok(metrics.height > 0, 'hauteur calculée sans mount ni _mctx préalable');
 }
 
 console.log('17. Story : déplacement du texte persisté dans x/y et borné au design');

@@ -7,9 +7,9 @@
  */
 
 import { publisherStore } from '../stores/publisherStore.js';
-import { publisherDraftService } from '../services/publisherDraftService.js?v=8';
+import { publisherDraftService } from '../services/publisherDraftService.js?v=9';
 import { createStudioEditorView } from '../editor/StudioEditorView.js?v=3';
-import { listPhotos, photoFileUrl, uploadPhotos } from '../services/photosApi.js?v=8';
+import { listPhotos, photoFileUrl, uploadPhotos } from '../services/photosApi.js?v=9';
 import { searchInstagramMusic } from '../services/sportApi.js?v=17';
 
 export class PublisherReelEditor {

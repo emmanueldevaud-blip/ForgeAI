@@ -11,6 +11,7 @@ from fastapi import (
     BackgroundTasks,
     Depends,
     File,
+    Form,
     HTTPException,
     Query,
     Request,
@@ -335,13 +336,22 @@ async def list_duplicates(service: PhotoService = Depends(_service)):
 async def upload_photos(
     background_tasks: BackgroundTasks,
     files: List[UploadFile] = File(...),
+    backend: Optional[str] = Form(None),
     service: PhotoService = Depends(_upload_service),
 ):
     settings = get_settings()
     if not settings.PHOTO_ENABLED:
         raise HTTPException(status_code=404, detail="Module Photos désactivé")
+    # Seuls les médias techniques (slides Story exportées) peuvent choisir
+    # explicitement leur backend : les originaux de la photothèque restent sur
+    # le backend configuré (NAS monté en lecture seule en production).
+    backend = (backend or "").strip() or None
+    if backend and backend != "story_music":
+        raise HTTPException(
+            status_code=422, detail="Backend d'upload non autorisé"
+        )
     try:
-        created, errors = await service.upload_files(files)
+        created, errors = await service.upload_files(files, backend=backend)
     except PhotoServiceError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     if not created and errors:

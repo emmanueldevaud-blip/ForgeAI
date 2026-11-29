@@ -57,9 +57,12 @@ export function photoFileUrl(id, size = 'small', params = {}) {
   return `/photos/${id}/file?${qs}`;
 }
 
-export async function uploadPhotos(files) {
+export async function uploadPhotos(files, options = {}) {
   const form = new FormData();
   Array.from(files).forEach((file) => form.append('files', file));
+  // `backend` sert uniquement aux médias techniques (slides Story exportées),
+  // stockés hors du NAS en lecture seule. Absent pour les imports photothèque.
+  if (options?.backend) form.append('backend', options.backend);
   return photosApi.post('/upload', form);
 }
 

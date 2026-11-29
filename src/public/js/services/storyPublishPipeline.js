@@ -73,7 +73,9 @@ export async function exportStorySlides({
     const file = typeof File === 'function'
       ? new File([blob], name, { type: 'image/jpeg' })
       : { name, type: 'image/jpeg' };
-    const result = await deps.uploadPhotos([file]);
+    // Slide technique : jamais dans la photothèque/NAS (lecture seule en
+    // production), mais dans le backend local `story_music` (cf. correctif musique).
+    const result = await deps.uploadPhotos([file], { backend: 'story_music' });
     const items = Array.isArray(result?.items) ? result.items : result;
     const photo = items?.[0];
     if (!photo?.id) throw new Error(`Impossible d'enregistrer la Story ${index + 1}.`);

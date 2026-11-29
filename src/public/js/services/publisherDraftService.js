@@ -41,8 +41,8 @@ import {
   cancelStudioRender,
   uploadPhotos,
   photoFileUrl,
-} from '../services/photosApi.js?v=8';
-import { publishStoryWithPipeline } from '../services/storyPublishPipeline.js?v=3';
+} from '../services/photosApi.js?v=9';
+import { publishStoryWithPipeline } from '../services/storyPublishPipeline.js?v=4';
 
 /** Détail lisible d'une erreur API (champ `detail` FastAPI, message, etc.). */
 function apiErrorDetail(error) {

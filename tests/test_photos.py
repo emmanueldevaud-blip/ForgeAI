@@ -45,11 +45,14 @@ def make_exif_photo(taken="2023:07:15 10:30:00", width=120, height=80) -> bytes:
     return make_image_bytes(width=width, height=height, exif=exif)
 
 
-async def upload_photo(client, headers, data: bytes, filename="photo.jpg", field="files"):
+async def upload_photo(
+    client, headers, data: bytes, filename="photo.jpg", field="files", form_data=None
+):
     return await client.post(
         "/photos/upload",
         files=[(field, (filename, data, "image/jpeg"))],
         headers=headers,
+        data=form_data,
     )
 
 
@@ -117,6 +120,36 @@ async def test_upload_creates_photo_and_original(client, db_session, admin_heade
     original = get_photo_storage().original_path(row.storage_path)
     assert original.is_file()
     assert original.read_bytes() == data
+
+
+@pytest.mark.asyncio
+async def test_upload_story_slide_uses_local_technical_backend(client, db_session, admin_headers):
+    """Les slides Story exportées ne doivent pas écrire sur le NAS en lecture seule."""
+    data = make_image_bytes()
+    response = await upload_photo(
+        client, admin_headers, data, filename="story-7-1.jpg", form_data={"backend": "story_music"}
+    )
+    assert response.status_code == 201, response.text
+    photo = response.json()["items"][0]
+    assert photo["original_filename"] == "story-7-1.jpg"
+
+    row = await db_session.get(Photo, photo["id"])
+    assert row.storage_backend == "story_music"
+
+    from app.services.photo.storage import get_photo_storage
+
+    original = get_photo_storage().original_path(row.storage_path, backend="story_music")
+    assert original.is_file()
+    assert original.read_bytes() == data
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["nas", "local", "inconnu"])
+async def test_upload_rejects_unauthorized_storage_backend(client, admin_headers, backend):
+    response = await upload_photo(
+        client, admin_headers, make_image_bytes(), form_data={"backend": backend}
+    )
+    assert response.status_code == 422
 
 
 @pytest.mark.asyncio

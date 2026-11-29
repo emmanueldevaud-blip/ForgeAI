@@ -134,12 +134,14 @@ class PhotoService:
 
     # ------------------------------------------------------------- import
     async def upload_files(
-        self, files: list
+        self, files: list, backend: str | None = None
     ) -> tuple[list[Photo], list[dict[str, str]]]:
         """Importe des fichiers : original sur disque + ligne + job d'ingest.
 
         La photo apparaît immédiatement (statut « pending ») : métadonnées et
-        miniatures sont produites par le job d'arrière-plan.
+        miniatures sont produites par le job d'arrière-plan. ``backend`` permet
+        aux médias techniques (slides Story exportées) d'écrire hors du NAS en
+        lecture seule ; la photothèque garde le backend configuré.
         """
         from app.services.photo.jobs import enqueue_job
 
@@ -179,9 +181,13 @@ class PhotoService:
 
             mime_type = MIME_BY_FORMAT.get(image_format, f"image/{image_format}")
             content_hash = self.storage.hash_bytes(data)
-            backend = self.storage.backend()
+            storage_backend = self.storage.backend(backend)
             rel = self.storage.save_original(
-                self.current_user.id, uuid4().hex, f".{image_format}", data
+                self.current_user.id,
+                uuid4().hex,
+                f".{image_format}",
+                data,
+                backend=backend,
             )
 
             photo = Photo(
@@ -189,7 +195,7 @@ class PhotoService:
                 title=None,
                 original_filename=filename,
                 storage_path=rel,
-                storage_backend=backend.name,
+                storage_backend=storage_backend.name,
                 mime_type=mime_type,
                 byte_size=len(data),
                 taken_at=datetime.now(),
@@ -213,7 +219,7 @@ class PhotoService:
                 await self.db.rollback()
                 # Échec d'import : le fichier que NOUS venons d'écrire est
                 # retiré du backend utilisé (no-op garanti côté NAS).
-                self.storage.delete_original(rel, backend.name)
+                self.storage.delete_original(rel, backend=backend)
                 errors.append(
                     {"filename": filename, "error": f"Import impossible: {type(exc).__name__}"}
                 )

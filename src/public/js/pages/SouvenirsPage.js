@@ -1,4 +1,4 @@
-import { getSouvenirs, photoFileUrl } from '../services/photosApi.js?v=8';
+import { getSouvenirs, photoFileUrl } from '../services/photosApi.js?v=9';
 
 const KB_VARIANTS = ['kb-1', 'kb-2', 'kb-3', 'kb-4', 'kb-5', 'kb-6'];
 

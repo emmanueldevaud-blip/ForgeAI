@@ -6,7 +6,7 @@
  */
 
 import { publisherStore } from '../stores/publisherStore.js';
-import { listPhotos, uploadPhotos, listAlbums } from '../services/photosApi.js?v=8';
+import { listPhotos, uploadPhotos, listAlbums } from '../services/photosApi.js?v=9';
 import { listSportActivities, getSuggestedPhotos, getSuggestedPhotosForActivity } from '../services/sportApi.js?v=17';
 
 const VIEW_MODES = {

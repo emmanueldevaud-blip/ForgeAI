@@ -23,9 +23,9 @@ import { createAIAssistantPage } from './pages/AIAssistantPage.js?v=31';
 import { createHousingPage } from './pages/HousingPage.js?v=1';
 import { createProfilePage } from './pages/ProfilePage.js?v=3';
 import { createSettingsPage } from './pages/UserSettingsPage.js?v=19';
-import { createCommunityManagerCalendarPage } from './pages/CommunityManagerCalendarPage.js?v=15';
+import { createCommunityManagerCalendarPage } from './pages/CommunityManagerCalendarPage.js?v=16';
 import { createAnalyticsIntelligencePage } from './pages/AnalyticsIntelligencePage.js?v=2';
-import { createCommunityPublisherPage } from './pages/CommunityPublisherPage.js?v=38';
+import { createCommunityPublisherPage } from './pages/CommunityPublisherPage.js?v=39';
 import { createCleaningVolunteersPage } from './pages/CleaningVolunteersPage.js?v=5';
 import { createAdministrativeProgramsPage } from './pages/AdministrativeProgramsPage.js';
 import { createSportDashboardPage } from './pages/SportDashboardPage.js?v=5';
@@ -40,8 +40,8 @@ import { createHousingImportPage } from './pages/HousingImportPage.js?v=1';
 import { createDomotiquePage } from './pages/DomotiquePage.js?v=8';
 import { createDomotiqueConfigPage } from './pages/DomotiqueConfigPage.js?v=8';
 import { createSurveillancePage } from './pages/SurveillancePage.js?v=5';
-import { createPhotosPage } from './pages/PhotosPage.js?v=9';
-import { createSouvenirsPage } from './pages/SouvenirsPage.js?v=4';
+import { createPhotosPage } from './pages/PhotosPage.js?v=10';
+import { createSouvenirsPage } from './pages/SouvenirsPage.js?v=5';
 import { createITAssetPage } from './pages/ITAssetPage.js?v=9';
 
 const moduleRoutes = [

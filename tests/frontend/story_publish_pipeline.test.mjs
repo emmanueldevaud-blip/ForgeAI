@@ -27,9 +27,11 @@ function design(photoId) {
 console.log('1. Export/upload de chaque slide et renseignement de published_photo_id');
 {
   const uploaded = [];
+  const uploadOptions = [];
   const deps = {
-    uploadPhotos: async (files) => {
+    uploadPhotos: async (files, options) => {
       uploaded.push(files[0]);
+      uploadOptions.push(options);
       return { items: [{ id: 100 + uploaded.length }] };
     },
   };
@@ -45,6 +47,8 @@ console.log('1. Export/upload de chaque slide et renseignement de published_phot
     result.slides.map((s) => s.published_photo_id).join(',') === '101,102');
   check('upload d’un fichier JPEG par slide',
     uploaded.length === 2 && uploaded[0].name === 'story-7-1.jpg' && uploaded[1].name === 'story-7-2.jpg');
+  check('upload vers le backend technique local (NAS en lecture seule)',
+    uploadOptions.length === 2 && uploadOptions.every((o) => o?.backend === 'story_music'));
   check('designs préservés', result.design_documents[0].background.photo_id === 11);
 }
 

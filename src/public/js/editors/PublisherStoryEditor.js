@@ -6,8 +6,8 @@
  */
 
 import { publisherStore } from '../stores/publisherStore.js';
-import { createStoryEditorView } from '../editor/StoryEditorView.js?v=6';
-import { listPhotos, uploadPhotos } from '../services/photosApi.js?v=8';
+import { createStoryEditorView } from '../editor/StoryEditorView.js?v=7';
+import { listPhotos, uploadPhotos } from '../services/photosApi.js?v=9';
 
 export class PublisherStoryEditor {
   constructor(options = {}) {

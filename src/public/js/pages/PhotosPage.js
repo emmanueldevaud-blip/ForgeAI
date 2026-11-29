@@ -35,7 +35,7 @@ import {
   updatePerson,
   updatePhoto,
   uploadPhotos,
-} from '../services/photosApi.js?v=8';
+} from '../services/photosApi.js?v=9';
 import { authStore } from '../stores/auth.js';
 
 const PAGE_SIZE = 60;

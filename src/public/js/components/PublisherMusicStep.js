@@ -45,6 +45,7 @@ export function resolveDraftMusic(draft) {
         artist: music.artist || '',
         durationInMs: music.duration_in_ms ?? null,
         source: music.source || 'instagram',
+        downloadUrl: music.download_url || music.preview_link || '',
       };
     }
     if (ig && ig.audio_id) {
@@ -108,8 +109,10 @@ export class PublisherMusicStep {
     this._suggestionRun = 0;
     this._suggestionMessage = '';
     this._autoSelected = false;
-    // Les aperçus restent en mémoire : ils ne sont jamais écrits dans le
-    // brouillon ni envoyés à publish() (A07 = brouillon créatif seulement).
+    // Les aperçus sont conservés : le backend les télécharge au moment de la
+    // publication pour intégrer la musique à la Story vidéo (et les rafraîchit
+    // via GET /{audio_id} si l'URL temporaire a expiré). Jamais de paramètre
+    // audio n'est envoyé à Meta : c'est le MP4 qui porte la bande-son.
     this._previews = new Map();
     this._audio = null;
     this._previewTrackId = null;
@@ -311,12 +314,16 @@ export class PublisherMusicStep {
     const preview = previewUrlFor(track);
     if (preview) this._previews.set(trackId, preview);
     this._stopPreview();
+    // L'URL d'aperçu Meta est conservée dans le brouillon : elle permet au
+    // backend de récupérer le MP3 au moment de la publication (elle est
+    // rafraîchie via GET /{audio_id} si elle a expiré).
     publisherStore.setMusic({
       trackId: String(track.audio_id),
       title: track.title || '',
       artist: track.display_artist || track.artist || '',
       duration_in_ms: track.duration_in_ms ?? null,
       source: 'instagram',
+      download_url: preview || '',
       cleared: false,
       preselectedBy: auto ? 'ai' : null,
     });
@@ -333,12 +340,13 @@ export class PublisherMusicStep {
       artist: null,
       duration_in_ms: null,
       source: null,
+      download_url: null,
       cleared: true,
       preselectedBy: null,
     });
   }
 
-  /** Aperçu local uniquement : aucun octet audio n'entre dans le brouillon. */
+  /** Aperçu local pour écoute ; le MP3 est récupéré côté serveur à la publication. */
   _togglePreview(track) {
     const trackId = String(track?.audio_id || '');
     const url = previewUrlFor(track) || this._previews.get(trackId);
@@ -420,9 +428,12 @@ export class PublisherMusicStep {
     const sourceLabel = auto
       ? 'Présélection IA · Instagram'
       : (selection.source === 'local' ? 'Piste locale' : 'Catalogue Instagram');
-    const note = auto
-      ? 'Présélection IA basée sur les photos de la Story : vérifiez ou remplacez le morceau. Piste sélectionnée, non intégrable à la publication actuelle : elle ne sera pas publiée avec la Story.'
-      : 'Brouillon créatif : piste sélectionnée, non intégrable à la publication actuelle. Elle ne sera pas publiée avec la Story.';
+    const detail = selection.downloadUrl
+      ? 'Elle sera intégrée à la bande-son de la Story vidéo publiée sur Instagram (la Story Facebook reste sans audio).'
+      : 'Aucun aperçu audio téléchargeable n\'est disponible : retirez cette piste ou choisissez-en une autre avant de publier.';
+    const note = `${auto
+      ? 'Présélection IA basée sur les photos de la Story : vérifiez ou remplacez le morceau.'
+      : 'Musique sélectionnée.'} ${detail}`;
     const preview = this._previews.get(String(selection.trackId || ''));
     host.innerHTML = `
       <div class="music-step-selected">

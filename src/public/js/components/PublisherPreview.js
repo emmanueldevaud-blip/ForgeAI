@@ -5,7 +5,7 @@
 
 import { publisherStore } from '../stores/publisherStore.js';
 import { publisherDraftService } from '../services/publisherDraftService.js?v=6';
-import { resolveDraftMusic } from './PublisherMusicStep.js?v=8';
+import { resolveDraftMusic } from './PublisherMusicStep.js?v=10';
 
 export class PublisherPreview {
   constructor(options = {}) {
@@ -195,8 +195,8 @@ export class PublisherPreview {
         ${music ? `
         <div class="pp-story-music">
           <span class="pp-story-music-track">♫ ${this._esc(music.title || 'Piste sans titre')}${music.artist ? ` · ${this._esc(music.artist)}` : ''}</span>
-          <span class="pp-story-music-status">Sélectionnée · non intégrable à la publication actuelle</span>
-          <span class="pp-story-music-note">Brouillon créatif uniquement · la musique ne sera pas publiée avec cette Story.</span>
+          <span class="pp-story-music-status">${music.downloadUrl ? 'Sélectionnée · intégrée à la Story publiée sur Instagram' : 'Sélectionnée · aperçu indisponible'}</span>
+          <span class="pp-story-music-note">${music.downloadUrl ? 'La bande-son sera intégrée à la Story vidéo (Facebook reste sans audio).' : 'Retirez cette piste ou choisissez-en une autre avant de publier.'}</span>
         </div>` : ''}
 
         <div class="pp-story-viewport" data-story-viewport>

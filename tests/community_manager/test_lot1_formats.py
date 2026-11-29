@@ -2,12 +2,13 @@
 
 Correctifs « honnêtes » : désactiver ce qui n'est pas exécutable, bloquer le
 carrousel à la publication, publier les Stories sur Instagram, Facebook ou les
-deux, et documenter la musique Story comme brouillon créatif non publié.
+deux, et intégrer la musique Instagram dans la bande-son d'une Story vidéo publiée.
 
 Ce fichier est additif : les 12 échecs A10 restent visibles tels quels.
 """
 
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -43,6 +44,7 @@ def _story_draft():
         slides=[{"published_photo_id": 11}],
         caption="Story",
         hashtags="#trail",
+        audio_configuration=None,
         publication_results=[],
         published_at=None,
         current_user=SimpleNamespace(id=1),
@@ -221,20 +223,77 @@ async def test_story_publish_enqueues_one_job_per_slide_and_platform(monkeypatch
     assert first["kind"] == "story_slide_publish"
     assert [first["platform"], second["platform"]] == ["instagram", "facebook"]
     assert first["expected_platforms"] == ["instagram", "facebook"]
-    assert "audio_configuration" not in first
+    assert first["audio_configuration"] is None
     assert [item["platform"] for item in result["jobs"]] == ["instagram", "facebook"]
     assert result["platforms"] == ["instagram", "facebook"]
-    assert "musique" not in result["message"] or "brouillon créatif" in result["message"]
+    assert "sans musique" in result["message"]
+
+
+async def test_story_publish_forwards_music_to_job(monkeypatch):
+    """La sélection musicale doit arriver au job qui va l'intégrer au MP4."""
+    draft = _story_draft()
+    draft.audio_configuration = {
+        "trackId": "cfg-1", "title": "Run Free", "source": "instagram",
+        "download_url": "https://cdn.example.com/preview.mp3",
+    }
+    orchestrator = MagicMock()
+    orchestrator.get_draft = AsyncMock(return_value=draft)
+    orchestrator.db.commit = AsyncMock()
+    orchestrator.current_user.id = 1
+    enqueue = AsyncMock(return_value=SimpleNamespace(id="job-1"))
+    monkeypatch.setattr("app.services.photo.jobs.enqueue_job", enqueue)
+    monkeypatch.setattr("app.services.photo.jobs.run_pending_jobs_now", MagicMock())
+
+    result = await publish_story_draft(
+        draft_id=7,
+        data=StoryDraftPublishRequest(platforms=["instagram"]),
+        background_tasks=BackgroundTasks(),
+        orchestrator=orchestrator,
+    )
+    payload = enqueue.await_args.kwargs["payload"]
+    assert payload["audio_configuration"] == draft.audio_configuration
+    assert "intégrée" in result["message"]
 
 
 # ============================================================
-# A07 — Musique Story : brouillon créatif, jamais transmis à Meta
+# A07 — Musique Story intégrée à une Story vidéo publiée
 # ============================================================
 
 
-async def test_story_job_does_not_forward_audio_configuration_to_meta(monkeypatch):
-    """Même si le draft porte une musique, le job Story n'invente pas de paramètre Meta."""
+def _patch_story_music(monkeypatch, image, audio_path):
+    """Stub du pipeline musical : FFmpeg réel testé séparément."""
+    from app.services.community_manager import story_music
+
+    resolve = AsyncMock(return_value=SimpleNamespace(
+        path=audio_path, audio_id="cfg-1", title="Run Free", artist="Meta",
+        duration_ms=12000, origin="download_url",
+    ))
+    render = AsyncMock(return_value={"duration": 12.0, "probe": {"has_audio": True}})
+    importer = AsyncMock(return_value=99)
+    cleanup = AsyncMock()
+    monkeypatch.setattr(story_music, "resolve_story_audio", resolve)
+    monkeypatch.setattr(story_music, "render_story_music_video", render)
+    monkeypatch.setattr(story_music, "import_story_video_media", importer)
+    monkeypatch.setattr(story_music, "cleanup_story_video_media", cleanup)
+    monkeypatch.setattr(
+        "app.services.photo.service.PhotoService.resolve_file",
+        AsyncMock(return_value=(image, "story.jpg", "image/jpeg")),
+    )
+    return resolve, render, importer, cleanup
+
+
+async def test_story_job_embeds_music_in_published_video(monkeypatch, tmp_path):
+    """La musique Instagram devient la bande-son d'une Story vidéo publiée.
+
+    Aucun paramètre audio n'est envoyé à Meta : c'est le MP4 qui porte le son.
+    """
     from app.services.photo import jobs
+
+    image = tmp_path / "story.jpg"
+    image.write_bytes(b"jpeg")
+    audio = tmp_path / "preview.mp3"
+    audio.write_bytes(b"mp3")
+    resolve, render, importer, cleanup = _patch_story_music(monkeypatch, image, audio)
 
     user = SimpleNamespace(id=1)
     draft = _story_draft()
@@ -253,9 +312,9 @@ async def test_story_job_does_not_forward_audio_configuration_to_meta(monkeypatc
     media = MagicMock()
     media.prepare_media_for_publish = AsyncMock(
         return_value=SimpleNamespace(
-            url="https://example.com/story.jpg",
-            mime_type="image/jpeg",
-            is_video=False,
+            url="https://example.com/story.mp4",
+            mime_type="video/mp4",
+            is_video=True,
         )
     )
     monkeypatch.setattr("app.services.sport_media_publish.MediaPublishService", MagicMock(return_value=media))
@@ -268,15 +327,69 @@ async def test_story_job_does_not_forward_audio_configuration_to_meta(monkeypatc
             "draft_id": 7,
             "slide_index": 0,
             "photo_id": 11,
+            "platform": "instagram",
+            "expected_platforms": ["instagram"],
             "user_id": 1,
-            # Musique sélectionnée dans l'UI : donnée créative, pas un paramètre Meta.
-            "audio_configuration": {"trackId": "cfg-1", "title": "Run Free"},
+            "audio_configuration": {
+                "trackId": "cfg-1", "title": "Run Free", "source": "instagram",
+                "download_url": "https://cdn.example.com/preview.mp3",
+                "duration_in_ms": 12000,
+            },
         },
     )
 
+    resolve.assert_awaited_once()
+    render.assert_awaited_once()
+    assert render.await_args.kwargs["duration_seconds"] == 12.0  # ms -> s
+    importer.assert_awaited_once()
+    cleanup.assert_awaited_once()
     meta.publish_story.assert_awaited_once()
-    assert "audio_configuration" not in meta.publish_story.await_args.kwargs
+    kwargs = meta.publish_story.await_args.kwargs
+    assert kwargs["is_video"] is True
+    assert "audio_configuration" not in kwargs
     assert draft.publication_results[0]["platform"] == "instagram"
+    assert draft.publication_results[0]["audio"]["audio_id"] == "cfg-1"
+    assert draft.publication_results[0]["audio"]["embedded"] is True
+    assert draft.status == "published"
+
+
+async def test_story_job_fails_loudly_when_music_unavailable(monkeypatch, tmp_path):
+    """Pas de Story silencieusement publiée sans musique quand elle était demandée."""
+    from app.services.community_manager.story_music import StoryMusicError
+    from app.services.photo import jobs
+
+    image = tmp_path / "story.jpg"
+    image.write_bytes(b"jpeg")
+    audio = tmp_path / "preview.mp3"
+    audio.write_bytes(b"mp3")
+    _resolve, _render, _importer, cleanup = _patch_story_music(monkeypatch, image, audio)
+    monkeypatch.setattr(
+        "app.services.community_manager.story_music.resolve_story_audio",
+        AsyncMock(side_effect=StoryMusicError("aperçu expiré")),
+    )
+
+    user = SimpleNamespace(id=1)
+    draft = _story_draft()
+    db = AsyncMock()
+    db.get = AsyncMock(side_effect=[user, draft])
+    db.commit = AsyncMock()
+    meta = MagicMock()
+    meta.publish_story = AsyncMock()
+    monkeypatch.setattr("app.services.sport_instagram_publish.MetaPublishService", MagicMock(return_value=meta))
+
+    with pytest.raises(StoryMusicError, match="aperçu expiré"):
+        await jobs._community_publish(
+            db, None,
+            {
+                "kind": "story_slide_publish", "draft_id": 7, "slide_index": 0,
+                "photo_id": 11, "platform": "instagram", "user_id": 1,
+                "audio_configuration": {"trackId": "cfg-1", "source": "instagram"},
+            },
+        )
+    meta.publish_story.assert_not_awaited()
+    cleanup.assert_not_awaited()
+    assert draft.status == "failed"
+    assert "aperçu expiré" in draft.error_message
 
 
 async def test_story_job_publishes_facebook_page_story(monkeypatch):

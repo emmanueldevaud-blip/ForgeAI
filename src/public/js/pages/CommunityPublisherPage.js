@@ -17,7 +17,7 @@ import { getInstagramConnectionStatus, getSuggestedPhotosForActivity } from '../
 import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=3';
 import { createPublisherCaptionEditor } from '../components/PublisherCaptionEditor.js?v=2';
 import { createPublisherPreview } from '../components/PublisherPreview.js?v=5';
-import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=8';
+import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=10';
 import { createPublisherPostEditor } from '../editors/PublisherPostEditor.js?v=3';
 import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=16';
 import { storySlidesReady } from '../services/storyPublishPipeline.js?v=2';

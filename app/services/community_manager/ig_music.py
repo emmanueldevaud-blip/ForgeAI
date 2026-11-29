@@ -167,6 +167,45 @@ async def search_ig_audio(db, query: str, limit: int = IG_AUDIO_SEARCH_LIMIT) ->
     return [normalize_audio_result(item) for item in results[:limit]]
 
 
+async def get_ig_audio_metadata(db, audio_id: str) -> Optional[dict]:
+    """Récupère une URL d'aperçu fraîche via `GET /{ig-audio-id}`.
+
+    L'`download_url` renvoyée par la recherche expire en ~1,5 jour ; ce
+    rafraîchissement permet de publier une Story musicale même si la sélection
+    a été faite plus tôt. Aucun token ni URL signée n'est journalisé.
+    """
+    from app.services.sport_instagram_publish import MetaPublishService
+
+    service = MetaPublishService(db)
+    context = await service.resolve_publish_context()
+    if not context or not context.instagram_business_account_id:
+        return None
+    token = await service._get_valid_token(context)
+    if not token:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.get(
+                f"{service._base_url}/{audio_id}",
+                params={
+                    "user_id": context.instagram_business_account_id,
+                    "access_token": token,
+                },
+            )
+        data = response.json()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[IG-MUSIC] métadonnées audio %s indisponibles: %s", audio_id, exc)
+        return None
+    if not isinstance(data, dict) or data.get("error") or not data.get("audio_id"):
+        error = (data or {}).get("error") if isinstance(data, dict) else None
+        logger.warning(
+            "[IG-MUSIC] métadonnées audio %s refusées par Meta: %s",
+            audio_id, (error or {}).get("message") if isinstance(error, dict) else None,
+        )
+        return None
+    return normalize_audio_result(data)
+
+
 async def _analyze_photo(image_b64: str, title: Optional[str], hashtags: Optional[str]) -> Optional[dict]:
     """Analyse vision de la photo -> description + requête de recherche musique."""
     prompt = (

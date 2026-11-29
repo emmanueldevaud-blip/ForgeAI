@@ -1409,8 +1409,9 @@ async def publish_story_draft(
 ):
     """Publier les Stories validées sur Instagram, Facebook ou les deux.
 
-    A07 : une musique éventuellement sélectionnée reste un brouillon créatif ;
-    aucun paramètre audio n'est transmis à Meta.
+    Une musique Instagram sélectionnée est intégrée à la bande-son d'une Story
+    vidéo MP4 (Meta n'expose aucun paramètre audio pour les Stories). Aucun
+    paramètre audio n'est transmis à Meta : c'est le fichier qui porte le son.
     """
     from app.services.photo.jobs import enqueue_job, run_pending_jobs_now
     from app.models.photo import PhotoJob
@@ -1437,6 +1438,14 @@ async def publish_story_draft(
     # Un job indépendant par couple (slide, plateforme) : un échec Facebook ne
     # rejoue pas une Story Instagram déjà publiée, et chaque job garde son propre
     # statut pour le polling frontend.
+    from app.services.community_manager.story_music import selected_track
+
+    music_track = selected_track(draft.audio_configuration)
+    music_note = (
+        "musique Instagram intégrée à la Story vidéo publiée"
+        if music_track and "instagram" in platforms
+        else ("musique sélectionnée : brouillon créatif uniquement, non publiée" if music_track else "sans musique")
+    )
     job_count = 0
     results = []
 
@@ -1458,6 +1467,7 @@ async def publish_story_draft(
                     "hashtags": draft.hashtags,
                     "platform": platform,
                     "expected_platforms": platforms,
+                    "audio_configuration": draft.audio_configuration,
                     "user_id": orchestrator.current_user.id,
                 },
             )
@@ -1482,8 +1492,7 @@ async def publish_story_draft(
         "jobs": results,
         "message": (
             f"{job_count} publication(s) Story en file de publication "
-            f"({', '.join(platforms)}) · "
-            "musique sélectionnée : brouillon créatif uniquement, non publiée"
+            f"({', '.join(platforms)}) · {music_note}"
         ),
     }
 

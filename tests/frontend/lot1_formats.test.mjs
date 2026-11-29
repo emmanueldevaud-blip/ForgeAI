@@ -62,12 +62,11 @@ const strip = (source) => source
 
 {
   const musicStep = read('src/public/js/components/PublisherMusicStep.js');
-  assert.match(musicStep, /Brouillon créatif/);
-  assert.match(musicStep, /non intégrable à la publication actuelle/);
+  assert.match(musicStep, /Elle sera intégrée à la bande-son/);
+  assert.match(musicStep, /download_url/);
 
   const preview = read('src/public/js/components/PublisherPreview.js');
-  assert.match(preview, /Sélectionnée · non intégrable à la publication actuelle/);
-  assert.match(preview, /Brouillon créatif/);
+  assert.match(preview, /intégrée à la Story publiée sur Instagram/);
   assert.doesNotMatch(preview, /audio_configuration/, 'aucune promesse de paramètre Meta audio');
 
   const pipelineSrc = read('src/public/js/services/storyPublishPipeline.js');
@@ -78,7 +77,7 @@ const strip = (source) => source
     /audio_configuration/,
     'la musique n\'est pas transmise à l\'API de publication',
   );
-  console.log('A07 : musique Story présentée comme brouillon créatif, non publiée');
+  console.log("A07 : musique Story intégrée à la bande-son d'une Story vidéo publiée");
 }
 
 // ------------------------------------------------------------

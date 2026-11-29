@@ -350,8 +350,13 @@ class MetaPublishService:
         self,
         connection,
         container_id: str,
+        poll_timeout_seconds: float = 60.0,
     ) -> str:
-        """Publie un conteneur média précédemment créé (étape 2 de la publication)."""
+        """Publie un conteneur média précédemment créé (étape 2 de la publication).
+
+        `poll_timeout_seconds` est porté à 300 s pour les Stories vidéo : Meta
+        peut mettre plusieurs minutes à finaliser un conteneur vidéo 9:16.
+        """
         token = await self._get_valid_token(connection)
         if not token:
             raise MetaPublishError("Aucun token valide disponible pour la publication")
@@ -367,7 +372,7 @@ class MetaPublishService:
         }
 
         # Polling pour vérifier le statut du conteneur
-        max_attempts = 30
+        max_attempts = max(1, int(poll_timeout_seconds / 2))
         for attempt in range(max_attempts):
             async with httpx.AsyncClient(timeout=30.0) as client:
                 try:
@@ -388,7 +393,9 @@ class MetaPublishService:
                     logger.warning(f"Erreur polling conteneur: {e}")
                     await asyncio.sleep(2)
         else:
-            raise MetaPublishError("Timeout: le conteneur média n'est pas prêt après 60 secondes")
+            raise MetaPublishError(
+                f"Timeout: le conteneur média n'est pas prêt après {int(poll_timeout_seconds)} secondes"
+            )
 
         # Publier le conteneur
         async with httpx.AsyncClient(timeout=60.0) as client:
@@ -465,7 +472,11 @@ class MetaPublishService:
         is_video: bool = False,
         publication_id: Optional[int] = None,
     ) -> str:
-        """Publie une image ou vidéo comme Story Instagram."""
+        """Publie une image ou vidéo comme Story Instagram.
+
+        Une Story vidéo musicale est un MP4 dont l'audio est déjà intégré :
+        aucun paramètre audio n'est envoyé à Meta (non supporté pour STORIES).
+        """
         container_id = await self.create_media_container(
             connection,
             media_url,
@@ -475,7 +486,10 @@ class MetaPublishService:
             publication_id=publication_id,
             is_story=True,
         )
-        return await self.publish_media_container(connection, container_id)
+        return await self.publish_media_container(
+            connection, container_id,
+            poll_timeout_seconds=300.0 if is_video else 60.0,
+        )
 
     async def get_media_permalink(self, connection, media_id: str) -> Optional[str]:
         """Récupère le permalink d'un média publié."""

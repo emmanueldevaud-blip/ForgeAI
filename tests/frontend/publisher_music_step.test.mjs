@@ -201,7 +201,8 @@ function makeEl() {
     target: { closest: () => ({ dataset: { musicIndex: '0' } }) },
   });
   check('T4: selection ecrite dans draft.music', store.draft.music.trackId === 'a1' && store.draft.music.source === 'instagram' && store.draft.music.cleared === false);
-  check('T4: selection rendue avec statut', current.innerHTML.includes('Run Free') && current.innerHTML.includes('non intégrable à la publication actuelle'));
+  check('T4: URL d aperçu conservée pour la publication', store.draft.music.download_url === 'https://audio.example/preview.mp3');
+  check('T4: selection rendue avec statut', current.innerHTML.includes('Run Free') && current.innerHTML.includes('Elle sera intégrée à la bande-son'));
   check('T4: aperçu disponible après selection', current.innerHTML.includes('data-action="music-preview"'));
   check('T4: panneau referme apres selection', host.__subs.get('[data-music-panel]').hidden === true);
   check('T4: design documents non modifies par la selection', JSON.stringify(store.draft.design) === designBefore);
@@ -233,9 +234,9 @@ function makeEl() {
   emptyStep.destroy();
 }
 
-// ---------- T4b : aperçu audio local, jamais dans le brouillon ----------
+// ---------- T4b : aperçu audio local (l'URL est conservée pour la publication) ----------
 {
-  console.log('T4b: URL d\'aperçu validée et lecture locale sans écriture du brouillon');
+  console.log('T4b: URL d\'aperçu validée et lecture locale sans octet audio dans le brouillon');
   check('T4b: download_url Meta accepté', previewUrlFor({ download_url: 'https://audio.example/a.mp3' }) === 'https://audio.example/a.mp3');
   check('T4b: preview_link accepté', previewUrlFor({ preview_link: 'https://audio.example/b.mp3' }).includes('/b.mp3'));
   check('T4b: page instagram.com refusée comme audio', previewUrlFor({ on_platform_audio_preview_link: 'https://www.instagram.com/reel/abc/' }) === '');

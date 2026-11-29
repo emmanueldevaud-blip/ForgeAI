@@ -13,7 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
+import tempfile
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from sqlalchemy import func, select, update
@@ -651,13 +654,70 @@ async def _community_publish(db: AsyncSession, photo: Photo | None, payload: dic
             if value in ("instagram", "facebook")
         ] or [platform]
 
+        # Musique Instagram :Meta n'accepte aucun paramètre audio sur une Story.
+        # On publie donc une Story VIDÉO dont la bande-son est intégrée au MP4.
+        from app.services.community_manager.story_music import (
+            cleanup_story_video_media,
+            import_story_video_media,
+            render_story_music_video,
+            resolve_story_audio,
+            selected_track,
+        )
+
+        music_track = selected_track(payload.get("audio_configuration")) if platform == "instagram" else None
+        video_photo_id = None
+        temp_dir = None
+        music_info = None
+        audio = None
+        render_info = None
+
+        async def _cleanup_video() -> None:
+            nonlocal video_photo_id
+            if video_photo_id is not None:
+                await cleanup_story_video_media(db, user, video_photo_id)
+                video_photo_id = None
+
         try:
             meta_service = MetaPublishService(db)
-            media_info = await MediaPublishService(db).prepare_media_for_publish(
-                int(photo_id), user.id, size="original"
-            )
-            if media_info.is_video:
-                raise PhotoJobError("Le rendu Story doit être une image JPEG")
+            media_service = MediaPublishService(db)
+            if music_track:
+                from app.services.photo.service import PhotoService
+
+                image_path, _filename, _mime = await PhotoService(db, user).resolve_file(
+                    int(photo_id), "original"
+                )
+                image_path = Path(str(image_path))
+                if not image_path.is_file():
+                    raise PhotoJobError("Visuel Story introuvable pour le rendu musical")
+                audio = await resolve_story_audio(db, music_track)
+                temp_dir = Path(tempfile.mkdtemp(prefix="forgeai-story-music-"))
+                video_path = temp_dir / "story.mp4"
+                try:
+                    requested_seconds = float(music_track.get("duration_in_ms") or 0) / 1000.0
+                except (TypeError, ValueError):
+                    requested_seconds = 0.0
+                render_info = await render_story_music_video(
+                    image_path,
+                    audio.path,
+                    video_path,
+                    duration_seconds=requested_seconds or None,
+                )
+                # Média technique : uniquement pour obtenir l'URL publique signée.
+                video_photo_id = await import_story_video_media(
+                    db, user, video_path, int(draft_id), int(slide_index)
+                )
+                media_info = await media_service.prepare_media_for_publish(
+                    video_photo_id, user.id, size="original"
+                )
+                if not media_info.is_video:
+                    raise PhotoJobError("Le rendu musical Story n'est pas une vidéo MP4")
+            else:
+                media_info = await media_service.prepare_media_for_publish(
+                    int(photo_id), user.id, size="original"
+                )
+                if media_info.is_video:
+                    raise PhotoJobError("Le rendu Story doit être une image JPEG")
+
             if platform == "facebook":
                 connection = await meta_service.resolve_facebook_publish_context()
                 if not connection or not connection.facebook_page_id:
@@ -677,23 +737,47 @@ async def _community_publish(db: AsyncSession, photo: Photo | None, payload: dic
                     connection,
                     media_info.url,
                     mime_type=media_info.mime_type,
+                    is_video=bool(music_track),
                     publication_id=int(draft_id),
                 )
                 permalink = await meta_service.get_media_permalink(connection, media_id)
+
+            if music_track:
+                music_info = {
+                    "audio_id": audio.audio_id,
+                    "title": audio.title,
+                    "artist": audio.artist,
+                    "source": "instagram",
+                    "origin": audio.origin,
+                    "embedded": True,
+                    "codec": "aac",
+                    "duration": render_info["duration"],
+                }
         except Exception as exc:
+            try:
+                await _cleanup_video()
+            except Exception:  # noqa: BLE001 - le nettoyage ne masque jamais l'erreur d'origine
+                logger.warning("[STORY-MUSIC] nettoyage après échec impossible", exc_info=True)
             draft.status = "failed"
             draft.error_message = str(exc)
             await db.commit()
             raise
+        finally:
+            if temp_dir is not None:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+        await _cleanup_video()
 
         publication_results = list(draft.publication_results or [])
-        publication_results.append({
+        result_item = {
             "slide_index": slide_index,
             "platform": platform,
             "media_id": media_id,
             "permalink": permalink,
             "published_at": datetime.now(UTC).replace(tzinfo=None).isoformat(),
-        })
+        }
+        if music_info:
+            result_item["audio"] = music_info
+        publication_results.append(result_item)
         draft.publication_results = publication_results
         published_targets = {
             (item.get("slide_index"), item.get("platform"))

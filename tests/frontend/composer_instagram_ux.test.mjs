@@ -138,7 +138,7 @@ console.log('3. Câblage et styles');
   assert.match(component, /addEventListener\?\.\('pointerdown'/);
   const pageSrc = read('src/public/js/pages/CommunityPublisherPage.js');
   assert.match(pageSrc, /PublisherMinimalComposer\.js\?v=16/);
-  assert.match(pageSrc, /PublisherMusicStep\.js\?v=8/);
+  assert.match(pageSrc, /PublisherMusicStep\.js\?v=10/);
   assert.match(pageSrc, /waitForPublishJobs\(jobIds\)/, 'le vrai statut du job est vérifié avant succès');
   assert.match(pageSrc, /Instagram n'est pas connecté/, 'préflight Meta explicite avant publication');
   const serviceSrc = read('src/public/js/services/publisherDraftService.js');
@@ -162,11 +162,11 @@ console.log('3. Câblage et styles');
   const index = read('src/public/index.html');
   assert.match(index, /publisher\.css\?v=34/);
   assert.match(index, /api\.js\?v=3/);
-  assert.match(index, /app-erp\.js\?v=175/);
+  assert.match(index, /app-erp\.js\?v=176/);
   const appSrc = read('src/public/js/app-erp.js');
   assert.match(appSrc, /CommunityManagerCalendarPage\.js\?v=14/, 'import Calendar rafraîchi après correction');
   const swSrc = read('src/public/sw.js');
-  assert.match(swSrc, /forgeai-static-v33/, 'cache static purgé après correction');
+  assert.match(swSrc, /forgeai-static-v35/, 'cache static purgé après correction');
   assert.match(swSrc, /fetch\(request, \{ cache: 'reload' \}\)/, 'revalidation SW sans 304 périmé');
 }
 

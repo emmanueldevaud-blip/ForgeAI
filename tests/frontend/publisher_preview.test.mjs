@@ -72,18 +72,18 @@ assert.doesNotMatch(story, /pp-story-music/);
 
 const storyWithMusic = new PublisherPreview({ format: 'story', draft: {
   ...draft,
-  music: { trackId: 'a1', title: 'Run Free', artist: 'DJ X', source: 'instagram' },
+  music: { trackId: 'a1', title: 'Run Free', artist: 'DJ X', source: 'instagram', download_url: 'https://audio.example/preview.mp3' },
 } })._render();
 assert.match(storyWithMusic, /class="pp-story-music"/);
 assert.match(storyWithMusic, /Run Free/);
-assert.match(storyWithMusic, /Sélectionnée · non intégrable à la publication actuelle/);
+assert.match(storyWithMusic, /intégrée à la Story publiée sur Instagram/);
 
 const storyLegacy = new PublisherPreview({ format: 'story', draft: {
   ...draft,
   design: { slides: [{}], designDocuments: [{ ig_audio: { audio_id: 'old1', title: 'Ancienne piste', artist: 'Avant' }, elements: [] }] },
 } })._render();
 assert.match(storyLegacy, /Ancienne piste/);
-assert.match(storyLegacy, /non intégrable à la publication actuelle/);
+assert.match(storyLegacy, /aperçu indisponible/);
 
 const storyOverlay = new PublisherPreview({ format: 'story', draft: {
   ...draft,

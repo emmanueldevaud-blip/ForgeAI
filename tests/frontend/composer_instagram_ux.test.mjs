@@ -102,7 +102,8 @@ console.log('2. Légende : aperçu live et hashtags suggérés');
 console.log('3. Câblage et styles');
 {
   const page = read('src/public/js/pages/CommunityPublisherPage.js');
-  assert.match(page, /publisherDraftService\.clearCurrent\?\.\(\);/, 'changement de format détache le brouillon serveur');
+  assert.match(page, /publisherDraftService\.prepareFormat\(format\);/, 'changement de format aligne le type de brouillon');
+  assert.match(page, /publisherStore\.draft\.id = null;/, 'changement de format détache l’ancien ID serveur');
   assert.match(page, /Publication envoyée · traitement en cours/, 'statut queued annoncé correctement');
   assert.match(page, /shortCaption\(caption\.title\)/, 'résumé de publication échappé');
   const picker = read('src/public/js/components/PublisherMediaPicker.js');
@@ -138,7 +139,7 @@ console.log('3. Câblage et styles');
   assert.match(component, /addEventListener\?\.\('pointerdown'/);
   const pageSrc = read('src/public/js/pages/CommunityPublisherPage.js');
   assert.match(pageSrc, /PublisherMinimalComposer\.js\?v=16/);
-  assert.match(pageSrc, /PublisherMusicStep\.js\?v=10/);
+  assert.match(pageSrc, /PublisherMusicStep\.js\?v=11/);
   assert.match(pageSrc, /waitForPublishJobs\(jobIds\)/, 'le vrai statut du job est vérifié avant succès');
   assert.match(pageSrc, /Instagram n'est pas connecté/, 'préflight Meta explicite avant publication');
   const serviceSrc = read('src/public/js/services/publisherDraftService.js');
@@ -162,11 +163,11 @@ console.log('3. Câblage et styles');
   const index = read('src/public/index.html');
   assert.match(index, /publisher\.css\?v=34/);
   assert.match(index, /api\.js\?v=3/);
-  assert.match(index, /app-erp\.js\?v=176/);
+  assert.match(index, /app-erp\.js\?v=177/);
   const appSrc = read('src/public/js/app-erp.js');
   assert.match(appSrc, /CommunityManagerCalendarPage\.js\?v=14/, 'import Calendar rafraîchi après correction');
   const swSrc = read('src/public/sw.js');
-  assert.match(swSrc, /forgeai-static-v35/, 'cache static purgé après correction');
+  assert.match(swSrc, /forgeai-static-v36/, 'cache static purgé après correction');
   assert.match(swSrc, /fetch\(request, \{ cache: 'reload' \}\)/, 'revalidation SW sans 304 périmé');
 }
 

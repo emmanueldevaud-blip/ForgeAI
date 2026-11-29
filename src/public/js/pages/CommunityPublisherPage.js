@@ -11,13 +11,13 @@
  */
 
 import { publisherStore } from '../stores/publisherStore.js';
-import { publisherDraftService } from '../services/publisherDraftService.js?v=6';
+import { publisherDraftService } from '../services/publisherDraftService.js?v=7';
 import { getMetaSettings } from '../services/adminApi.js';
 import { getInstagramConnectionStatus, getSuggestedPhotosForActivity } from '../services/sportApi.js?v=20';
 import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=3';
 import { createPublisherCaptionEditor } from '../components/PublisherCaptionEditor.js?v=2';
 import { createPublisherPreview } from '../components/PublisherPreview.js?v=5';
-import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=10';
+import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=11';
 import { createPublisherPostEditor } from '../editors/PublisherPostEditor.js?v=3';
 import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=16';
 import { storySlidesReady } from '../services/storyPublishPipeline.js?v=2';
@@ -239,6 +239,13 @@ export class CommunityPublisherPage {
       // la création serveur déjà liée au service.
       await publisherDraftService.createBlank(this.format);
     } else if (draft.format !== this.format) {
+      // Le store local peut conserver l'ID d'un SportPublication alors que le
+      // format demandé est Story (ou inversement) : détacher le brouillon
+      // serveur avant de changer le format, sinon musique et publication
+      // utiliseraient le mauvais type de brouillon.
+      publisherDraftService.prepareFormat(this.format);
+      publisherStore.draft.id = null;
+      publisherStore.draft.status = 'draft';
       publisherStore.setFormat(this.format);
       // Le format conditionne la sélection : limiter le nombre et les types
       // de médias autorisés pour le nouveau format.
@@ -665,12 +672,15 @@ export class CommunityPublisherPage {
       this.musicStep.destroy();
       this.musicStep = null;
     }
+    const storyDraftId = this.format === 'story'
+      && publisherDraftService.currentDraftType === 'story'
+      ? publisherDraftService.currentDraftId
+      : null;
     this.musicStep = createPublisherMusicStep({
-      // Seules les Story ont un brouillon serveur Story ; les autres formats
-      // ne passent pas par cette étape.
-      publicationId: publisherDraftService.currentDraftType === 'story'
-        ? publisherDraftService.currentDraftId
-        : null,
+      // Un ID présent dans le store peut venir d'un SportPublication : ne jamais
+      // l'envoyer à l'endpoint audio-proposals Story. Seul l'ID du service,
+      // explicitement en mode Story, est utilisable ici.
+      publicationId: storyDraftId,
     });
     this.musicStep.mount(host);
     const pending = this._pendingStoryMusicPhotoIds;
@@ -925,8 +935,13 @@ export class CommunityPublisherPage {
     if (this.onBack) {
       // Publisher embarqué (ex : calendrier) : changer de format sur place,
       // sans quitter le contexte courant. Le brouillon serveur courant porte le
-      // format précédent : le détacher avant de réinitialiser le store local.
-      publisherDraftService.clearCurrent?.();
+      // format précédent : le détacher ET poser la nouvelle intention (Story ou
+      // Studio) pour que la sauvegarde/publish créent le bon type de brouillon.
+      publisherDraftService.prepareFormat(format);
+      // L'ID du SportPublication resté dans le store serait sinon envoyé à
+      // l'endpoint audio-proposals Story (404) puis réutilisé comme ID Story.
+      publisherStore.draft.id = null;
+      publisherStore.draft.status = 'draft';
       this._renderedStep = null; // force le remontage avec les nouvelles règles
       publisherStore.setFormat(format);
       this._enforceFormatLimits();
@@ -1112,6 +1127,13 @@ export class CommunityPublisherPage {
         publisherStore.clear();
         if (this.onBack) this.onBack();
         return;
+      }
+
+      // Garde-fou : une Story composée doit rester sur le pipeline Story. Sans
+      // ce contrôle, un ancien ID Studio pouvait être republié en tant que
+      // publication vide (`ValueError: Le contenu de la publication est vide`).
+      if (this.format === 'story' && publisherDraftService.currentDraftType !== 'story') {
+        throw new Error('Ce brouillon n’est pas une Story. Réouvrez le compose Story avant de publier.');
       }
 
       const btn = button();

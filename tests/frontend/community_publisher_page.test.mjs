@@ -48,6 +48,8 @@ function makeFake() {
       return created;
     },
     click() { (handlers.click || []).forEach(h => h({ stopPropagation() {} })); },
+    setAttribute(name, value) { this.dataset[name] = value; },
+    getAttribute(name) { return this.dataset[name] ?? null; },
     __handlers: handlers,
     __subs: subs,
     dataset: {},
@@ -62,7 +64,10 @@ function makeFake() {
 const documentStub = { createElement: () => makeFake() };
 
 // --- Stubs store / services / createurs ---
-const calls = { nextStep: 0, prevStep: 0, publish: 0, saveDraft: 0, routerNavigate: null, pickerMounted: false };
+const calls = {
+  nextStep: 0, prevStep: 0, publish: 0, saveDraft: 0, routerNavigate: null,
+  pickerMounted: false, prepareFormat: null, clearCurrent: 0,
+};
 const listeners = new Set();
 const publisherStoreStub = {
   draft: {
@@ -75,6 +80,12 @@ const publisherStoreStub = {
   subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   _notify() { listeners.forEach(fn => fn({ draft: this.draft, ui: this.ui })); },
   resetDraft() { this.ui.currentStep = 'media'; this._notify(); },
+  setFormat(format) {
+    this.draft.format = format;
+    this.draft.design = format === 'story' ? { slides: [], designDocuments: [] } : {};
+    this.draft.updatedAt = Date.now();
+    this._notify();
+  },
   setStep(step) { this.ui.currentStep = step; this._notify(); },
   nextStep() {
     calls.nextStep++;
@@ -100,10 +111,25 @@ const publisherStoreStub = {
 const publisherDraftServiceStub = {
   currentDraftType: 'studio',
   currentDraftId: 77,
+  currentFormatOverride: null,
   serverDraftError: null,
   save: async () => { calls.saveDraft++; return ({}); },
   publish: async () => { calls.publish++; return { status: 'published' }; },
   waitForPublishJobs: async () => ({ status: 'published', jobs: [] }),
+  clearCurrent() {
+    calls.clearCurrent += 1;
+    this.currentDraftType = null;
+    this.currentDraftId = null;
+    this.currentFormatOverride = null;
+  },
+  prepareFormat(format) {
+    calls.prepareFormat = format;
+    this.currentDraftType = format === 'story' ? 'story' : 'studio';
+    this.currentDraftId = null;
+    this.currentFormatOverride = format === 'story' ? null : format;
+    this.serverDraftError = null;
+    return { type: this.currentDraftType, id: this.currentDraftId };
+  },
 };
 const getInstagramConnectionStatusStub = async () => ({ configured: true, connected: true });
 const createPublisherMediaPickerStub = () => {
@@ -135,8 +161,10 @@ const { CommunityPublisherPage, FORMAT_CONFIG } = factory(
 function makePage() {
   calls.nextStep = 0; calls.prevStep = 0; calls.publish = 0; calls.saveDraft = 0;
   calls.routerNavigate = null; calls.pickerMounted = false; calls.musicMounted = false;
+  calls.prepareFormat = null; calls.clearCurrent = 0;
   publisherDraftServiceStub.currentDraftType = 'studio';
   publisherDraftServiceStub.currentDraftId = 77;
+  publisherDraftServiceStub.currentFormatOverride = null;
   publisherDraftServiceStub.serverDraftError = null;
   publisherDraftServiceStub.publish = async () => { calls.publish++; return { status: 'published' }; };
   publisherDraftServiceStub.waitForPublishJobs = async () => ({ status: 'published', jobs: [] });
@@ -303,6 +331,53 @@ function makePage() {
   check('T7: render ne double pas abonnement', n2 === n1);
   page.destroy();
   check('T7: destroy retire abonnement', listeners.size === n0);
+}
+
+{
+  console.log('T8: bascule embarquée post -> Story — service et store alignés');
+  const serviceSrc = fs.readFileSync(new URL('../../src/public/js/services/publisherDraftService.js', import.meta.url), 'utf8');
+  check('T8: service expose prepareFormat avec bonne intention',
+    /prepareFormat\(format = 'post'\)/.test(serviceSrc)
+    && /currentDraftType = nextFormat === 'story' \? 'story' : 'studio'/.test(serviceSrc)
+    && /currentDraftId = null/.test(serviceSrc));
+  publisherStoreStub.draft.format = 'post';
+  publisherStoreStub.draft.id = 1311;
+  publisherStoreStub.draft.status = 'validated';
+  publisherStoreStub.ui.currentStep = 'media';
+  calls.routerNavigate = null;
+  const page = new CommunityPublisherPage(routerStub, { format: 'post', onBack: () => {} });
+  page.render();
+  page._switchFormat('story');
+  check('T8: prepareFormat remplace clearCurrent', calls.prepareFormat === 'story' && calls.clearCurrent === 0);
+  check('T8: service passe en Story sans ID Studio',
+    publisherDraftServiceStub.currentDraftType === 'story' && publisherDraftServiceStub.currentDraftId === null);
+  check('T8: ID Studio détaché du store',
+    publisherStoreStub.draft.id === null && publisherStoreStub.draft.status === 'draft'
+    && publisherStoreStub.draft.format === 'story');
+  check('T8: bascule embarquée sans navigation', calls.routerNavigate === null);
+  page.destroy();
+}
+
+{
+  console.log('T9: garde-fou — jamais publier une Story avec un brouillon Studio');
+  publisherStoreStub.draft.format = 'story';
+  publisherStoreStub.draft.id = 1311;
+  publisherDraftServiceStub.currentDraftType = 'studio';
+  publisherDraftServiceStub.currentDraftId = 1311;
+  calls.publish = 0;
+  calls.cleared = false;
+  const errors = [];
+  const page = new CommunityPublisherPage(routerStub, { format: 'story' });
+  page.render();
+  page._showError = (message) => { errors.push(message); };
+  await page._publish();
+  check('T9: aucun publish Studio déclenché',
+    calls.publish === 0 && publisherDraftServiceStub.currentDraftId === 1311);
+  check('T9: brouillon local conservé', calls.cleared === false);
+  check('T9: erreur explicite affichée', errors.some((message) => /n’est pas une Story/.test(message)));
+  page.destroy();
+  publisherStoreStub.draft.format = 'post';
+  publisherStoreStub.draft.id = null;
 }
 
 console.log(failures.length === 0 ? '\nTOUS LES TESTS PASSENT' : `\n${failures.length} ECHEC(S)`);

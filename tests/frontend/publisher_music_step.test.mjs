@@ -401,7 +401,7 @@ function makeEl() {
   const apiRaw = read('../../src/public/js/services/sportApi.js');
   check('T8: wrapper Story audio-proposals', apiRaw.includes('/story-studio/draft/${encodeURIComponent(draftId)}/audio-proposals'));
   const pageSrc = read('../../src/public/js/pages/CommunityPublisherPage.js');
-  check('T8: page passe publicationId au composant', /publicationId:\s*publisherDraftService\.currentDraftType === 'story'/.test(pageSrc));
+  check('T8: page passe publicationId au composant', /publicationId:\s*storyDraftId/.test(pageSrc));
   check('T8: endpoint backend Story', read('../../app/api/community_manager.py').includes('/story-studio/draft/{draft_id}/audio-proposals'));
 
   const calls = [];
@@ -536,6 +536,34 @@ function makeEl() {
   triggerHost.innerHTML = '';
   keptStep.destroy();
   clearedStep.destroy();
+}
+
+// ---------- T8c : un ID Studio ne doit jamais devenir un ID Story ----------
+{
+  console.log('T8c: garde-fou ID Studio vs ID Story');
+  const pageSrc = read('../../src/public/js/pages/CommunityPublisherPage.js');
+  check('T8c: la page transmet l’ID explicite du service Story',
+    pageSrc.includes('publicationId: storyDraftId')
+    && pageSrc.includes("publisherDraftService.currentDraftType === 'story'"));
+  check('T8c: le composant ne déduit plus l’ID de draft.id',
+    !/const publicationId = this\.publicationId \?\? draft\.id/.test(musicRaw));
+
+  const calls = [];
+  sharedStore.draft = {
+    id: 1311,
+    format: 'story',
+    music: { trackId: null, start: 0, end: 0, volume: 1, source: null },
+    design: { slides: [], designDocuments: [{ elements: [] }] },
+  };
+  const flushLocal = async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); };
+  const host = makeEl();
+  const step = new PublisherMusicStep({
+    getStoryAudioProposals: async (id) => { calls.push(id); return { items: [] }; },
+  });
+  step.mount(host);
+  await flushLocal();
+  check('T8c: aucun audio-proposals avec l’ID Studio périmé', calls.length === 0);
+  step.destroy();
 }
 
 console.log(failures.length === 0 ? '\nTOUS LES TESTS PASSENT' : `\n${failures.length} ECHEC(S)`);

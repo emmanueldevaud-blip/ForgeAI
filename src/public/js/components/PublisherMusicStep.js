@@ -216,7 +216,10 @@ export class PublisherMusicStep {
     const draft = publisherStore.draft || {};
     if (draft.format && draft.format !== 'story') return;
     if (draft.music?.cleared || resolveDraftMusic(draft)) return;
-    const publicationId = this.publicationId ?? draft.id;
+    // Ne jamais déduire l'ID Story de `draft.id` : il peut appartenir à un
+    // SportPublication (bascule de format dans le Publisher embarqué). La page
+    // passe explicitement l'ID du service quand il est réellement en mode Story.
+    const publicationId = this.publicationId;
     if (!publicationId) return;
     await this._requestSuggestion(publicationId, null);
   }

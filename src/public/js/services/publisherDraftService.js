@@ -651,6 +651,25 @@ export class PublisherDraftService {
     this.currentDraftId = null;
     this.currentFormatOverride = null;
   }
+
+  /**
+   * Détache le brouillon serveur courant avant un changement de format.
+   *
+   * Un `SportPublication` (post/reel) et un `StoryDraft` n'utilisent ni la même
+   * table ni le même endpoint : conserver l'ancien ID après une bascule vers
+   * Story faisait appeler `/story-studio/draft/{id}/audio-proposals` avec un ID
+   * Studio, puis publiait un `SportPublication` vide au lieu du Story composé.
+   * L'intention est posée immédiatement : le prochain `save()`/`publish()`
+   * créera le bon type de brouillon pour le format demandé.
+   */
+  prepareFormat(format = 'post') {
+    const nextFormat = ['post', 'carousel', 'reel', 'story'].includes(format) ? format : 'post';
+    this.currentDraftType = nextFormat === 'story' ? 'story' : 'studio';
+    this.currentDraftId = null;
+    this.currentFormatOverride = nextFormat === 'story' ? null : nextFormat;
+    this.serverDraftError = null;
+    return this.getCurrentDraft();
+  }
 }
 
 export const publisherDraftService = new PublisherDraftService();

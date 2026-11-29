@@ -349,6 +349,21 @@ async def _ensure_modules_registered():
     if not module_registry._modules:
         register_all_modules()
 
+# Les assets du frontend ne sont pas de l'API et ne doivent pas consommer le
+# quota global (10 requêtes / 60 s par défaut). Les StaticFiles n'ont pas
+# d'attribut ``endpoint`` : sans exemption explicite, _find_route_handler
+# retombe sur spa_catchall et chaque JS/CSS chargé au démarrage compte dans le
+# quota, ce qui renvoie des 429 et rend la page inutilisable.
+_STATIC_RATE_LIMIT_PATHS = ("/", "/favicon.ico", "/manifest.webmanifest", "/sw.js")
+_STATIC_RATE_LIMIT_PREFIXES = (
+    "/js/",
+    "/css/",
+    "/images/",
+    "/icons/",
+    "/vendor/",
+    "/music/",
+)
+
 # slowapi 0.1.10 ne sait pas résoudre les routeurs inclus « lazy » de FastAPI
 # 0.141 (objets _IncludedRouter sans attribut endpoint) : sans ce shim,
 # _find_route_handler renvoie None et _should_exempt exempt toutes les routes
@@ -357,6 +372,9 @@ _original_find_route_handler = slowapi_middleware._find_route_handler
 
 
 def _find_route_handler_compat(routes, scope):
+    path = scope.get("path", "")
+    if path in _STATIC_RATE_LIMIT_PATHS or path.startswith(_STATIC_RATE_LIMIT_PREFIXES):
+        return None
     handler = _original_find_route_handler(routes, scope)
     if handler is not None:
         return handler

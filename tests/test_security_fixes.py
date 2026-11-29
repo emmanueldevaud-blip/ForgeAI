@@ -226,3 +226,37 @@ class TestLoginRateLimit:
             assert statuses == [401] * (settings.RATE_LIMIT_REQUESTS + 1), statuses
         finally:
             limiter.enabled = original_enabled
+
+
+class TestStaticAssetsRateLimitExemption:
+    @pytest.mark.asyncio
+    async def test_static_assets_never_consume_api_quota(self, client):
+        """Les JS/CSS du SPA restent servis même au-delà du quota API (10/60 s)."""
+        from app.main import _find_route_handler_compat, app
+
+        settings = get_settings()
+        static_scope = {
+            "type": "http",
+            "path": "/js/services/api.js",
+            "root_path": "",
+            "method": "GET",
+            "headers": [],
+        }
+        # Un handler None déclenche l'exemption dans slowapi._should_exempt.
+        assert _find_route_handler_compat(app.routes, static_scope) is None
+        for static_path in ("/css/app.css", "/sw.js", "/manifest.webmanifest"):
+            scope = dict(static_scope, path=static_path)
+            assert _find_route_handler_compat(app.routes, scope) is None, static_path
+        # L'API, elle, doit rester résolue et donc limitée.
+        api_scope = dict(static_scope, path="/auth/login")
+        assert _find_route_handler_compat(app.routes, api_scope) is not None
+
+        limiter.enabled = True
+        try:
+            statuses = []
+            for _ in range(settings.RATE_LIMIT_REQUESTS + 2):
+                response = await client.get("/js/services/api.js")
+                statuses.append(response.status_code)
+            assert statuses == [200] * (settings.RATE_LIMIT_REQUESTS + 2), statuses
+        finally:
+            limiter.enabled = False

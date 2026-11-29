@@ -9,8 +9,9 @@ Ce module fournit les primitives correspondantes :
 * récupération (avec cache serveur) du MP3 d'aperçu renvoyé par l'Audio API
   Instagram — URL temporaire, rafraîchie via `GET /{audio_id}` si besoin ;
 * rendu FFmpeg image fixe 9:16 + audio AAC, contrôlé par ffprobe ;
-* import du MP4 généré comme média technique `Photo` (URL publique signée),
-  puis nettoyage après publication.
+* import du MP4 généré comme média technique `Photo` dans un stockage local
+  dédié et toujours writable (URL publique signée), puis nettoyage après
+  publication — même quand les originaux sont sur un NAS en lecture seule.
 
 Aucun chemin interne ni URL d'aperçu (qui porte des paramètres signés) n'est
 exposé dans les journaux : seuls le schéma, l'hôte et le chemin sont journalisés.
@@ -35,7 +36,10 @@ from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
-CACHE_DIR_NAME = "story_music"
+CACHE_DIR_NAME = "audio"
+# Backend de stockage dédié : toujours accessible en écriture, contrairement
+# aux originaux qui peuvent être sur un NAS monté en lecture seule.
+STORY_MUSIC_BACKEND = "story_music"
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 MIN_DURATION_SECONDS = 3.0
 MAX_DURATION_SECONDS = 60.0
@@ -70,7 +74,10 @@ def _cache_path(audio_id: str) -> Path:
     from app.services.photo.storage import get_photo_storage
 
     digest = hashlib.sha256(audio_id.encode("utf-8")).hexdigest()[:24]
-    base = Path(get_photo_storage().root) / CACHE_DIR_NAME
+    # Le cache MP3 vit dans le même répertoire que les MP4 techniques : un
+    # espace local writable, indépendant du backend des originaux (NAS en
+    # lecture seule en production).
+    base = Path(get_photo_storage().backend(STORY_MUSIC_BACKEND).originals_root) / CACHE_DIR_NAME
     base.mkdir(parents=True, exist_ok=True)
     return base / f"{digest}.mp3"
 
@@ -319,14 +326,17 @@ async def import_story_video_media(
 
     data = video_path.read_bytes()
     storage = get_photo_storage()
-    backend = storage.backend()
-    rel = storage.save_original(user.id, uuid4().hex, ".mp4", data, backend.name)
+    # Média technique éphémère : jamais dans la photothèque (NAS en lecture
+    # seule en production), toujours dans le stockage Story musique local.
+    rel = storage.save_original(
+        user.id, uuid4().hex, ".mp4", data, backend=STORY_MUSIC_BACKEND
+    )
     photo = Photo(
         owner_id=user.id,
         title=f"Story #{draft_id} slide {slide_index + 1}",
         original_filename=f"story_music_{draft_id}_{slide_index + 1}.mp4",
         storage_path=rel,
-        storage_backend=backend.name,
+        storage_backend=STORY_MUSIC_BACKEND,
         mime_type="video/mp4",
         byte_size=len(data),
         taken_at=datetime_now(),

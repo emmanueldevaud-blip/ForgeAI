@@ -181,6 +181,10 @@ class Settings(BaseSettings):
     # Photos (gestionnaire de photos personuelles auto-heberge)
     PHOTO_ENABLED: bool = True
     PHOTO_STORAGE_PATH: str = "data/photos"
+    # Musique des Stories : cache MP3 et MP4 techniques. Répertoire séparé des
+    # originaux, toujours accessible en écriture (le backend photo peut être un
+    # NAS monté en lecture seule). Vide = répertoire temporaire du système.
+    STORY_MUSIC_CACHE_DIR: str = ""
     # Vide = sous-dossier "thumbs" dans PHOTO_STORAGE_PATH.
     PHOTO_THUMBNAIL_PATH: str = ""
     PHOTO_MAX_UPLOAD_SIZE: int = 50 * 1024 * 1024  # octets

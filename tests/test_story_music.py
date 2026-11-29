@@ -114,6 +114,56 @@ async def test_render_story_music_video_embeds_aac(monkeypatch, tmp_path):
     assert commands[-1][-1] == str(output)
 
 
+def test_story_music_backend_is_writable_even_with_nas_originals(monkeypatch, tmp_path):
+    """Le cache MP3 et le MP4 technique ne dépendent pas du backend des originaux."""
+    from app.core.config import get_settings
+    from app.services.photo.storage import PhotoStorage
+
+    root = tmp_path / "music"
+    monkeypatch.setattr(get_settings(), "STORY_MUSIC_CACHE_DIR", str(root))
+    storage = PhotoStorage()
+
+    assert "story_music" in storage.available_backends()
+    backend = storage.backend("story_music")
+    rel = backend.save_original(198, "uuid-test", ".mp4", b"video")
+    assert (root / rel).read_bytes() == b"video"
+
+    monkeypatch.setattr("app.services.photo.storage.get_photo_storage", lambda: storage)
+    cached = story_music._cache_path("123")
+    assert cached.parent == root / "audio"
+    assert cached.parent.is_dir()
+
+
+async def test_import_story_video_media_uses_story_music_backend(monkeypatch, tmp_path):
+    """Le MP4 publié n'est jamais écrit dans la photothèque (NAS en lecture seule)."""
+    video = tmp_path / "story.mp4"
+    video.write_bytes(b"video")
+    saved = {}
+
+    class FakeStorage:
+        @staticmethod
+        def hash_bytes(data):
+            return "hash"
+
+        def save_original(self, owner_id, photo_uuid, ext, data, backend=None):
+            saved.update(backend=backend, data=data, ext=ext, owner=owner_id)
+            return "198/2026/11/fake.mp4"
+
+    monkeypatch.setattr("app.services.photo.storage.get_photo_storage", lambda: FakeStorage())
+    db = MagicMock()
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock(side_effect=lambda photo: setattr(photo, "id", 456))
+    user = MagicMock(id=198)
+
+    photo_id = await story_music.import_story_video_media(db, user, video, 3, 0)
+
+    assert photo_id == 456
+    assert saved == {"backend": "story_music", "data": b"video", "ext": ".mp4", "owner": 198}
+    photo = db.add.call_args[0][0]
+    assert photo.storage_backend == "story_music"
+    assert photo.storage_path == "198/2026/11/fake.mp4"
+
+
 async def test_render_story_music_video_rejects_missing_audio(monkeypatch, tmp_path):
     from app.services.studio_render import StudioRenderService
 

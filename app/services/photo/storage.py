@@ -30,6 +30,7 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -223,6 +224,50 @@ class NasFilesystemStorage(PhotoStorageBackend):
         return status
 
 
+class StoryMusicFilesystemStorage(PhotoStorageBackend):
+    """Stockage local dédié aux médias techniques de la musique Story.
+
+    Contrairement aux originaux (qui peuvent résider sur un NAS monté en
+    lecture seule), ces fichiers sont temporaires et doivent toujours pouvoir
+    être écrits puis servis via ``/photos/{id}/file`` : cache MP3 et MP4
+    généré pour la publication. Racine configurable via
+    ``STORY_MUSIC_CACHE_DIR``, sinon le répertoire temporaire du système.
+    """
+
+    name = "story_music"
+
+    def __init__(self, root: Path) -> None:
+        self.originals_root = root
+
+    @property
+    def scan_root(self) -> Path:
+        return self.originals_root
+
+    def original_path(self, rel: str) -> Path:
+        check_rel(rel)
+        return self.originals_root / rel
+
+    def save_original(self, owner_id: int, photo_uuid: str, ext: str, data: bytes) -> str:
+        rel = original_rel(owner_id, photo_uuid, ext)
+        path = self.original_path(rel)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        except OSError as exc:
+            raise PhotoStorageError(
+                f"Écriture du média Story musique impossible : {exc}"
+            ) from exc
+        return rel
+
+    def delete_original(self, rel: str, force: bool = False) -> None:
+        path = self.original_path(rel)
+        if path.is_file():
+            path.unlink()
+
+    def check(self) -> StorageStatus:
+        return check_storage_root(self.originals_root, expect_mount=False)
+
+
 def _log_status(backend: str, status: StorageStatus) -> None:
     level = logging.INFO if status.state == "available" else logging.WARNING
     logger.log(
@@ -286,6 +331,13 @@ class PhotoStorage:
         nas_path = (settings.PHOTO_NAS_PATH or "").strip()
         if nas_path:
             self._backends["nas"] = NasFilesystemStorage(nas_path)
+        story_music_setting = (getattr(settings, "STORY_MUSIC_CACHE_DIR", "") or "").strip()
+        story_music_root = (
+            Path(story_music_setting).expanduser()
+            if story_music_setting
+            else Path(tempfile.gettempdir()) / "forgeai-story-music"
+        )
+        self._backends["story_music"] = StoryMusicFilesystemStorage(story_music_root)
 
     # ------------------------------------------------------------------ util
     @staticmethod

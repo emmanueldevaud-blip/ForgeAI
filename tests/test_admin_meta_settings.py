@@ -72,6 +72,41 @@ async def test_put_meta_settings_persists_and_masks_secret(client, admin_headers
     assert config.is_secret is True
     assert config.value == "super-secret"
 
+async def test_put_meta_settings_falls_back_to_current_module_code(
+    client, admin_headers, db_session, administration_module
+):
+    """Install neuve : seul « parametres_generaux » existe depuis le commit 1c8a961."""
+    await db_session.delete(administration_module)
+    await db_session.flush()
+    db_session.add(Module(
+        code="parametres_generaux",
+        name="Paramètres généraux",
+        description="Administration système et configuration",
+        icon="settings",
+        order=1000,
+        status=ModuleStatus.ACTIVE,
+        version="1.0.0",
+        route_path="/parametres-generaux",
+        component_path="Administration",
+        is_core=True,
+    ))
+    await db_session.commit()
+
+    response = await client.put(
+        "/admin/settings/meta",
+        json=payload(app_id="123456", app_secret="secret"),
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["app_id"] == "123456"
+
+    result = await db_session.execute(
+        select(ModuleConfig)
+        .join(Module)
+        .where(Module.code == "parametres_generaux", ModuleConfig.key == "meta_app_id")
+    )
+    assert result.scalar_one().value == "123456"
+
 async def test_put_meta_settings_persists_business_and_instagram_ids(client, admin_headers):
     response = await client.put(
         "/admin/settings/meta",

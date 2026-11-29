@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import require_permission
 from app.db.session import get_db
+from app.services.config_modules import get_admin_configs, get_admin_module
 from app.models.ad_integration import ADGroupMapping
 from app.models.module import Module, ModuleConfig
 from app.models.rbac import Group, PermissionModel
@@ -86,12 +87,7 @@ settings_router = APIRouter(prefix="/admin/settings", tags=["admin-settings"])
 
 
 async def _get_administration_configs(db: AsyncSession) -> dict[str, ModuleConfig]:
-    result = await db.execute(
-        select(ModuleConfig)
-        .join(Module)
-        .where(Module.code == "administration")
-    )
-    return {config.key: config for config in result.scalars().all()}
+    return await get_admin_configs(db)
 
 
 @settings_router.get("/smtp", response_model=SmtpSettingsResponse)
@@ -119,8 +115,7 @@ async def update_smtp_settings(
     current_user: User = Depends(require_permission("settings_update")),
     db: AsyncSession = Depends(get_db),
 ):
-    module_result = await db.execute(select(Module).where(Module.code == "administration"))
-    module = module_result.scalar_one_or_none()
+    module = await get_admin_module(db)
     if not module:
         raise HTTPException(status_code=500, detail="Module Administration non trouvé")
 
@@ -221,8 +216,7 @@ async def update_meta_settings(
     current_user: User = Depends(require_permission("settings_update")),
     db: AsyncSession = Depends(get_db),
 ):
-    module_result = await db.execute(select(Module).where(Module.code == "administration"))
-    module = module_result.scalar_one_or_none()
+    module = await get_admin_module(db)
     if not module:
         raise HTTPException(status_code=500, detail="Module Administration non trouvé")
 
@@ -666,8 +660,7 @@ async def update_ai_settings(
     current_user: User = Depends(require_permission("settings_update")),
     db: AsyncSession = Depends(get_db),
 ):
-    module_result = await db.execute(select(Module).where(Module.code == "administration"))
-    module = module_result.scalar_one_or_none()
+    module = await get_admin_module(db)
     if not module:
         raise HTTPException(status_code=500, detail="Module Administration non trouvé")
 

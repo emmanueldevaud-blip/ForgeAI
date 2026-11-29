@@ -24,7 +24,6 @@ from app.models.housing import (
 )
 from app.models.user import User
 from app.models.volunteer import Volunteer
-from app.models.module import Module, ModuleConfig
 
 
 HOUSING_STATUSES = ["pre_reserved", "confirmed", "in_progress", "completed", "cancelled"]
@@ -1458,12 +1457,22 @@ class HousingService:
     # ============================================================
 
     async def _get_smtp_settings(self) -> dict:
-        result = await self.db.execute(
-            select(ModuleConfig)
-            .join(Module)
-            .where(Module.code == "administration", ModuleConfig.key.like("smtp_%"))
+        from app.services.config_modules import get_admin_configs
+
+        configs = await get_admin_configs(
+            self.db,
+            (
+                "smtp_host",
+                "smtp_port",
+                "smtp_username",
+                "smtp_password",
+                "smtp_use_tls",
+                "smtp_use_ssl",
+                "smtp_from_email",
+                "smtp_from_name",
+            ),
         )
-        values = {config.key: config.value or "" for config in result.scalars().all()}
+        values = {key: config.value or "" for key, config in configs.items()}
         return {
             "host": values.get("smtp_host", ""),
             "port": int(values.get("smtp_port", "587")),

@@ -8,7 +8,6 @@ from typing import Optional
 
 import httpx
 from httpx import HTTPStatusError
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -106,19 +105,15 @@ class MetaPublishService:
 
     async def _config_publish_context(self) -> Optional[_MetaConfigContext]:
         """Construit le contexte depuis la config Meta si le jeton est exploitable."""
-        from app.models.module import Module, ModuleConfig
+        from app.services.config_modules import get_admin_configs
 
-        result = await self.db.execute(
-            select(ModuleConfig)
-            .join(Module)
-            .where(
-                Module.code == "administration",
-                ModuleConfig.key.in_(("meta_access_token", "instagram_user_id", "facebook_page_id")),
-            )
+        admin_configs = await get_admin_configs(
+            self.db,
+            ("meta_access_token", "instagram_user_id", "facebook_page_id"),
         )
         configs = {
-            config.key: config.value
-            for config in result.scalars().all()
+            key: config.value
+            for key, config in admin_configs.items()
             if config.value is not None
         }
         raw_token = configs.get("meta_access_token")
@@ -780,19 +775,15 @@ class MetaPublishService:
         
         Récupère la config Meta (jeton + page_id) depuis l'administration.
         """
-        from app.models.module import Module, ModuleConfig
+        from app.services.config_modules import get_admin_configs
 
-        result = await self.db.execute(
-            select(ModuleConfig)
-            .join(Module)
-            .where(
-                Module.code == "administration",
-                ModuleConfig.key.in_(("meta_access_token", "facebook_page_id")),
-            )
+        admin_configs = await get_admin_configs(
+            self.db,
+            ("meta_access_token", "facebook_page_id"),
         )
         configs = {
-            config.key: config.value
-            for config in result.scalars().all()
+            key: config.value
+            for key, config in admin_configs.items()
             if config.value is not None
         }
         raw_token = configs.get("meta_access_token")

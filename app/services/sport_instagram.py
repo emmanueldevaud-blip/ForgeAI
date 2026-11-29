@@ -103,31 +103,21 @@ class SportInstagramConnectService:
         return "https://www.facebook.com/dialog/oauth"
 
     async def _get_administration_module(self):
-        from app.models.module import Module
+        from app.services.config_modules import get_admin_module
 
-        result = await self.db.execute(
-            select(Module).where(Module.code == "administration")
-        )
-        module = result.scalar_one_or_none()
+        module = await get_admin_module(self.db)
         if module is None:
             raise RuntimeError("Module Administration non trouve")
         return module
 
     async def _load_administration_values(self, keys: tuple[str, ...]) -> dict[str, str]:
         """Cles du module administration presentes en base (valeur non vide)."""
-        from app.models.module import Module, ModuleConfig
+        from app.services.config_modules import get_admin_configs
 
-        result = await self.db.execute(
-            select(ModuleConfig)
-            .join(Module)
-            .where(
-                Module.code == "administration",
-                ModuleConfig.key.in_(keys),
-            )
-        )
+        configs = await get_admin_configs(self.db, keys)
         return {
-            config.key: config.value
-            for config in result.scalars().all()
+            key: config.value
+            for key, config in configs.items()
             if config.value is not None
         }
 

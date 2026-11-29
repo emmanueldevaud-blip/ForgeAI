@@ -78,16 +78,26 @@ def convert_value(field: str, raw: str):
 async def load_overrides(
     db: AsyncSession,
     fields: tuple[str, ...] = AI_SETTINGS_FIELDS,
-    module_code: str = "administration",
+    module_code: str | None = None,
 ) -> dict[str, str]:
-    """Valeurs stockées en DB (clé = db_key, valeur brute chaîne)."""
-    keys = [db_key(field) for field in fields]
-    result = await db.execute(
-        select(ModuleConfig)
-        .join(Module)
-        .where(Module.code == module_code, ModuleConfig.key.in_(keys))
-    )
-    return {config.key: config.value for config in result.scalars().all() if config.value is not None}
+    """Valeurs stockées en DB (clé = db_key, valeur brute chaîne).
+
+    ``module_code=None`` résout le module d'administration avec compatibilité
+    entre l'ancien code ``administration`` et ``parametres_generaux``.
+    """
+    keys = tuple(db_key(field) for field in fields)
+    if module_code is None:
+        from app.services.config_modules import get_admin_configs
+
+        configs = await get_admin_configs(db, keys)
+    else:
+        result = await db.execute(
+            select(ModuleConfig)
+            .join(Module)
+            .where(Module.code == module_code, ModuleConfig.key.in_(keys))
+        )
+        configs = {config.key: config for config in result.scalars().all()}
+    return {key: config.value for key, config in configs.items() if config.value is not None}
 
 
 def effective_value(field: str, raw: str | None, current):
@@ -123,7 +133,7 @@ def apply_overrides(
 async def apply_from_db(
     db: AsyncSession,
     fields: tuple[str, ...] = AI_SETTINGS_FIELDS,
-    module_code: str = "administration",
+    module_code: str | None = None,
 ) -> None:
     """Recharge l'overlay DB sur l'instance Settings partagée (runtime)."""
     overrides = await load_overrides(db, fields=fields, module_code=module_code)

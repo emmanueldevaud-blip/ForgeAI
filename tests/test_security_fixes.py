@@ -260,3 +260,35 @@ class TestStaticAssetsRateLimitExemption:
             assert statuses == [200] * (settings.RATE_LIMIT_REQUESTS + 2), statuses
         finally:
             limiter.enabled = False
+
+
+class TestPublishJobRateLimitExemption:
+    @pytest.mark.asyncio
+    async def test_publish_job_polling_never_consumes_api_quota(self, client):
+        """Le GET de statut d'un job peut être polling sans déclencher de 429."""
+        from app.main import _find_route_handler_compat, app
+
+        settings = get_settings()
+        poll_path = "/community-manager/studio/publish-job/00000000-0000-0000-0000-000000000000"
+        poll_scope = {
+            "type": "http",
+            "path": poll_path,
+            "root_path": "",
+            "method": "GET",
+            "headers": [],
+        }
+        assert _find_route_handler_compat(app.routes, poll_scope) is None
+        # Les endpoints qui écrivent ou authentifient restent soumis au quota.
+        for path in ("/auth/login", "/community-manager/studio/draft/1/publish"):
+            assert _find_route_handler_compat(app.routes, dict(poll_scope, path=path)) is not None
+
+        limiter.enabled = True
+        try:
+            statuses = []
+            for _ in range(settings.RATE_LIMIT_REQUESTS + 2):
+                response = await client.get(poll_path)
+                statuses.append(response.status_code)
+            assert not any(s == 429 for s in statuses), statuses
+            assert all(s in (401, 403, 404) for s in statuses), statuses
+        finally:
+            limiter.enabled = False

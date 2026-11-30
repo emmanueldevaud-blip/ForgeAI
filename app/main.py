@@ -363,6 +363,12 @@ _STATIC_RATE_LIMIT_PREFIXES = (
     "/vendor/",
     "/music/",
 )
+# Le polling du statut de publication est un GET léger appelé en rafale (2 jobs
+# x 10 tentatives espacées de 1,2 s). Avec le quota global 10/60 s, la 11e
+# requête renvoyait 429 et l'UI concluait à tort « Publication impossible »
+# alors que le job avait réussi. Seul ce GET est exempté : POST /publish et
+# /auth restent limités.
+_PUBLISH_POLL_RATE_LIMIT_PREFIX = "/community-manager/studio/publish-job/"
 
 # slowapi 0.1.10 ne sait pas résoudre les routeurs inclus « lazy » de FastAPI
 # 0.141 (objets _IncludedRouter sans attribut endpoint) : sans ce shim,
@@ -373,7 +379,11 @@ _original_find_route_handler = slowapi_middleware._find_route_handler
 
 def _find_route_handler_compat(routes, scope):
     path = scope.get("path", "")
-    if path in _STATIC_RATE_LIMIT_PATHS or path.startswith(_STATIC_RATE_LIMIT_PREFIXES):
+    if (
+        path in _STATIC_RATE_LIMIT_PATHS
+        or path.startswith(_STATIC_RATE_LIMIT_PREFIXES)
+        or path.startswith(_PUBLISH_POLL_RATE_LIMIT_PREFIX)
+    ):
         return None
     handler = _original_find_route_handler(routes, scope)
     if handler is not None:

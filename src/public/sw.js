@@ -1,6 +1,6 @@
-﻿/* Service worker ForgeAI : notifications Web Push (telephone) + cache statique. */
+/* Service worker ForgeAI : notifications Web Push (telephone) + cache statique. */
 
-/* Cache strictement limite aux ressources statiques (CSS/JS/icÃ´nes).
+/* Cache strictement limite aux ressources statiques (CSS/JS/icônes).
    Jamais l'API ni les pages HTML : aucune donnee utilisateur en cache. */
 const STATIC_CACHE = 'forgeai-static-v42';
 const STATIC_PREFIXES = ['/css/', '/js/', '/icons/'];

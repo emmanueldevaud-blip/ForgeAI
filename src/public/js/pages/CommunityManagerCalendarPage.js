@@ -1,6 +1,6 @@
-﻿/**
+/**
  * Community Manager Calendar Page - Refonte
- * Calendrier Ã©ditorial mensuel/hebdomadaire, Ã©cran principal du CM.
+ * Calendrier éditorial mensuel/hebdomadaire, écran principal du CM.
  */
 import { api } from '../services/api.js';
 import { authStore } from '../stores/auth.js';
@@ -25,8 +25,8 @@ import { createStoryStudioPage } from './StoryStudioPage.js?v=3';
 import { createCommunityPublisherPage } from './CommunityPublisherPage.js?v=43';
 
 const MONTHS = [
-  'Janvier', 'FÃ©vrier', 'Mars', 'Avril', 'Mai', 'Juin',
-  'Juillet', 'AoÃ»t', 'Septembre', 'Octobre', 'Novembre', 'DÃ©cembre',
+  'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
+  'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre',
 ];
 const WEEK_DAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 
@@ -42,8 +42,8 @@ const STATUS_COLORS = {
   pending: '#f59e0b', // orange
   accepted: '#3b82f6', // bleu
   refused: '#9ca3af', // gris
-  planifiÃ©: '#10b981', // vert
-  publiÃ©: '#059669', // vert foncÃ©
+  planifié: '#10b981', // vert
+  publié: '#059669', // vert foncé
   draft: '#ef4444',
   validated: '#3b82f6',
   shared: '#059669',
@@ -164,7 +164,7 @@ export class CommunityManagerCalendarPage {
       if (this.view === 'month') this._loadMonth();
       else this._loadWeek();
     } catch (error) {
-      this.error = error?.data?.detail || error?.message || 'Erreur gÃ©nÃ©ration suggestions';
+      this.error = error?.data?.detail || error?.message || 'Erreur génération suggestions';
       this.render();
     }
   }
@@ -193,7 +193,7 @@ export class CommunityManagerCalendarPage {
   }
 
   async _deleteEntry(entryId) {
-    if (!confirm('Supprimer cet Ã©lÃ©ment du calendrier ?')) return;
+    if (!confirm('Supprimer cet élément du calendrier ?')) return;
     try {
       await deleteCommunityManagerCalendarEntry(entryId);
       this.selectedEntry = null;
@@ -236,7 +236,7 @@ export class CommunityManagerCalendarPage {
       // Charge une publication existante (SportPublication)
       this.showPublisher = true;
       this.publisherPage = createCommunityPublisherPage(this.router, {
-        publicationId: pubId, // A02 : identifiant de publication, pas entrÃ©e de calendrier
+        publicationId: pubId, // A02 : identifiant de publication, pas entrée de calendrier
         format,
         isExistingPublication: true,
         onBack: () => {
@@ -247,19 +247,19 @@ export class CommunityManagerCalendarPage {
           this._loadMonth();
         },
       });
-      // Charger la publication existante aprÃ¨s l'initialisation
-      // (initialize() â†’ _loadExistingPublication(publicationId) charge le
-      // brouillon via publication_id â€” A02 : plus de confusion avec
+      // Charger la publication existante après l'initialisation
+      // (initialize() → _loadExistingPublication(publicationId) charge le
+      // brouillon via publication_id — A02 : plus de confusion avec
       // calendar_entry_id).
       this.publisherPage.initialize().catch(() => {});
       this.render();
       return;
     }
 
-    // Ouvre le nouveau Publisher unifiÃ© pour crÃ©er un nouveau brouillon
+    // Ouvre le nouveau Publisher unifié pour créer un nouveau brouillon
     this.showPublisher = true;
     this.publisherPage = createCommunityPublisherPage(this.router, {
-      calendarEntryId: entryId, // A02 : identifiant d'entrÃ©e de calendrier, jamais publication_id
+      calendarEntryId: entryId, // A02 : identifiant d'entrée de calendrier, jamais publication_id
       format,
       garminActivityId,
       freshDraft,
@@ -284,7 +284,7 @@ export class CommunityManagerCalendarPage {
     }
   }
 
-  // Ouvre l'Ã©vÃ©nement dans le Studio : publication existante, sinon crÃ©ation du brouillon.
+  // Ouvre l'événement dans le Studio : publication existante, sinon création du brouillon.
   async _openEntry(entryEl) {
     if (this.loading) return;
     const entryId = parseInt(entryEl.dataset.entryId, 10);
@@ -301,13 +301,13 @@ export class CommunityManagerCalendarPage {
     }
 
     if (pubId) {
-      // Publication existante : dÃ©terminer le format depuis le type de contenu
+      // Publication existante : déterminer le format depuis le type de contenu
       const format = source === 'garmin' ? 'story' : 'post';
       this._openPublisher({ pubId, format });
       return;
     }
     if (source === 'suggestion' && status === 'refused') {
-      this._notifyError('Cette suggestion a Ã©tÃ© refusÃ©e.');
+      this._notifyError('Cette suggestion a été refusée.');
       return;
     }
 
@@ -320,23 +320,23 @@ export class CommunityManagerCalendarPage {
         await acceptSuggestion(entryId);
         effectiveStatus = 'accepted';
       }
-      if (effectiveStatus !== 'planifiÃ©' && effectiveStatus !== 'accepted') {
-        await updateCommunityManagerCalendarEntry(entryId, { status: 'planifiÃ©' });
-        effectiveStatus = 'planifiÃ©';
+      if (effectiveStatus !== 'planifié' && effectiveStatus !== 'accepted') {
+        await updateCommunityManagerCalendarEntry(entryId, { status: 'planifié' });
+        effectiveStatus = 'planifié';
       }
 
-      // Pour les activitÃ©s Garmin, crÃ©er un StoryDraft (via Story Studio)
-      // Pour les autres, crÃ©er un brouillon Studio (Post/Reel)
+      // Pour les activités Garmin, créer un StoryDraft (via Story Studio)
+      // Pour les autres, créer un brouillon Studio (Post/Reel)
       if (source === 'garmin') {
         if (!sourceActivityId) {
-          throw new Error('ActivitÃ© Garmin non liÃ©e Ã  cette entrÃ©e de calendrier');
+          throw new Error('Activité Garmin non liée à cette entrée de calendrier');
         }
-        // RÃ©cupÃ©rer les photos suggÃ©rÃ©es pour cette activitÃ©
-        // Lot 0 (A03) : suggestions ciblÃ©es par activity_id (jamais null).
+        // Récupérer les photos suggérées pour cette activité
+        // Lot 0 (A03) : suggestions ciblées par activity_id (jamais null).
         const photoRes = await getSuggestedPhotosForActivity(sourceActivityId, 20);
         const photoIds = (Array.isArray(photoRes) ? photoRes : (photoRes?.items || [])).map(p => p.id);
         if (photoIds.length === 0) {
-          throw new Error('Aucune photo disponible pour cette activitÃ© Garmin');
+          throw new Error('Aucune photo disponible pour cette activité Garmin');
         }
         const res = await createStoryDraft({
           activity_id: sourceActivityId,
@@ -345,7 +345,7 @@ export class CommunityManagerCalendarPage {
         });
         this.loading = false;
         if (!res?.id) {
-          throw new Error(res?.detail || 'CrÃ©ation du brouillon Story impossible.');
+          throw new Error(res?.detail || 'Création du brouillon Story impossible.');
         }
         this._openPublisher({ draftId: res.id });
       } else {
@@ -355,14 +355,14 @@ export class CommunityManagerCalendarPage {
           visual_type: 'photo',
         });
         if (!res?.publication_id) {
-          throw new Error(res?.detail || 'CrÃ©ation du brouillon impossible.');
+          throw new Error(res?.detail || 'Création du brouillon impossible.');
         }
         this._openPublisher({ pubId: res.publication_id, format: 'post' });
       }
       this._loadMonth();
     } catch (error) {
       this.loading = false;
-      this._notifyError(error?.data?.detail || error?.message || "Impossible d'ouvrir l'Ã©vÃ©nement.");
+      this._notifyError(error?.data?.detail || error?.message || "Impossible d'ouvrir l'événement.");
     }
   }
 
@@ -371,7 +371,7 @@ export class CommunityManagerCalendarPage {
       this.element = document.createElement('div');
       this.element.className = 'page-content';
     }
-    // Publisher embarquÃ© : hauteur pleine sinon la chaÃ®ne height:100% casse
+    // Publisher embarqué : hauteur pleine sinon la chaîne height:100% casse
     this.element.classList.toggle('page-content--publisher', this.showPublisher && !!this.publisherPage);
 
     if (this.showStoryStudio && this.storyStudioPage) {
@@ -395,15 +395,15 @@ export class CommunityManagerCalendarPage {
     this.element.innerHTML = `
       <div class="page-header">
         <div class="page-header-left">
-          <h1>Calendrier Ã©ditorial</h1>
+          <h1>Calendrier éditorial</h1>
           <p class="page-subtitle">Publications sportives et suggestions de stories</p>
         </div>
         <div class="page-header-right">
-          <button class="btn btn-primary" data-action="create-publication">ï¼‹ CrÃ©er une publication</button>
+          <button class="btn btn-primary" data-action="create-publication">＋ Créer une publication</button>
           ${this.canGenerate ? `<button class="btn btn-secondary" data-action="generate-suggestions">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            GÃ©nÃ©rer suggestions
+            Générer suggestions
           </button>` : ''}
           <div class="view-toggle">
             ${viewBtn('Mois', 'month', this.view === 'month')}
@@ -429,7 +429,7 @@ export class CommunityManagerCalendarPage {
         ${this.view === 'month' ? this._renderMonthGrid() : this._renderWeekGrid()}
       </div>
 
-      ${this.loading ? `<div class="loading">Chargementâ€¦</div>` : ''}
+      ${this.loading ? `<div class="loading">Chargement…</div>` : ''}
     `;
 
     this._bindEvents();
@@ -490,7 +490,7 @@ export class CommunityManagerCalendarPage {
     const storyDraftId = entry.story_draft_id || entry.pub_story_draft_id || null;
     const sourceActivityId = entry.source_activity_id || null;
     const deleteBtn = !isShared ? `
-      <button class="cal-entry-btn cal-entry-btn--delete" data-action="delete-entry" data-entry-id="${entry.entry_id}" title="Supprimer">ðŸ—‘</button>
+      <button class="cal-entry-btn cal-entry-btn--delete" data-action="delete-entry" data-entry-id="${entry.entry_id}" title="Supprimer">🗑</button>
     ` : '';
     return `
       <div class="cal-entry${publishedClass}" data-entry-id="${entry.entry_id}" data-entry-pub-id="${entry.pub_id || ''}"
@@ -508,8 +508,8 @@ export class CommunityManagerCalendarPage {
           <span class="cal-entry-status">${entry.status}</span>
           ${isSuggestion ? `
             <div class="cal-entry-actions">
-              <button class="cal-entry-btn cal-entry-btn--accept" data-action="accept-suggestion" data-entry-id="${entry.entry_id}" title="Accepter">âœ“</button>
-              <button class="cal-entry-btn cal-entry-btn--refuse" data-action="refuse-suggestion" data-entry-id="${entry.entry_id}" title="Refuser">âœ—</button>
+              <button class="cal-entry-btn cal-entry-btn--accept" data-action="accept-suggestion" data-entry-id="${entry.entry_id}" title="Accepter">✓</button>
+              <button class="cal-entry-btn cal-entry-btn--refuse" data-action="refuse-suggestion" data-entry-id="${entry.entry_id}" title="Refuser">✗</button>
             </div>` : ''}
           ${deleteBtn ? `<div class="cal-entry-actions">${deleteBtn}</div>` : ''}
         </div>
@@ -535,7 +535,7 @@ export class CommunityManagerCalendarPage {
         const entriesHtml = entries.map(e => this._renderMonthEntry(e)).join('');
         html += `<div class="cal-week-day-card ${isToday ? 'cal-week-day--today' : ''}">
           <div class="cal-week-day-header">${WEEK_DAYS[(day.getDay() + 6) % 7]} ${day.getDate()}</div>
-          <div class="cal-week-day-body">${entriesHtml || '<span class="cal-empty">â€”</span>'}</div>
+          <div class="cal-week-day-body">${entriesHtml || '<span class="cal-empty">—</span>'}</div>
         </div>`;
       }
       html += '</div>';
@@ -584,7 +584,7 @@ export class CommunityManagerCalendarPage {
       });
     });
 
-    // EntrÃ©es calendrier
+    // Entrées calendrier
     this.element.querySelectorAll('.cal-entry').forEach(entryEl => {
       entryEl.addEventListener('click', (e) => {
         // Ignorer si clic sur un bouton d'action rapide

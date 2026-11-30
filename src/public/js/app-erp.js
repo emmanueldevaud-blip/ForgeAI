@@ -1,4 +1,4 @@
-﻿import { router, createAuthGuard, createNotFoundPage, createForbiddenPage } from './router/router.js?v=2';
+import { router, createAuthGuard, createNotFoundPage, createForbiddenPage } from './router/router.js?v=2';
 import { authStore } from './stores/auth.js';
 import { modulesStore } from './stores/modules.js';
 import { AppShell } from './components/AppShell.js?v=11';
@@ -457,13 +457,13 @@ async function showCommunityPublisherPage(route) {
   try {
     const requestedFormat = route.params.format || 'post';
     // A02 : le segment d'URL est un publication_id, jamais un calendar_entry_id.
-    // Les entrÃ©es de calendrier restent internes au calendrier (_openPublisher).
+    // Les entrées de calendrier restent internes au calendrier (_openPublisher).
     const publicationId = route.params.publicationId || null;
     const urlParams = new URLSearchParams(window.location.search);
     const garminParam = urlParams.get('garmin');
     const garminActivityId = garminParam && /^\d+$/.test(garminParam) ? Number(garminParam) : null;
     // A03 : un lien profond ?garmin=<id> ouvre toujours le parcours Story,
-    // mÃªme si le segment de format de l'URL dit Â« post Â».
+    // même si le segment de format de l'URL dit « post ».
     const format = garminActivityId ? 'story' : requestedFormat;
     if (communityPublisherPage) {
       communityPublisherPage.destroy();
@@ -740,7 +740,7 @@ async function showAgendaSettingsPage(route) {
     const page = await ensureAgendaSettingsPage();
     appShell.showContent(page.render());
   } catch (error) {
-    console.error('Erreur affichage paramÃ¨tres agenda:', error);
+    console.error('Erreur affichage paramètres agenda:', error);
     appShell.showError(error);
   }
 }
@@ -763,7 +763,7 @@ async function showAgendaSynthesisPage(route) {
     const page = await ensureAgendaSynthesisPage();
     appShell.showContent(page.render());
   } catch (error) {
-    console.error('Erreur affichage synthÃ¨se agenda:', error);
+    console.error('Erreur affichage synthèse agenda:', error);
     appShell.showError(error);
   }
 }
@@ -862,7 +862,7 @@ async function showSportHealthPage(route) {
     const page = await ensureSportHealthPage();
     appShell.showContent(page.render());
   } catch (error) {
-    console.error('Erreur affichage SantÃ© Sport:', error);
+    console.error('Erreur affichage Santé Sport:', error);
     appShell.showError(error);
   }
 }
@@ -903,7 +903,7 @@ async function showSportActivitiesPage(route) {
     if (router.getCurrentRoute()?.path !== '/sport/activities') return;
     appShell.showContent(page.render());
   } catch (error) {
-    console.error('Erreur affichage activitÃ©s sportives:', error);
+    console.error('Erreur affichage activités sportives:', error);
     appShell.showError(error);
   }
 }
@@ -962,7 +962,7 @@ async function showBuildingsPage(route) {
     appShell.showContent(content);
     page.loadData();
   } catch (error) {
-    console.error('Erreur affichage bÃ¢timents:', error);
+    console.error('Erreur affichage bâtiments:', error);
     appShell.showError(error);
   }
 }
@@ -976,7 +976,7 @@ async function showBuildingRefsPage(route) {
     const content = page.render();
     appShell.showContent(content);
   } catch (error) {
-    console.error('Erreur affichage rÃ©fÃ©rentiels:', error);
+    console.error('Erreur affichage référentiels:', error);
     appShell.showError(error);
   }
 }
@@ -991,7 +991,7 @@ async function showEquipmentPage(route) {
     appShell.showContent(content);
     page.loadData();
   } catch (error) {
-    console.error('Erreur affichage Ã©quipements:', error);
+    console.error('Erreur affichage équipements:', error);
     appShell.showError(error);
   }
 }
@@ -1005,7 +1005,7 @@ async function showEquipmentRefsPage(route) {
     const content = page.render();
     appShell.showContent(content);
   } catch (error) {
-    console.error('Erreur affichage rÃ©fÃ©rentiels Ã©quipement:', error);
+    console.error('Erreur affichage référentiels équipement:', error);
     appShell.showError(error);
   }
 }
@@ -1050,7 +1050,7 @@ async function showMaintenancePreventivePage(route) {
     appShell.showContent(content);
     page.loadData();
   } catch (error) {
-    console.error('Erreur affichage maintenance prÃ©ventive:', error);
+    console.error('Erreur affichage maintenance préventive:', error);
     appShell.showError(error);
   }
 }
@@ -1139,7 +1139,7 @@ async function showHousingPage(route) {
     const content = page.render();
     appShell.showContent(content);
   } catch (error) {
-    console.error('Erreur affichage hÃ©bergements:', error);
+    console.error('Erreur affichage hébergements:', error);
     appShell.showError(error);
   }
 }
@@ -1153,7 +1153,7 @@ async function showHousingImportPage(route) {
     const content = await page.render();
     appShell.showContent(content);
   } catch (error) {
-    console.error('Erreur affichage import hÃ©bergement:', error);
+    console.error('Erreur affichage import hébergement:', error);
     appShell.showError(error);
   }
 }

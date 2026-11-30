@@ -261,6 +261,8 @@ console.log('11. Composer Story : ajout, limite, ordre d’empilement, aperçu e
   // Le sticker de marque est visible dès le montage, hors quota des 3 calques.
   assert.match(composer.element.innerHTML, /#jepepagtrail/);
   assert.equal(composer.layers.length, 2, 'calque vierge + sticker de marque');
+  assert.equal(composer.layers[1].style.background, false, 'sticker de marque sur fond transparent');
+  assert.ok(composer.layers[1].style.size <= 40, 'sticker de marque discret (taille réduite)');
 
   composer.layers[0].text = 'Un';
   assert.equal(composer._addLayer(), true);
@@ -613,7 +615,8 @@ console.log('20. Stickers locaux : calques texte avec pastille, limite de 3 resp
     ['🔥', '@', '#', '#jepepagtrail'],
     'trois stickers utilisateur + le sticker de marque',
   );
-  assert.ok(elements.every((el) => el.type === 'text' && el.background === true), 'export design v2 fidèle');
+  assert.ok(elements.every((el) => el.type === 'text'), 'export design v2 fidèle');
+  assert.equal(elements[3].background, false, 'sticker de marque exporté sur fond transparent');
 }
 
 console.log('21. Palette de stickers : ouverture sans reconstruire le DOM');

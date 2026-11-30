@@ -80,10 +80,13 @@ const STICKER_STYLE = {
   size: 96,
 };
 
-/** Sticker de marque ajouté automatiquement, petit et discret. */
+/** Sticker de marque ajouté automatiquement, discret, fond transparent. */
 const JEPEPAGTRAIL_STYLE = {
-  ...STICKER_STYLE,
-  size: 44,
+  ...DEFAULT_STYLE,
+  color: '#ffffff',
+  background: false,
+  backgroundColor: '#000000',
+  size: 32,
 };
 
 const BRAND_HASHTAG = '#jepepagtrail';

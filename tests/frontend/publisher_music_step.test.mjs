@@ -492,7 +492,34 @@ function makeEl() {
   const noIdStep = new PublisherMusicStep({ getStoryAudioProposals: suggest });
   noIdStep.mount(noIdHost);
   await flush();
-  check('T8: sans brouillon serveur, aucun appel', calls.length === 1);
+  check('T8: sans brouillon serveur ni photo, aucun appel', calls.length === 1);
+
+  // Story standalone avec médias : l'IA est interrogée dès l'arrivée sur l'étape,
+  // même sans brouillon serveur (publicationId null).
+  const standaloneCalls = [];
+  const standaloneSuggest = async (ids) => {
+    standaloneCalls.push(ids);
+    return {
+      items: [
+        { audio_id: 'alt', title: 'Autre' },
+        { audio_id: 'best', title: 'Meilleure', recommended: true, start_time_ms: 12000 },
+      ],
+    };
+  };
+  sharedStore.draft = {
+    ...fresh(null),
+    media: [{ id: 'photo_101', photoId: 101 }, { id: 'photo_102', photoId: 102 }],
+  };
+  const standaloneHost = makeEl();
+  const standaloneStep = new PublisherMusicStep({ getStoryAudioForPhotos: standaloneSuggest });
+  standaloneStep.mount(standaloneHost);
+  await flush();
+  check('T8: Story standalone, proposals sur les photos du brouillon',
+    standaloneCalls.length === 1 && deepEq(standaloneCalls[0], [101, 102]));
+  check('T8: piste recommandée par l’IA présélectionnée',
+    sharedStore.draft.music.trackId === 'best' && sharedStore.draft.music.preselectedBy === 'ai');
+  check('T8: départ de portion IA repris', sharedStore.draft.music.start_time_ms === 12000);
+  standaloneStep.destroy();
 
   sharedStore.draft = fresh();
   const slowHost = makeEl();

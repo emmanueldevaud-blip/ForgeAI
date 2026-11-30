@@ -138,8 +138,8 @@ console.log('3. Câblage et styles');
   assert.match(component, /function isTouchLayout\(\)/);
   assert.match(component, /addEventListener\?\.\('pointerdown'/);
   const pageSrc = read('src/public/js/pages/CommunityPublisherPage.js');
-  assert.match(pageSrc, /PublisherMinimalComposer\.js\?v=19/);
-  assert.match(pageSrc, /PublisherMusicStep\.js\?v=12/);
+  assert.match(pageSrc, /PublisherMinimalComposer\.js\?v=20/);
+  assert.match(pageSrc, /PublisherMusicStep\.js\?v=13/);
   assert.match(pageSrc, /waitForPublishJobs\(jobIds\)/, 'le vrai statut du job est vérifié avant succès');
   assert.match(pageSrc, /Instagram n'est pas connecté/, 'préflight Meta explicite avant publication');
   const serviceSrc = read('src/public/js/services/publisherDraftService.js');
@@ -151,6 +151,18 @@ console.log('3. Câblage et styles');
   assert.match(sportApiSrc, /Réponse inattendue du catalogue musical Instagram/, 'réponse HTML rejetée');
   assert.match(sportApiSrc, /api\.js\?v=3/, 'api.js chargé dans une version de cache unifiée');
   assert.match(sportApiSrc, /jsonGet\(\{ params \}\)/, 'Accept JSON forcé sur les proposals musique');
+  // L'étape Musique doit proposer une piste à l'arrivée, même pour une Story
+  // standalone (aucun brouillon serveur) : repli sur les photos du brouillon.
+  const musicSrc = read('src/public/js/components/PublisherMusicStep.js');
+  assert.match(musicSrc, /_draftPhotoIds\(/, 'présélection IA sur les photos déjà sélectionnées');
+  assert.match(musicSrc, /await this\._requestSuggestion\(null, draftPhotoIds\)/, 'appel proposals sans brouillon serveur');
+  assert.match(musicSrc, /item\?\.audio_id && item\.recommended/, 'la piste recommandée par l’IA est prioritaire');
+  // Le sticker de marque est visible dans le composer, pas seulement au save.
+  assert.match(component, /_syncBrandSticker\(\)/, 'sticker #jepepagtrail montré dans le composer');
+  assert.match(component, /this\._syncBrandSticker\(\);\s+this\.activeLayerIndex = 0;/, 'sticker appliqué au montage');
+  // Étape Musique : aucune sortie de la largeur iPhone.
+  assert.match(css, /\.music-step-portion-slider \{ flex:1 1 0; min-width:0; width:auto; \}/, 'slider borné');
+  assert.match(css, /\.music-step-selected \.pre-music-button \{[^}]*flex: 1 1 40%;/, 'actions empilées sur iPhone');
   const pickerSrc = read('src/public/js/components/PublisherMediaPicker.js');
   assert.match(pickerSrc, /_removeSelectedMedia\(mediaId\)/, 'méthode de retrait présente');
   assert.ok(
@@ -161,13 +173,13 @@ console.log('3. Câblage et styles');
   assert.match(cssMobile, /height: 100dvh/, 'picker iPhone suit le viewport visible');
   assert.match(cssMobile, /width: min\(100%, 16dvh\)/, 'aperçu Story compact après sélection');
   const index = read('src/public/index.html');
-  assert.match(index, /publisher\.css\?v=37/);
+  assert.match(index, /publisher\.css\?v=38/);
   assert.match(index, /api\.js\?v=3/);
-  assert.match(index, /app-erp\.js\?v=183/);
+  assert.match(index, /app-erp\.js\?v=184/);
   const appSrc = read('src/public/js/app-erp.js');
   assert.match(appSrc, /CommunityManagerCalendarPage\.js\?v=16/, 'import Calendar rafraîchi après correction');
   const swSrc = read('src/public/sw.js');
-  assert.match(swSrc, /forgeai-static-v43/, 'cache static purgé après correction');
+  assert.match(swSrc, /forgeai-static-v44/, 'cache static purgé après correction');
   assert.match(swSrc, /fetch\(request, \{ cache: 'reload' \}\)/, 'revalidation SW sans 304 périmé');
 }
 

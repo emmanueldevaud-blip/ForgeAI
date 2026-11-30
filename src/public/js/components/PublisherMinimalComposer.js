@@ -216,9 +216,24 @@ function blankLayer() {
   return { id: TEXT_LAYER_IDS[0], text: '', style: { ...DEFAULT_STYLE } };
 }
 
-/** Calques acceptés sous forme de chaîne, d'objets `{ id, text }` ou d'éléments design. */
+/**
+ * Calques acceptés sous forme de chaîne, d'objets `{ id, text }` ou d'éléments
+ * design. Le sticker de marque ne consomme aucun des 3 emplacements : il est
+ * conservé au-dessus, même quand les trois calques de texte sont utilisés.
+ */
 export function normalizeTextLayers(value) {
-  const source = Array.isArray(value) ? value.slice(0, MAX_TEXT_LAYERS) : [value];
+  const raw = Array.isArray(value) ? value : [value];
+  const source = [];
+  let brand = null;
+  raw.forEach((entry) => {
+    const id = entry !== null && typeof entry === 'object' && entry.id ? String(entry.id) : '';
+    if (id === BRAND_LAYER_ID) {
+      if (!brand) brand = entry;
+      return;
+    }
+    if (source.length < MAX_TEXT_LAYERS) source.push(entry);
+  });
+  if (brand) source.push(brand);
   return source.map((entry, index) => {
     const isObject = entry !== null && typeof entry === 'object';
     const id = isObject && entry.id ? String(entry.id) : TEXT_LAYER_IDS[index];
@@ -267,7 +282,13 @@ export function buildOverlayTextElement(text, slot = 0, style = {}) {
 function buildTextElements(layers) {
   return normalizeTextLayers(layers)
     .filter((layer) => cleanText(layer.text))
-    .map((layer, index) => buildOverlayTextElement(layer.text, asLayerSlot(layer.id) ?? index, layer.style));
+    .map((layer, index) => {
+      const element = buildOverlayTextElement(layer.text, asLayerSlot(layer.id) ?? index, layer.style);
+      // Le sticker de marque garde son identifiant : il est réappliqué au save
+      // sans être confondu avec un calque de texte utilisateur.
+      if (String(layer.id) === BRAND_LAYER_ID) element.id = BRAND_LAYER_ID;
+      return element;
+    });
 }
 
 /** Slides + designs Story reconstruits depuis les médias du brouillon.
@@ -334,6 +355,8 @@ export class PublisherMinimalComposer {
     // Un jeu de calques par média : sélectionner une photo change de jeu.
     this.mediaLayers = [];
     this.layers = [blankLayer()];
+    // Un retrait explicite du sticker de marque ne doit pas le faire revenir.
+    this.brandDismissed = false;
   }
 
   mount(host) {
@@ -342,6 +365,7 @@ export class PublisherMinimalComposer {
     this.mediaLayers = this._media().map((_, index) => this._currentLayers(index));
     this.layers = this.mediaLayers[0] || [blankLayer()];
     if (!this.mediaLayers.length) this.mediaLayers.push(this.layers);
+    this._syncBrandSticker();
     this.activeLayerIndex = 0;
     this.element = document.createElement('div');
     this.element.className = 'publisher-minimal-composer';
@@ -363,10 +387,15 @@ export class PublisherMinimalComposer {
     return media[this.activeIndex];
   }
 
+  /** Calques de texte de l'utilisateur : le sticker de marque est hors quota. */
+  _userLayers(layers = this.layers) {
+    return layers.filter((layer) => String(layer?.id) !== BRAND_LAYER_ID);
+  }
+
   /** Place disponible : un calque encore vide est réutilisé avant d'atteindre 3. */
   _hasLayerSlot() {
-    return this.layers.length < MAX_TEXT_LAYERS
-      || this.layers.some((layer) => !cleanText(layer.text));
+    const user = this._userLayers();
+    return user.length < MAX_TEXT_LAYERS || user.some((layer) => !cleanText(layer.text));
   }
 
   /** Calques déjà présents dans le design d'un média (utile au retour arrière). */
@@ -377,9 +406,9 @@ export class PublisherMinimalComposer {
       : (draft.design?.designDocuments?.[index]?.elements
         || (index === 0 ? draft.design?.elements || [] : []));
     if (!Array.isArray(elements)) return [blankLayer()];
-    const layers = normalizeTextLayers(
-      elements.filter((el) => el && asLayerSlot(el.id) !== null).slice(0, MAX_TEXT_LAYERS),
-    ).filter((layer) => asLayerSlot(layer.id) !== null);
+    const kept = (id) => asLayerSlot(id) !== null || String(id) === BRAND_LAYER_ID;
+    const layers = normalizeTextLayers(elements.filter((el) => el && kept(el.id)))
+      .filter((layer) => kept(layer.id));
     return layers.length ? layers : [blankLayer()];
   }
 
@@ -602,7 +631,7 @@ export class PublisherMinimalComposer {
         </div>
       </div>
       <div class="pmc-panel" role="group" aria-labelledby="pmc-layer-label">
-        <span class="pmc-label" id="pmc-layer-label">Calques de texte (${this.layers.length} / ${MAX_TEXT_LAYERS})</span>
+        <span class="pmc-label" id="pmc-layer-label">Calques de texte (${this._userLayers().length} / ${MAX_TEXT_LAYERS})</span>
         <div class="pmc-layer-list" data-pmc-layer-list>${this._renderLayerList()}</div>
         <button type="button" class="pmc-layer-add" data-action="pmc-add-layer"
                 aria-label="Ajouter un calque" ${limitReached ? 'disabled' : ''}>+</button>
@@ -733,6 +762,7 @@ export class PublisherMinimalComposer {
     this.mediaLayers[this.activeIndex] = this.layers;
     this.activeIndex = index;
     this.layers = this.mediaLayers[index] || (this.mediaLayers[index] = this._currentLayers(index));
+    this._syncBrandSticker();
     this.activeLayerIndex = Math.min(this.activeLayerIndex, this.layers.length - 1);
     this._render();
     this._writeDesign();
@@ -778,6 +808,7 @@ export class PublisherMinimalComposer {
     this.activeIndex = Math.min(index, Math.max(0, remaining - 1));
     this.layers = this.mediaLayers[this.activeIndex] || [blankLayer()];
     if (!this.mediaLayers[this.activeIndex]) this.mediaLayers[this.activeIndex] = this.layers;
+    this._syncBrandSticker();
     this.activeLayerIndex = Math.min(this.activeLayerIndex, this.layers.length - 1);
     this.save();
     this._render();
@@ -1015,11 +1046,13 @@ export class PublisherMinimalComposer {
     return added;
   }
 
-  /** Ajoute un calque libre, sans dépasser la limite de 3. */
+  /** Ajoute un calque libre, sans dépasser la limite de 3 calques utilisateur. */
   _addLayer({ text = '', style = null, focus = true, caret = null } = {}) {
     this._syncTextsFromDom();
     // Un calque vide est réutilisé : un sticker posé avant toute frappe ne gaspille pas une place.
-    const empty = this.layers.findIndex((layer) => !cleanText(layer.text));
+    const empty = this.layers.findIndex(
+      (layer) => String(layer?.id) !== BRAND_LAYER_ID && !cleanText(layer.text),
+    );
     if (empty >= 0) {
       this.layers[empty].text = text;
       this.layers[empty].style = style ? normalizeStyle(style) : { ...DEFAULT_STYLE };
@@ -1029,15 +1062,20 @@ export class PublisherMinimalComposer {
       this._writeDesign();
       return true;
     }
-    if (this.layers.length >= MAX_TEXT_LAYERS) return false;
-    const used = new Set(this.layers.map((layer) => layer.id));
+    const user = this._userLayers();
+    if (user.length >= MAX_TEXT_LAYERS) return false;
+    const used = new Set(user.map((layer) => layer.id));
     const slot = TEXT_LAYER_IDS.findIndex((id) => !used.has(id));
-    this.layers.push({
-      id: TEXT_LAYER_IDS[slot < 0 ? this.layers.length : slot],
+    const layer = {
+      id: TEXT_LAYER_IDS[slot < 0 ? user.length : slot],
       text,
       style: style ? normalizeStyle(style) : { ...DEFAULT_STYLE },
-    });
-    this.activeLayerIndex = this.layers.length - 1;
+    };
+    // Insertion sous le sticker de marque : il reste au-dessus des calques.
+    const brandIndex = this.layers.findIndex((item) => String(item?.id) === BRAND_LAYER_ID);
+    if (brandIndex < 0) this.layers.push(layer);
+    else this.layers.splice(brandIndex, 0, layer);
+    this.activeLayerIndex = this.layers.indexOf(layer);
     this._render();
     if (focus) this._focusLayer(this.activeLayerIndex, caret);
     this._writeDesign();
@@ -1059,6 +1097,8 @@ export class PublisherMinimalComposer {
   _removeLayer(index) {
     this._syncTextsFromDom();
     if (!Number.isInteger(index) || index < 0 || index >= this.layers.length) return;
+    const removed = this.layers[index];
+    if (removed && String(removed.id) === BRAND_LAYER_ID) this.brandDismissed = true;
     this.layers.splice(index, 1);
     if (!this.layers.length) this.layers = [blankLayer()];
     this.activeLayerIndex = Math.min(index, this.layers.length - 1);
@@ -1095,11 +1135,26 @@ export class PublisherMinimalComposer {
 
   _ensureBrandSticker(layers) {
     if (this.format !== 'story') return layers;
-    if (layers.some((layer) => cleanText(layer?.text).toLowerCase() === BRAND_HASHTAG)) return layers;
-    // Brouillon vierge: ne pas polluer l'UI initiale, mais save/export l'ajoutera.
-    if (layers.length === 1 && !cleanText(layers[0]?.text)) return layers;
-    if (layers.length >= MAX_TEXT_LAYERS) return layers;
+    if (this.brandDismissed) return layers;
+    if (!this._media().length) return layers;
+    // Le sticker ne prend jamais l'une des 3 places de texte de l'utilisateur.
+    const present = layers.some((layer) => String(layer?.id) === BRAND_LAYER_ID
+      || cleanText(layer?.text).toLowerCase() === BRAND_HASHTAG);
+    if (present) return layers;
     return [...layers, buildBrandSticker()];
+  }
+
+  /**
+   * Rend le sticker de marque visible DANS le composer (dès qu'une Story a un
+   * média) : l'utilisateur peut le déplacer, le redimensionner ou le retirer.
+   * Il est de toute façon réappliqué au save/export s'il a été supprimé hors UI.
+   */
+  _syncBrandSticker() {
+    const ensured = this._ensureBrandSticker(this.layers);
+    if (ensured === this.layers) return false;
+    this.layers = ensured;
+    this.mediaLayers[this.activeIndex] = ensured;
+    return true;
   }
 
   /** Écrit le design v2 depuis l'état en mémoire (déjà resynchronisé). */

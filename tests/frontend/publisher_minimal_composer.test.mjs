@@ -258,6 +258,9 @@ console.log('11. Composer Story : ajout, limite, ordre d’empilement, aperçu e
   assert.match(composer.element.innerHTML, /Calques de texte \(1 \/ 3\)/);
   assert.match(composer.element.innerHTML, /data-pmc-layer-limit hidden/);
   assert.doesNotMatch(composer.element.innerHTML, /<textarea/, 'aucun champ de saisie');
+  // Le sticker de marque est visible dès le montage, hors quota des 3 calques.
+  assert.match(composer.element.innerHTML, /#jepepagtrail/);
+  assert.equal(composer.layers.length, 2, 'calque vierge + sticker de marque');
 
   composer.layers[0].text = 'Un';
   assert.equal(composer._addLayer(), true);
@@ -269,17 +272,32 @@ console.log('11. Composer Story : ajout, limite, ordre d’empilement, aperçu e
   composer._render();
   assert.equal(
     (composer.element.innerHTML.match(/data-index="\d+"[^>]*data-pmc-layer-text=/g) || []).length,
-    3,
-    'chaque calque porte son index : la frappe cible le bon calque',
+    4,
+    'trois calques utilisateur + le sticker de marque',
   );
   assert.match(composer.element.innerHTML, /Limite de 3 calques atteinte/);
-  assert.deepEqual(composer.layers.map((l) => l.text), ['Un', 'Deux', 'Trois']);
-  assert.deepEqual(store.draft.design.designDocuments[0].elements.map((e) => e.text), ['Un', 'Deux', 'Trois']);
+  assert.deepEqual(
+    composer.layers.map((l) => l.text),
+    ['Un', 'Deux', 'Trois', '#jepepagtrail'],
+  );
+  assert.deepEqual(
+    store.draft.design.designDocuments[0].elements.map((e) => e.text),
+    ['Un', 'Deux', 'Trois', '#jepepagtrail'],
+  );
+  assert.equal(
+    store.draft.design.designDocuments[0].elements[3].id,
+    'brand-jepepagtrail',
+    'le sticker garde son identifiant dans le design',
+  );
 
   const overlays = Array.from(composer.element.innerHTML.matchAll(
     /data-pmc-overlay data-layer-index="(\d+)"[^>]*>([^<]*)</g,
   )).map((match) => match[2]);
-  assert.deepEqual(overlays, ['Un', 'Deux', 'Trois'], 'tous les calques sont dans l’aperçu');
+  assert.deepEqual(
+    overlays,
+    ['Un', 'Deux', 'Trois', '#jepepagtrail'],
+    'tous les calques sont dans l’aperçu',
+  );
 
   composer._selectLayer(1);
   assert.equal(composer.activeLayerIndex, 1);
@@ -291,13 +309,22 @@ console.log('11. Composer Story : ajout, limite, ordre d’empilement, aperçu e
   composer._selectLayer(0);
   assert.equal(composer.activeLayerIndex, 0);
   composer._moveLayer(0, 1);
-  assert.deepEqual(composer.layers.map((l) => l.text), ['Deux', 'Un', 'Trois']);
+  assert.deepEqual(
+    composer.layers.map((l) => l.text),
+    ['Deux', 'Un', 'Trois', '#jepepagtrail'],
+  );
   assert.equal(store.draft.design.designDocuments[0].elements[0].text, 'Deux');
   composer._moveLayer(2, -1);
-  assert.deepEqual(composer.layers.map((l) => l.text), ['Deux', 'Trois', 'Un']);
+  assert.deepEqual(
+    composer.layers.map((l) => l.text),
+    ['Deux', 'Trois', 'Un', '#jepepagtrail'],
+  );
   composer._removeLayer(0);
-  assert.deepEqual(composer.layers.map((l) => l.text), ['Trois', 'Un']);
-  assert.deepEqual(store.draft.design.designDocuments[0].elements.map((e) => e.text), ['Trois', 'Un']);
+  assert.deepEqual(composer.layers.map((l) => l.text), ['Trois', 'Un', '#jepepagtrail']);
+  assert.deepEqual(
+    store.draft.design.designDocuments[0].elements.map((e) => e.text),
+    ['Trois', 'Un', '#jepepagtrail'],
+  );
   composer.destroy();
   assert.equal(host.child, null);
 }
@@ -369,8 +396,13 @@ console.log('14. Story : 3 calques indépendants par photo, ordre et styles pré
   composer._addLayer();
   composer.layers[1].text = 'P1-2';
   composer._writeDesign();
-  assert.equal(store.draft.design.designDocuments[0].elements.length, 2);
-  assert.equal(store.draft.design.designDocuments[1].elements.length, 1, 'les calques des autres photos sont intacts');
+  assert.equal(store.draft.design.designDocuments[0].elements.length, 3, '2 textes + sticker de marque');
+  assert.equal(
+    store.draft.design.designDocuments[0].elements[2].text,
+    '#jepepagtrail',
+    'sticker de marque sur la photo affichée',
+  );
+  assert.equal(store.draft.design.designDocuments[1].elements.length, 2, 'les calques des autres photos sont intacts');
 
   // Le DOM factice ne expose pas les noeuds de calques : le repli de save()
   // relit le premier calque depuis [data-pmc-text].
@@ -390,7 +422,11 @@ console.log('15. Story : mini-barre et poignées présentes, Reel : outils masqu
   assert.match(story.element.innerHTML, /data-style="color"/);
   assert.match(story.element.innerHTML, /data-style="underline"/);
   assert.match(story.element.innerHTML, /data-style="background"/);
-  assert.equal((story.element.innerHTML.match(/data-pmc-handle/g) || []).length, 4, '4 poignées sur le calque');
+  assert.equal(
+    (story.element.innerHTML.match(/data-pmc-handle/g) || []).length,
+    8,
+    '4 poignées par calque : calque vierge + sticker de marque',
+  );
   assert.match(story.element.innerHTML, /data-pmc-move/, 'poignée de déplacement sur le calque');
   assert.match(
     story.element.innerHTML,
@@ -572,7 +608,11 @@ console.log('20. Stickers locaux : calques texte avec pastille, limite de 3 resp
   assert.equal(composer._addSticker('date'), false, 'quatrième sticker refusé');
   assert.match(composer.element.innerHTML, /data-sticker="date"[^>]*disabled/, 'palette désactivée à la limite');
   const elements = store.draft.design.designDocuments[0].elements;
-  assert.deepEqual(elements.map((el) => el.text), ['🔥', '@', '#']);
+  assert.deepEqual(
+    elements.map((el) => el.text),
+    ['🔥', '@', '#', '#jepepagtrail'],
+    'trois stickers utilisateur + le sticker de marque',
+  );
   assert.ok(elements.every((el) => el.type === 'text' && el.background === true), 'export design v2 fidèle');
 }
 
@@ -603,13 +643,13 @@ console.log('22. Un calque vide parmi trois est réutilisé (outils non bloqués
   composer._addSticker('emoji', '🔥');
   composer._addSticker('mention');
   composer._addLayer({ text: 'B' });
-  assert.equal(composer.layers.length, 3);
+  assert.equal(composer._userLayers().length, 3);
   composer.layers[1].text = '';
   composer._render();
   assert.equal(composer._hasLayerSlot(), true);
   assert.doesNotMatch(composer.element.innerHTML, /data-action="pmc-tool-text"[^>]*disabled/, 'outil texte non bloqué à tort');
   assert.equal(composer._addSticker('hashtag'), true);
-  assert.equal(composer.layers.length, 3, 'aucun quatrième calque créé');
+  assert.equal(composer._userLayers().length, 3, 'aucun quatrième calque créé');
   assert.equal(composer.layers[1].text, '#', 'emplacement vide réutilisé');
 }
 

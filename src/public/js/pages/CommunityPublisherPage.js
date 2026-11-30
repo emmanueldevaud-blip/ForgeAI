@@ -17,9 +17,9 @@ import { getInstagramConnectionStatus, getSuggestedPhotosForActivity } from '../
 import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=4';
 import { createPublisherCaptionEditor } from '../components/PublisherCaptionEditor.js?v=2';
 import { createPublisherPreview } from '../components/PublisherPreview.js?v=6';
-import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=12';
+import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=13';
 import { createPublisherPostEditor } from '../editors/PublisherPostEditor.js?v=3';
-import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=19';
+import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=20';
 import { storySlidesReady } from '../services/storyPublishPipeline.js?v=4';
 
 /**
@@ -148,7 +148,6 @@ export class CommunityPublisherPage {
     this.adjustEditor = null; // PublisherPostEditor (recadrage / réorganisation)
     this.musicStep = null; // Étape Musique (Story)
     this.storyPlatforms = ['instagram']; // Destinations Story : Instagram, Facebook ou les deux
-    this._pendingStoryMusicPhotoIds = []; // Photos sélectionnées en attente de présélection IA
     this.currentStep = 'media';
     this.loading = false;
     this.error = null;
@@ -694,18 +693,14 @@ export class CommunityPublisherPage {
       publicationId: storyDraftId,
     });
     this.musicStep.mount(host);
-    const pending = this._pendingStoryMusicPhotoIds;
-    this._pendingStoryMusicPhotoIds = [];
-    // Déclenchement « juste après la sélection » en attente (arrière-plan).
-    if (pending && pending.length) {
-      this.musicStep.suggestForPhotoIds(pending).catch(() => {});
-    }
   }
 
   /**
-   * Déclenchement post-sélection : pour une Story, lance en arrière-plan la
-   * présélection musicale IA sur les photos désormais sélectionnées. Les
-   * protections (choix explicite, retrait, résultat tardif, limite IA) restent
+   * Déclenchement post-sélection : quand l'étape Musique est déjà montée (retour
+   * sur les médias puis nouvelle sélection), la présélection IA repart sur les
+   * photos retenues. Au premier montage, c'est `_suggestInitialMusic()` qui s'en
+   * charge à partir des médias du brouillon : aucun second appel n'est émis.
+   * Les protections (choix explicite, retrait, résultat tardif, limite IA) restent
    * portées par le MusicStep.
    */
   _onMediaSelectionChange(ids) {
@@ -713,11 +708,7 @@ export class CommunityPublisherPage {
     if (this.format !== 'story' || selectedIds.length === 0) return;
     if (this.musicStep) {
       this.musicStep.suggestForPhotoIds(selectedIds).catch(() => {});
-      return;
     }
-    // L'étape Musique n'est pas encore montée (étape courante = média) : la
-    // présélection est mémorisée puis exécutée à l'ouverture de l'étape.
-    this._pendingStoryMusicPhotoIds = selectedIds;
   }
 
   _mountCaptionEditor() {

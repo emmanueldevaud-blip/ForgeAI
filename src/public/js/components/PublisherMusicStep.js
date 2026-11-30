@@ -226,6 +226,26 @@ export class PublisherMusicStep {
     el.hidden = !this._suggestionMessage;
   }
 
+  /** Identifiants photo numériques, tolérants aux ids préfixés `photo_`. */
+  _normalizePhotoIds(values) {
+    const list = Array.isArray(values) ? values : [values];
+    const ids = [];
+    list.forEach((item) => {
+      const raw = item !== null && typeof item === 'object' ? (item.photoId ?? item.id) : item;
+      const value = String(raw ?? '').replace(/^photo_/, '');
+      if (!/^\d+$/.test(value)) return;
+      const id = Number(value);
+      if (Number.isInteger(id) && id > 0 && !ids.includes(id)) ids.push(id);
+    });
+    return ids;
+  }
+
+  /** Identifiants photo des médias déjà sélectionnés dans le brouillon. */
+  _draftPhotoIds(draft = publisherStore.draft || {}) {
+    const media = Array.isArray(draft?.media) ? draft.media : [];
+    return this._normalizePhotoIds(media);
+  }
+
   /**
    * À l'ouverture de l'étape, présélectionne la première piste proposée par
    * l'analyse IA des photos du brouillon Story. Un choix explicite (ou un
@@ -235,12 +255,25 @@ export class PublisherMusicStep {
     const draft = publisherStore.draft || {};
     if (draft.format && draft.format !== 'story') return;
     if (draft.music?.cleared || resolveDraftMusic(draft)) return;
-    // Ne jamais déduire l'ID Story de `draft.id` : il peut appartenir à un
-    // SportPublication (bascule de format dans le Publisher embarqué). La page
-    // passe explicitement l'ID du service quand il est réellement en mode Story.
-    const publicationId = this.publicationId;
-    if (!publicationId) return;
-    await this._requestSuggestion(publicationId, null);
+    // 1) Brouillon Story côté serveur : contexte le plus riche (légende, activité).
+    //    Ne jamais déduire l'ID Story de `draft.id` : il peut appartenir à un
+    //    SportPublication (bascule de format dans le Publisher embarqué). La page
+    //    passe explicitement l'ID du service quand il est réellement en mode Story.
+    //    Les photos du brouillon sont transmises aussi : un brouillon serveur dont
+    //    `selected_asset_ids` n'est pas encore rempli doit quand même être analysé.
+    const draftPhotoIds = this._draftPhotoIds(draft);
+    if (this.publicationId) {
+      await this._requestSuggestion(this.publicationId, draftPhotoIds);
+      return;
+    }
+    // 2) Story standalone : l'IA analyse les photos déjà présentes, même sans
+    //    interaction récente du MediaPicker (reprise de brouillon, photos
+    //    pré-remplies par le calendrier ou l'activité Garmin).
+    if (!draftPhotoIds.length) {
+      this._setSuggestionMessage('Ajoutez une photo à la Story : l’IA choisira alors une musique adaptée.');
+      return;
+    }
+    await this._requestSuggestion(null, draftPhotoIds);
   }
 
   /**
@@ -255,27 +288,30 @@ export class PublisherMusicStep {
     if (draft.format && draft.format !== 'story') return;
     if (draft.music?.cleared || resolveDraftMusic(draft)) return;
     if (this._autoSelected) return;
-    const ids = (photoIds || []).map((id) => parseInt(id, 10)).filter((n) => !Number.isNaN(n));
+    // Au-delà de 5 photos, l'endpoint borne l'analyse : on garde les 5 premières.
+    const ids = this._normalizePhotoIds(photoIds).slice(0, 5);
     if (!ids.length) return;
     await this._requestSuggestion(null, ids);
   }
 
   /**
    * Exécute la recherche de présélection (brouillon ou photos explicites).
-   * `draftId` : si fourni, la requête part sur le brouillon (contexte caption) ;
-   * sinon sur l'endpoint photos avec les ids transmis.
+   * `draftId` : si fourni, la requête part sur le brouillon (contexte caption)
+   * avec, si disponibles, les `photo_ids` du brouillon ; sinon sur l'endpoint
+   * photos avec les ids transmis.
    */
   async _requestSuggestion(draftId, photoIds = null) {
     const run = ++this._suggestionRun;
-    const hasDraft = Boolean(draftId);
-    if (hasDraft) this._setSuggestionMessage('Présélection IA en cours…');
+    this._setSuggestionMessage('L’IA choisit une musique adaptée…');
     try {
-      const response = photoIds && photoIds.length
-        ? await this.suggestForPhotos(photoIds)
-        : await this.suggest(draftId);
+      const response = draftId
+        ? await this.suggest(draftId, photoIds || [])
+        : await this.suggestForPhotos(photoIds || []);
       if (run !== this._suggestionRun || !this.element) return;
       const items = Array.isArray(response?.items) ? response.items : [];
-      const track = items.find((item) => item?.audio_id);
+      // L'IA marque la piste recommandée (elle porte aussi le départ de portion).
+      const track = items.find((item) => item?.audio_id && item.recommended)
+        || items.find((item) => item?.audio_id);
       const current = publisherStore.draft || {};
       if (track && !current.music?.cleared && !resolveDraftMusic(current)) {
         this._autoSelected = true;

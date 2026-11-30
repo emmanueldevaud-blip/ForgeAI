@@ -696,11 +696,21 @@ async def _community_publish(db: AsyncSession, photo: Photo | None, payload: dic
                     requested_seconds = float(music_track.get("duration_in_ms") or 0) / 1000.0
                 except (TypeError, ValueError):
                     requested_seconds = 0.0
+                try:
+                    requested_start_seconds = float(
+                        music_track.get("start_time_ms")
+                        or music_track.get("startMs")
+                        or music_track.get("start_seconds")
+                        or 0
+                    ) / 1000.0
+                except (TypeError, ValueError):
+                    requested_start_seconds = 0.0
                 render_info = await render_story_music_video(
                     image_path,
                     audio.path,
                     video_path,
                     duration_seconds=requested_seconds or None,
+                    start_seconds=max(0.0, requested_start_seconds),
                 )
                 # Média technique : uniquement pour obtenir l'URL publique signée.
                 video_photo_id = await import_story_video_media(
@@ -752,6 +762,7 @@ async def _community_publish(db: AsyncSession, photo: Photo | None, payload: dic
                     "embedded": True,
                     "codec": "aac",
                     "duration": render_info["duration"],
+                    "start_time_ms": int(render_info.get("start_time_ms") or 0),
                 }
         except Exception as exc:
             try:

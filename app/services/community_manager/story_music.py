@@ -237,13 +237,35 @@ def _target_duration(audio_probe: dict, requested_seconds: Any) -> float:
     return min(MAX_DURATION_SECONDS, target)
 
 
+def _target_start_seconds(audio_probe: dict, requested_start_seconds: Any, target_duration: float) -> float:
+    try:
+        audio_duration = float(audio_probe.get("duration") or 0)
+    except (TypeError, ValueError):
+        audio_duration = 0.0
+    try:
+        start = float(requested_start_seconds or 0)
+    except (TypeError, ValueError):
+        start = 0.0
+    if start <= 0:
+        return 0.0
+    if audio_duration <= 0:
+        return max(0.0, start)
+    max_start = max(0.0, audio_duration - min(target_duration, audio_duration))
+    return min(max(0.0, start), max_start)
+
+
 async def render_story_music_video(
     image_path: Path,
     audio_path: Path,
     output_path: Path,
     duration_seconds: Any = None,
+    start_seconds: Any = 0.0,
 ) -> dict:
-    """Render l'image validée en MP4 1080x1920 avec la musique intégrée."""
+    """Render l'image validée en MP4 1080x1920 avec la musique intégrée.
+
+    `start_seconds` permet d'utiliser la portion la plus pertinente du morceau
+    (sélection IA, style Instagram) au lieu de toujours démarrer à 0.
+    """
     from app.services.studio_render import StudioRenderService
 
     ffmpeg = StudioRenderService._find_binary("ffmpeg")
@@ -254,6 +276,8 @@ async def render_story_music_video(
     if not audio_probe.get("has_audio") or not (audio_probe.get("audio_codec") or ""):
         raise StoryMusicError("Le fichier audio sélectionné ne contient pas de piste lisible")
     target = _target_duration(audio_probe, duration_seconds)
+    start = _target_start_seconds(audio_probe, start_seconds, target)
+    end = start + target
 
     width, height, fps = 1080, 1920, 30
     vf = (
@@ -275,13 +299,14 @@ async def render_story_music_video(
         "volume=1,"
         f"afade=t=in:st=0:d={fade_in},"
         f"afade=t=out:st={max(0.0, target - fade_out):.3f}:d={fade_out},"
-        f"apad=whole_dur={target:.3f},"
+        f"apad=whole_dur={target + 0.5:.3f},"
+        f"atrim={start:.3f}:{end:.3f},asetpts=PTS-STARTPTS,"
         f"atrim=0:{target:.3f},asetpts=PTS-STARTPTS,"
         "aformat=sample_rates=44100:channel_layouts=stereo"
     )
     cmd_audio = [
         ffmpeg, "-y", "-loglevel", "error",
-        "-i", str(audio_path), "-t", f"{target:.3f}", "-vn", "-af", af,
+        "-i", str(audio_path), "-vn", "-af", af,
         "-c:a", "aac", "-b:a", "128k", str(audio_tmp),
     ]
     cmd_mux = [
@@ -309,10 +334,10 @@ async def render_story_music_video(
         raise StoryMusicError(f"Durée Story invalide : {duration}")
 
     logger.info(
-        "[STORY-MUSIC] rendu vérifié h264/aac %.2fs, %s octets",
-        float(duration), int(probe.get("size") or output_path.stat().st_size),
+        "[STORY-MUSIC] rendu vérifié h264/aac %.2fs, start=%.2fs, %s octets",
+        float(duration), start, int(probe.get("size") or output_path.stat().st_size),
     )
-    return {"probe": probe, "duration": float(duration)}
+    return {"probe": probe, "duration": float(duration), "start_time_ms": int(start * 1000)}
 
 
 async def import_story_video_media(

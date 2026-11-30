@@ -336,6 +336,27 @@ async def pick_audio_for_photo(
     if not chosen or not chosen.get("audio_id"):
         return None
 
+    chosen_start_time_ms = int(chosen.get("_start_time_ms") or chosen.get("start_time_ms") or chosen.get("start_offset_ms") or 0)
+    suggestions = []
+    for item in results[:10]:
+        audio_id = str(item.get("audio_id") or "")
+        if not audio_id:
+            continue
+        item_start = item.get("start_time_ms") or item.get("start_offset_ms") or 0
+        if audio_id == str(chosen.get("audio_id")):
+            item_start = chosen_start_time_ms
+        suggestions.append({
+            "audio_id": audio_id,
+            "title": item.get("title") or "",
+            "artist": item.get("display_artist") or "",
+            "duration_in_ms": item.get("duration_in_ms"),
+            "preview_link": item.get("preview_link") or item.get("download_url"),
+            "platform_preview_link": item.get("platform_preview_link") or item.get("on_platform_audio_preview_link"),
+            "start_time_ms": int(item_start or 0),
+            "recommended": audio_id == str(chosen.get("audio_id")),
+            "reason": chosen.get("_raison") if audio_id == str(chosen.get("audio_id")) else None,
+        })
+
     entry: dict[str, Any] = {
         "source": "instagram",
         "status": "selected",
@@ -349,23 +370,10 @@ async def pick_audio_for_photo(
         "scene": (analysis or {}).get("scene"),
         "ambiance": (analysis or {}).get("ambiance"),
         "raison": chosen.get("_raison"),
-        # La liste est conservée pour permettre un choix explicite dans le Studio.
-        # L'offset est fourni par Meta quand il est disponible ; sinon Instagram
-        # démarre naturellement au début du morceau.
-        "suggestions": [
-            {
-                "audio_id": str(item.get("audio_id")),
-                "title": item.get("title") or "",
-                "artist": item.get("display_artist") or "",
-                "duration_in_ms": item.get("duration_in_ms"),
-                "preview_link": item.get("preview_link") or item.get("download_url"),
-                "platform_preview_link": item.get("platform_preview_link") or item.get("on_platform_audio_preview_link"),
-                "start_time_ms": item.get("start_time_ms") or item.get("start_offset_ms") or 0,
-            }
-            for item in results[:10]
-            if item.get("audio_id")
-        ],
-        "start_time_ms": chosen.get("_start_time_ms") or chosen.get("start_time_ms") or chosen.get("start_offset_ms") or 0,
+        # La piste recommandée par l'IA est placée en tête ; start_time_ms cible
+        # le passage le plus pertinent (portion type Instagram/Reels).
+        "suggestions": suggestions,
+        "start_time_ms": chosen_start_time_ms,
         "picked_at": datetime.now(timezone.utc).isoformat(),
     }
     logger.info(
@@ -435,6 +443,28 @@ async def pick_audio_for_photos(
                 start_time = min(start_time, max(0, int(duration) - 1000))
         except (TypeError, ValueError):
             start_time = 0
+    chosen_start_time_ms = int(chosen.get("_start_time_ms") or start_time or 0)
+    suggestions = []
+    for item in results[:10]:
+        audio_id = str(item.get("audio_id") or "")
+        if not audio_id:
+            continue
+        item_start = item.get("start_time_ms") or item.get("start_offset_ms") or 0
+        if audio_id == str(chosen.get("audio_id")):
+            item_start = chosen_start_time_ms
+        suggestions.append({
+            "audio_id": audio_id,
+            "title": item.get("title") or "",
+            "artist": item.get("display_artist") or "",
+            "duration_in_ms": item.get("duration_in_ms"),
+            "preview_link": item.get("preview_link") or item.get("download_url"),
+            "platform_preview_link": item.get("platform_preview_link") or item.get("on_platform_audio_preview_link"),
+            "start_time_ms": int(item_start or 0),
+            "recommended": audio_id == str(chosen.get("audio_id")),
+            "reason": chosen.get("_raison") if audio_id == str(chosen.get("audio_id")) else None,
+        })
+    suggestions.sort(key=lambda item: (0 if item.get("recommended") else 1))
+
     return {
         "source": "instagram",
         "status": "selected",
@@ -448,19 +478,8 @@ async def pick_audio_for_photos(
         "scene": merged["scene"],
         "ambiance": merged["ambiance"],
         "raison": chosen.get("_raison"),
-        "suggestions": [
-            {
-                "audio_id": str(item.get("audio_id")),
-                "title": item.get("title") or "",
-                "artist": item.get("display_artist") or "",
-                "duration_in_ms": item.get("duration_in_ms"),
-                "preview_link": item.get("preview_link") or item.get("download_url"),
-                "platform_preview_link": item.get("platform_preview_link") or item.get("on_platform_audio_preview_link"),
-                "start_time_ms": item.get("start_time_ms") or item.get("start_offset_ms") or 0,
-            }
-            for item in results[:10] if item.get("audio_id")
-        ],
-        "start_time_ms": chosen.get("_start_time_ms") or start_time,
+        "suggestions": suggestions,
+        "start_time_ms": chosen_start_time_ms,
         "photo_ids": ids,
         "picked_at": datetime.now(timezone.utc).isoformat(),
     }

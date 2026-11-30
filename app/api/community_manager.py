@@ -1027,6 +1027,8 @@ async def _story_audio_proposals_response(
         timeout_seconds=timeout_seconds,
     )
     suggestions = list((result or {}).get("suggestions") or [])
+    selected_audio_id = str((result or {}).get("audio_id") or "")
+    selected_start_time_ms = int((result or {}).get("start_time_ms") or 0)
     reason = "Analyse IA des photos de la Story"
     if not suggestions:
         reason = "Repli catalogue Instagram (analyse IA indisponible)"
@@ -1072,11 +1074,17 @@ async def _story_audio_proposals_response(
         audio_id = str(item.get("audio_id") or "")
         if not audio_id:
             continue
+        is_selected = bool(selected_audio_id and audio_id == selected_audio_id)
+        item_start = item.get("start_time_ms") or item.get("start_offset_ms") or 0
+        if is_selected:
+            item_start = selected_start_time_ms or item_start
         items.append({
             **item,
             "source": "instagram",
             "status": "available_on_meta",
-            "reason": reason,
+            "recommended": bool(item.get("recommended") or is_selected),
+            "reason": item.get("reason") or reason,
+            "start_time_ms": int(item_start or 0),
             "preview_link": (
                 item.get("preview_link")
                 or item.get("download_url")
@@ -1084,6 +1092,7 @@ async def _story_audio_proposals_response(
             ),
             "platform_preview_link": item.get("platform_preview_link"),
         })
+    items.sort(key=lambda it: (0 if it.get("recommended") else 1))
     return {
         "items": items[:10],
         "eligible_count": len(items[:10]),

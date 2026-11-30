@@ -1,12 +1,12 @@
-/**
- * CommunityPublisherPage — Point d'entrée unique pour la création
- * Publication, Carrousel, Reel, Story — Interface unifiée style Instagram
+﻿/**
+ * CommunityPublisherPage â€” Point d'entrÃ©e unique pour la crÃ©ation
+ * Publication, Carrousel, Reel, Story â€” Interface unifiÃ©e style Instagram
  *
- * Chrome unifié :
- *   - header (retour + sélecteur de format + sauvegarde) : masqué sur `media`
- *     (le sélecteur de médias possède son propre header)
- *   - barre de progression segmentée : masquée avec le header
- *   - footer unique Précédent/Suivant : masqué sur `media` et sur `publish`
+ * Chrome unifiÃ© :
+ *   - header (retour + sÃ©lecteur de format + sauvegarde) : masquÃ© sur `media`
+ *     (le sÃ©lecteur de mÃ©dias possÃ¨de son propre header)
+ *   - barre de progression segmentÃ©e : masquÃ©e avec le header
+ *   - footer unique PrÃ©cÃ©dent/Suivant : masquÃ© sur `media` et sur `publish`
  *     (le CTA y est `publish-final` dans le contenu)
  */
 
@@ -17,35 +17,35 @@ import { getInstagramConnectionStatus, getSuggestedPhotosForActivity } from '../
 import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=4';
 import { createPublisherCaptionEditor } from '../components/PublisherCaptionEditor.js?v=2';
 import { createPublisherPreview } from '../components/PublisherPreview.js?v=6';
-import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=11';
+import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=12';
 import { createPublisherPostEditor } from '../editors/PublisherPostEditor.js?v=3';
-import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=18';
+import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=19';
 import { storySlidesReady } from '../services/storyPublishPipeline.js?v=4';
 
 /**
- * Métadonnées des étapes (libellé + icône).
+ * MÃ©tadonnÃ©es des Ã©tapes (libellÃ© + icÃ´ne).
  */
 const STEP_META = {
-  media: { label: 'Médias', icon: '📷' },
-  adjust: { label: 'Ajuster', icon: '✂️' },
-  compose: { label: 'Composer', icon: '✨' },
-  music: { label: 'Musique', icon: '🎵' },
-  caption: { label: 'Légende', icon: '📝' },
-  preview: { label: 'Aperçu', icon: '👁️' },
-  publish: { label: 'Publier', icon: '🚀' },
+  media: { label: 'MÃ©dias', icon: 'ðŸ“·' },
+  adjust: { label: 'Ajuster', icon: 'âœ‚ï¸' },
+  compose: { label: 'Composer', icon: 'âœ¨' },
+  music: { label: 'Musique', icon: 'ðŸŽµ' },
+  caption: { label: 'LÃ©gende', icon: 'ðŸ“' },
+  preview: { label: 'AperÃ§u', icon: 'ðŸ‘ï¸' },
+  publish: { label: 'Publier', icon: 'ðŸš€' },
 };
 
 /**
  * Configuration unique des formats.
  *
- * Copie locale alignée sur `FORMAT_CONFIG` de `stores/publisherStore.js` :
+ * Copie locale alignÃ©e sur `FORMAT_CONFIG` de `stores/publisherStore.js` :
  * les tests frontend suppriment les imports du module, la table doit donc
- * rester déclarée ici. Modifier les deux ensemblages ensemble.
+ * rester dÃ©clarÃ©e ici. Modifier les deux ensemblages ensemble.
  */
 const FORMAT_CONFIG = {
   post: {
     label: 'Publication',
-    icon: '📸',
+    icon: 'ðŸ“¸',
     steps: ['media', 'adjust', 'caption', 'preview', 'publish'],
     maxMedia: 1,
     minMedia: 1,
@@ -53,7 +53,7 @@ const FORMAT_CONFIG = {
   },
   carousel: {
     label: 'Carrousel',
-    icon: '🖼️',
+    icon: 'ðŸ–¼ï¸',
     steps: ['media', 'adjust', 'caption', 'preview', 'publish'],
     maxMedia: 10,
     minMedia: 2,
@@ -61,7 +61,7 @@ const FORMAT_CONFIG = {
   },
   reel: {
     label: 'Reel',
-    icon: '🎬',
+    icon: 'ðŸŽ¬',
     steps: ['media', 'adjust', 'compose', 'caption', 'preview', 'publish'],
     maxMedia: 20,
     minMedia: 1,
@@ -69,7 +69,7 @@ const FORMAT_CONFIG = {
   },
   story: {
     label: 'Story',
-    icon: '📖',
+    icon: 'ðŸ“–',
     steps: ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'],
     maxMedia: 10,
     minMedia: 1,
@@ -79,7 +79,7 @@ const FORMAT_CONFIG = {
 
 const CAPTION_MAX_LENGTH = 2200;
 
-/** Détail API lisible (FastAPI `detail`, message JS ou erreur réseau). */
+/** DÃ©tail API lisible (FastAPI `detail`, message JS ou erreur rÃ©seau). */
 function errorDetail(error) {
   const detail = error?.data?.detail ?? error?.detail ?? error?.message
     ?? String(error ?? 'Erreur inconnue');
@@ -89,23 +89,23 @@ function errorDetail(error) {
   return String(detail);
 }
 
-/** Préfixe l'erreur avec son statut HTTP quand il est connu. */
+/** PrÃ©fixe l'erreur avec son statut HTTP quand il est connu. */
 function errorLabel(error) {
   const status = error?.status ?? error?.serverDraftError?.status;
   return `${errorDetail(error)}${status ? ` (${status})` : ''}`;
 }
 
-/** Cause explicite d'un échec de création serveur de brouillon (A01). */
+/** Cause explicite d'un Ã©chec de crÃ©ation serveur de brouillon (A01). */
 function serverDraftErrorLabel(serverError, action) {
-  const detail = errorDetail(serverError || 'création serveur indisponible');
+  const detail = errorDetail(serverError || 'crÃ©ation serveur indisponible');
   const status = serverError?.status ? ` (${serverError.status})` : '';
-  const hint = /stratégie/i.test(detail)
-    ? ' Configurez une stratégie éditoriale pour activer la sauvegarde serveur.'
+  const hint = /stratÃ©gie/i.test(detail)
+    ? ' Configurez une stratÃ©gie Ã©ditoriale pour activer la sauvegarde serveur.'
     : '';
-  return `${action} : ${detail}${status}. Le contenu reste conservé localement.${hint}`;
+  return `${action} : ${detail}${status}. Le contenu reste conservÃ© localement.${hint}`;
 }
 
-/** Normalise un identifiant d'URL (le segment peut être une chaîne). */
+/** Normalise un identifiant d'URL (le segment peut Ãªtre une chaÃ®ne). */
 function positiveId(value) {
   if (value === null || value === undefined || value === '') return null;
   const raw = String(value).trim();
@@ -118,11 +118,11 @@ export class CommunityPublisherPage {
   constructor(router, options = {}) {
     this.router = router;
     // A02 : publication_id (URL/calendrier) et calendar_entry_id (calendrier)
-    // sont deux identifiants distincts. `entryId` n'est conservé que comme
-    // alias historique pour les appelants pré-Lot 0.1.
+    // sont deux identifiants distincts. `entryId` n'est conservÃ© que comme
+    // alias historique pour les appelants prÃ©-Lot 0.1.
     // A02/A03 : un segment de route vide (ex. /publisher/post?garmin=1) ne
     // doit pas activer le mode publication et court-circuiter le parcours
-    // Story Garmin. Seul un identifiant réellement fourni ou le flag explicite
+    // Story Garmin. Seul un identifiant rÃ©ellement fourni ou le flag explicite
     // du calendrier ouvre une publication existante.
     const publicationMode = (options.publicationId !== undefined
       && options.publicationId !== null
@@ -132,7 +132,7 @@ export class CommunityPublisherPage {
     this.calendarEntryId = options.calendarEntryId !== undefined
       ? options.calendarEntryId
       : (publicationMode ? null : (options.entryId ?? null));
-    this.entryId = options.entryId ?? null; // compatibilité (tests/anciens callers)
+    this.entryId = options.entryId ?? null; // compatibilitÃ© (tests/anciens callers)
     this.format = FORMAT_CONFIG[options.format] ? options.format : 'post';
     this.garminActivityId = options.garminActivityId || null;
     this.preselectedMedia = options.preselectedMedia || [];
@@ -144,16 +144,16 @@ export class CommunityPublisherPage {
     this.mediaPicker = null;
     this.captionEditor = null;
     this.preview = null;
-    this.formatEditor = null; // Compositeur minimal (texte superposé)
-    this.adjustEditor = null; // PublisherPostEditor (recadrage / réorganisation)
-    this.musicStep = null; // Étape Musique (Story)
+    this.formatEditor = null; // Compositeur minimal (texte superposÃ©)
+    this.adjustEditor = null; // PublisherPostEditor (recadrage / rÃ©organisation)
+    this.musicStep = null; // Ã‰tape Musique (Story)
     this.storyPlatforms = ['instagram']; // Destinations Story : Instagram, Facebook ou les deux
-    this._pendingStoryMusicPhotoIds = []; // Photos sélectionnées en attente de présélection IA
+    this._pendingStoryMusicPhotoIds = []; // Photos sÃ©lectionnÃ©es en attente de prÃ©sÃ©lection IA
     this.currentStep = 'media';
     this.loading = false;
     this.error = null;
-    // A02 : un échec de chargement est bloquant — on n'affiche jamais un
-    // brouillon vierge à la place d'une publication introuvable.
+    // A02 : un Ã©chec de chargement est bloquant â€” on n'affiche jamais un
+    // brouillon vierge Ã  la place d'une publication introuvable.
     this.loadError = false;
     this._loadErrorRendered = false;
     this._pendingError = null;
@@ -167,7 +167,7 @@ export class CommunityPublisherPage {
   }
 
   async initialize() {
-    // Charger le brouillon existant ou en créer un nouveau
+    // Charger le brouillon existant ou en crÃ©er un nouveau
     if (this.isExistingPublication || this.publicationId !== null) {
       const id = positiveId(this.publicationId);
       if (id === null) {
@@ -181,13 +181,13 @@ export class CommunityPublisherPage {
       await this._loadFromGarmin();
     } else if (this.freshDraft) {
       await publisherDraftService.createBlank(this.format);
-      this._notifyServerDraftFallback('Création du brouillon');
+      this._notifyServerDraftFallback('CrÃ©ation du brouillon');
     } else {
       await this._restoreOrResetDraft();
-      this._notifyServerDraftFallback('Création du brouillon');
+      this._notifyServerDraftFallback('CrÃ©ation du brouillon');
     }
 
-    // Appliquer les médias pré-sélectionnés
+    // Appliquer les mÃ©dias prÃ©-sÃ©lectionnÃ©s
     if (this.loadError) return;
     if (this.preselectedMedia.length) {
       publisherStore.draft.media = this.preselectedMedia.map((m, i) => ({
@@ -201,13 +201,13 @@ export class CommunityPublisherPage {
   }
 
   /** A01 : rend visible l'erreur serveur tout en conservant le repli local. */
-  _notifyServerDraftFallback(action = 'Création du brouillon') {
+  _notifyServerDraftFallback(action = 'CrÃ©ation du brouillon') {
     const serverError = publisherDraftService.serverDraftError;
     if (!serverError) return;
     this._queueError(serverDraftErrorLabel(serverError, action));
   }
 
-  /** Erreur bloquante de chargement : aucune publication vierge affichée. */
+  /** Erreur bloquante de chargement : aucune publication vierge affichÃ©e. */
   _setLoadError(message) {
     this.error = message;
     this._pendingError = null;
@@ -222,9 +222,9 @@ export class CommunityPublisherPage {
   }
 
   /**
-   * Reprend le brouillon local persisté s'il contient des données,
-   * sinon en crée un propre pour le format demandé.
-   * Ne jamais écraser un brouillon en cours.
+   * Reprend le brouillon local persistÃ© s'il contient des donnÃ©es,
+   * sinon en crÃ©e un propre pour le format demandÃ©.
+   * Ne jamais Ã©craser un brouillon en cours.
    */
   async _restoreOrResetDraft() {
     const draft = publisherStore.draft;
@@ -234,30 +234,30 @@ export class CommunityPublisherPage {
       || !!(draft.design && Object.keys(draft.design).length > 0);
 
     if (!hasData) {
-      // Nouveau brouillon : créer un brouillon serveur standalone (Lot 0 A01).
-      // Le store local est réinitialisé puis le contenu sauvegardé dessus via
-      // la création serveur déjà liée au service.
+      // Nouveau brouillon : crÃ©er un brouillon serveur standalone (Lot 0 A01).
+      // Le store local est rÃ©initialisÃ© puis le contenu sauvegardÃ© dessus via
+      // la crÃ©ation serveur dÃ©jÃ  liÃ©e au service.
       await publisherDraftService.createBlank(this.format);
     } else if (draft.format !== this.format) {
       // Le store local peut conserver l'ID d'un SportPublication alors que le
-      // format demandé est Story (ou inversement) : détacher le brouillon
+      // format demandÃ© est Story (ou inversement) : dÃ©tacher le brouillon
       // serveur avant de changer le format, sinon musique et publication
       // utiliseraient le mauvais type de brouillon.
       publisherDraftService.prepareFormat(this.format);
       publisherStore.draft.id = null;
       publisherStore.draft.status = 'draft';
       publisherStore.setFormat(this.format);
-      // Le format conditionne la sélection : limiter le nombre et les types
-      // de médias autorisés pour le nouveau format.
+      // Le format conditionne la sÃ©lection : limiter le nombre et les types
+      // de mÃ©dias autorisÃ©s pour le nouveau format.
       this._enforceFormatLimits();
     } else {
-      // Simule une notification pour resynchroniser la page sur l'état restauré
+      // Simule une notification pour resynchroniser la page sur l'Ã©tat restaurÃ©
       publisherStore._notify();
     }
   }
 
   /**
-   * Le format de publication conditionne la sélection : le nombre de médias
+   * Le format de publication conditionne la sÃ©lection : le nombre de mÃ©dias
    * et leurs types doivent respecter les limites du format courant
    * (ex : un Carrousel peut contenir 10 photos, une Publication 1).
    */
@@ -285,22 +285,22 @@ export class CommunityPublisherPage {
         format: this.format,
         visualType,
       });
-      // Le service met à jour le store
+      // Le service met Ã  jour le store
     } catch (error) {
-      this._setLoadError(`Ouverture de l'entrée de calendrier impossible : ${errorLabel(error)}.`);
+      this._setLoadError(`Ouverture de l'entrÃ©e de calendrier impossible : ${errorLabel(error)}.`);
     }
   }
 
   async _loadFromGarmin() {
-    // A03 : un lien ?garmin=<id> impose Story, même si un brouillon Post existe
-    // déjà dans le store local (sans quoi l'UI resterait sur le format post).
+    // A03 : un lien ?garmin=<id> impose Story, mÃªme si un brouillon Post existe
+    // dÃ©jÃ  dans le store local (sans quoi l'UI resterait sur le format post).
     if (publisherStore.draft.format !== 'story') publisherStore.setFormat('story');
-    // Pour l'instant, on attend la sélection de photos via le MediaPicker
-    // Le MediaPicker émettra un événement pmp:garmin-select
+    // Pour l'instant, on attend la sÃ©lection de photos via le MediaPicker
+    // Le MediaPicker Ã©mettra un Ã©vÃ©nement pmp:garmin-select
     publisherStore.setGarmin(this.garminActivityId, {}, []);
 
-    // Lot 0 (A03) : charger les photos suggérées pour l'activité Garmin au lieu
-    // d'ignorer le résultat — la sélection part des suggestions de l'activité.
+    // Lot 0 (A03) : charger les photos suggÃ©rÃ©es pour l'activitÃ© Garmin au lieu
+    // d'ignorer le rÃ©sultat â€” la sÃ©lection part des suggestions de l'activitÃ©.
     const format = this.format;
     const maxMedia = (FORMAT_CONFIG[format] || FORMAT_CONFIG.post).maxMedia || 10;
     try {
@@ -328,20 +328,24 @@ export class CommunityPublisherPage {
       }
       if (toAdd.length) publisherStore.addMedia(toAdd);
     } catch (error) {
-      // A03 : l'erreur doit être visible, pas seulement dans la console.
+      // A03 : l'erreur doit Ãªtre visible, pas seulement dans la console.
       console.warn('[Publisher] Suggestions Garmin indisponibles :', errorDetail(error));
-      this._queueError(`Suggestions Garmin indisponibles pour l'activité ${this.garminActivityId} : ${errorLabel(error)}.`);
+      this._queueError(`Suggestions Garmin indisponibles pour l'activitÃ© ${this.garminActivityId} : ${errorLabel(error)}.`);
     }
   }
 
   async _loadExistingPublication(publicationId) {
     try {
-      await publisherDraftService.load(
-        publicationId,
-        this.format === 'story' ? 'story' : null,
-      );
-      // Le service met à jour le store
-      // Rafraîchir le media picker si on est sur l'étape media
+      if (this.format === 'story') {
+        await publisherDraftService.loadStory(publicationId);
+      } else {
+        await publisherDraftService.load(
+          publicationId,
+          this.format === 'story' ? 'story' : null,
+        );
+      }
+      // Le service met Ã  jour le store
+      // RafraÃ®chir le media picker si on est sur l'Ã©tape media
       if (this.currentStep === 'media' && this.mediaPicker) {
         this.mediaPicker._updateSelectionUI();
         this.mediaPicker._updateCounter();
@@ -358,7 +362,7 @@ export class CommunityPublisherPage {
       this.element.className = 'publisher-page';
     }
     // A02 : sur 404/erreur de chargement, afficher uniquement l'erreur.
-    // Le wizard vierge ne doit jamais être pris pour la publication demandée.
+    // Le wizard vierge ne doit jamais Ãªtre pris pour la publication demandÃ©e.
     if (this.loadError) {
       if (!this._loadErrorRendered) {
         this.element.innerHTML = this._renderLoadError();
@@ -388,7 +392,7 @@ export class CommunityPublisherPage {
     if (!this.element) this.render();
     host.appendChild(this.element);
 
-    // Écouter les événements Garmin du MediaPicker
+    // Ã‰couter les Ã©vÃ©nements Garmin du MediaPicker
     this._garminListener = (e) => this._onGarminSelect(e.detail.activityId);
     this.element.addEventListener('pmp:garmin-select', this._garminListener);
   }
@@ -453,13 +457,13 @@ export class CommunityPublisherPage {
       <main class="publisher-main" data-main>
         <!-- A01/A02/A03 : les erreurs sont rendues ici, pas seulement en console -->
         <div class="publisher-alerts" data-alerts role="status" aria-live="polite"></div>
-        <!-- Contenu dynamique par étape -->
+        <!-- Contenu dynamique par Ã©tape -->
         <div class="publisher-step-content" data-step-content></div>
       </main>
 
       <footer class="publisher-footer" data-footer>
         <div class="publisher-footer-left">
-          <button type="button" class="publisher-btn publisher-btn-ghost" data-action="prev-step" disabled>Précédent</button>
+          <button type="button" class="publisher-btn publisher-btn-ghost" data-action="prev-step" disabled>PrÃ©cÃ©dent</button>
         </div>
         <div class="publisher-footer-right">
           <button type="button" class="publisher-btn publisher-btn-primary" data-action="next-step" disabled>Suivant</button>
@@ -471,7 +475,7 @@ export class CommunityPublisherPage {
     `;
   }
 
-  /** Écran d'erreur bloquante : pas de wizard vierge sur un 404. */
+  /** Ã‰cran d'erreur bloquante : pas de wizard vierge sur un 404. */
   _renderLoadError() {
     return `
       <header class="publisher-header">
@@ -488,7 +492,7 @@ export class CommunityPublisherPage {
       </header>
       <main class="publisher-main" data-main>
         <div class="publisher-alert" role="alert" data-error-message>${this._esc(this.error || 'Chargement impossible')}</div>
-        <div class="publisher-empty">Aucune publication à afficher.</div>
+        <div class="publisher-empty">Aucune publication Ã  afficher.</div>
       </main>
     `;
   }
@@ -512,9 +516,9 @@ export class CommunityPublisherPage {
     if (this._renderedStep === this.currentStep) {
       return;
     }
-    // L'aperçu musical est un <audio> détaché du DOM : remplacer le contenu
-    // de l'étape ne suffit pas à couper le son. Détruire le composant sortant
-    // appelle _stopPreview() et désabonne son écoute du store.
+    // L'aperÃ§u musical est un <audio> dÃ©tachÃ© du DOM : remplacer le contenu
+    // de l'Ã©tape ne suffit pas Ã  couper le son. DÃ©truire le composant sortant
+    // appelle _stopPreview() et dÃ©sabonne son Ã©coute du store.
     if (this.currentStep !== 'music' && this.musicStep) {
       this.musicStep.destroy();
       this.musicStep = null;
@@ -542,7 +546,7 @@ export class CommunityPublisherPage {
       case 'publish':
         return '<div class="publisher-publish-host" data-publish-host></div>';
       default:
-        return '<div class="publisher-empty">Étape inconnue</div>';
+        return '<div class="publisher-empty">Ã‰tape inconnue</div>';
     }
   }
 
@@ -598,7 +602,7 @@ export class CommunityPublisherPage {
       onComplete: () => publisherStore.nextStep(),
       onCancel: () => this._goBack(),
     });
-    // Réinitialiser le flag de restauration à chaque remontée sur l'étape media
+    // RÃ©initialiser le flag de restauration Ã  chaque remontÃ©e sur l'Ã©tape media
     this._mediaRestored = false;
     try {
       this.mediaPicker.mount(host);
@@ -609,14 +613,14 @@ export class CommunityPublisherPage {
 
   _mountAdjustEditor() {
     const host = this.element.querySelector('[data-adjust-host]');
-    // Recadrage / réorganisation des médias (post, carousel, reel, story)
+    // Recadrage / rÃ©organisation des mÃ©dias (post, carousel, reel, story)
     if (this.adjustEditor) {
       this.adjustEditor.destroy();
       this.adjustEditor = null;
     }
-    // Diagnostique : si le draft est vide alors que le picker a une sélection,
-    // on restaure les médias depuis le picker avant de monter l'éditeur.
-    // Cela couvre le cas où addMedia n'a pas persisté dans le draft.
+    // Diagnostique : si le draft est vide alors que le picker a une sÃ©lection,
+    // on restaure les mÃ©dias depuis le picker avant de monter l'Ã©diteur.
+    // Cela couvre le cas oÃ¹ addMedia n'a pas persistÃ© dans le draft.
     if (
       !this._mediaRestored &&
       publisherStore.draft.media.length === 0 &&
@@ -636,8 +640,8 @@ export class CommunityPublisherPage {
         }
       }
       if (media.length) {
-        // Insertion directe dans le draft + un seul _notify pour éviter la boucle
-        // avec _subscribeStore du MediaPicker (qui recrée selectedIds depuis draft.media).
+        // Insertion directe dans le draft + un seul _notify pour Ã©viter la boucle
+        // avec _subscribeStore du MediaPicker (qui recrÃ©e selectedIds depuis draft.media).
         publisherStore.draft.media.push(...media);
         publisherStore.draft.updatedAt = Date.now();
         publisherStore._notify();
@@ -657,8 +661,8 @@ export class CommunityPublisherPage {
   _mountComposeEditor() {
     const host = this.element.querySelector('[data-compose-host]');
 
-    // Refonte progressive : Story et Reel partagent le même compose minimal.
-    // Post/Carrousel ne passent pas par compose ; sécurité
+    // Refonte progressive : Story et Reel partagent le mÃªme compose minimal.
+    // Post/Carrousel ne passent pas par compose ; sÃ©curitÃ©
     if (this.format !== 'story' && this.format !== 'reel') {
       publisherStore.nextStep();
       return;
@@ -684,25 +688,25 @@ export class CommunityPublisherPage {
       ? publisherDraftService.currentDraftId
       : null;
     this.musicStep = createPublisherMusicStep({
-      // Un ID présent dans le store peut venir d'un SportPublication : ne jamais
-      // l'envoyer à l'endpoint audio-proposals Story. Seul l'ID du service,
+      // Un ID prÃ©sent dans le store peut venir d'un SportPublication : ne jamais
+      // l'envoyer Ã  l'endpoint audio-proposals Story. Seul l'ID du service,
       // explicitement en mode Story, est utilisable ici.
       publicationId: storyDraftId,
     });
     this.musicStep.mount(host);
     const pending = this._pendingStoryMusicPhotoIds;
     this._pendingStoryMusicPhotoIds = [];
-    // Déclenchement « juste après la sélection » en attente (arrière-plan).
+    // DÃ©clenchement Â« juste aprÃ¨s la sÃ©lection Â» en attente (arriÃ¨re-plan).
     if (pending && pending.length) {
       this.musicStep.suggestForPhotoIds(pending).catch(() => {});
     }
   }
 
   /**
-   * Déclenchement post-sélection : pour une Story, lance en arrière-plan la
-   * présélection musicale IA sur les photos désormais sélectionnées. Les
-   * protections (choix explicite, retrait, résultat tardif, limite IA) restent
-   * portées par le MusicStep.
+   * DÃ©clenchement post-sÃ©lection : pour une Story, lance en arriÃ¨re-plan la
+   * prÃ©sÃ©lection musicale IA sur les photos dÃ©sormais sÃ©lectionnÃ©es. Les
+   * protections (choix explicite, retrait, rÃ©sultat tardif, limite IA) restent
+   * portÃ©es par le MusicStep.
    */
   _onMediaSelectionChange(ids) {
     const selectedIds = Array.isArray(ids) ? ids.map((id) => String(id)) : [];
@@ -711,8 +715,8 @@ export class CommunityPublisherPage {
       this.musicStep.suggestForPhotoIds(selectedIds).catch(() => {});
       return;
     }
-    // L'étape Musique n'est pas encore montée (étape courante = média) : la
-    // présélection est mémorisée puis exécutée à l'ouverture de l'étape.
+    // L'Ã©tape Musique n'est pas encore montÃ©e (Ã©tape courante = mÃ©dia) : la
+    // prÃ©sÃ©lection est mÃ©morisÃ©e puis exÃ©cutÃ©e Ã  l'ouverture de l'Ã©tape.
     this._pendingStoryMusicPhotoIds = selectedIds;
   }
 
@@ -748,13 +752,13 @@ export class CommunityPublisherPage {
     const design = publisherStore.draft.design || {};
     const slideCount = (design.slides || []).length;
     if (slideCount === 0) {
-      return { canPublish: false, label: 'Aucune slide — revenez à « Composer ».' };
+      return { canPublish: false, label: 'Aucune slide â€” revenez Ã  Â« Composer Â».' };
     }
     if (storySlidesReady(design)) {
-      return { canPublish: true, label: `${slideCount} slide(s) exportée(s), prête(s).` };
+      return { canPublish: true, label: `${slideCount} slide(s) exportÃ©e(s), prÃªte(s).` };
     }
-    // Le pipeline final exporte les slides non préparées avant publication.
-    return { canPublish: true, label: `${slideCount} slide(s) à exporter à la publication.` };
+    // Le pipeline final exporte les slides non prÃ©parÃ©es avant publication.
+    return { canPublish: true, label: `${slideCount} slide(s) Ã  exporter Ã  la publication.` };
   }
 
   _mountPublish() {
@@ -763,21 +767,21 @@ export class CommunityPublisherPage {
     const storyPlatforms = this.format === 'story'
       ? (this.storyPlatforms || ['instagram'])
       : null;
-    // Lot 1 / A05 : le carrousel ne peut pas encore être publié sans conteneur
-    // album Meta ; on désactive le bouton et on explique pourquoi.
+    // Lot 1 / A05 : le carrousel ne peut pas encore Ãªtre publiÃ© sans conteneur
+    // album Meta ; on dÃ©sactive le bouton et on explique pourquoi.
     const carouselBlocked = this.format === 'carousel';
     const draft = publisherStore.draft;
     const caption = draft.caption || {};
     const shortCaption = (value) => value
-      ? `${this._esc(String(value).substring(0, 50))}${String(value).length > 50 ? '…' : ''}`
-      : '—';
+      ? `${this._esc(String(value).substring(0, 50))}${String(value).length > 50 ? 'â€¦' : ''}`
+      : 'â€”';
     host.innerHTML = `
       <div class="publisher-publish">
-        <h2>Prêt à publier</h2>
+        <h2>PrÃªt Ã  publier</h2>
         ${carouselBlocked ? `
         <p class="publisher-publish-warning" data-carousel-blocked role="status">
-          Le format carrousel ne peut pas encore être publié : Meta recevrait une seule photo au lieu d'un album.
-          Revenez à « Médias » et sélectionnez une photo unique.
+          Le format carrousel ne peut pas encore Ãªtre publiÃ© : Meta recevrait une seule photo au lieu d'un album.
+          Revenez Ã  Â« MÃ©dias Â» et sÃ©lectionnez une photo unique.
         </p>` : ''}
         <div class="publisher-publish-summary">
           ${storyStatus ? `
@@ -795,18 +799,18 @@ export class CommunityPublisherPage {
           </div>` : ''}
           <div class="publisher-publish-item">
             <label>Compte Instagram</label>
-            <span>${this._esc(caption.accountUsername || 'Compte configuré')}</span>
+            <span>${this._esc(caption.accountUsername || 'Compte configurÃ©')}</span>
           </div>
           <div class="publisher-publish-item">
             <label>Format</label>
             <span>${this._config().icon} ${this._config().label}</span>
           </div>
           <div class="publisher-publish-item">
-            <label>Médias</label>
-            <span>${draft.media.length} média${draft.media.length > 1 ? 's' : ''}</span>
+            <label>MÃ©dias</label>
+            <span>${draft.media.length} mÃ©dia${draft.media.length > 1 ? 's' : ''}</span>
           </div>
           <div class="publisher-publish-item">
-            <label>Légende</label>
+            <label>LÃ©gende</label>
             <span>${shortCaption(caption.title)}</span>
           </div>
           <div class="publisher-publish-item">
@@ -815,7 +819,7 @@ export class CommunityPublisherPage {
           </div>
           ${draft.garmin.activityId ? `
             <div class="publisher-publish-item">
-              <label>Activité Garmin</label>
+              <label>ActivitÃ© Garmin</label>
               <span>#${this._esc(draft.garmin.activityId)}</span>
             </div>
           ` : ''}
@@ -841,7 +845,7 @@ export class CommunityPublisherPage {
     this.element.querySelector('[data-action="back"]').addEventListener('click', () => this._goBack());
     this.element.querySelector('[data-action="save-draft"]').addEventListener('click', () => this._saveDraft());
 
-    // Sélecteur de format
+    // SÃ©lecteur de format
     const formatBtn = this.element.querySelector('[data-action="select-format"]');
     if (formatBtn) {
       formatBtn.addEventListener('click', (e) => {
@@ -869,25 +873,25 @@ export class CommunityPublisherPage {
       }
       const nextBtn = this.element.querySelector('[data-action="next-step"]');
       this._navLock(async () => {
-        // Sauvegarder le design du Studio avant de quitter l'étape compose
+        // Sauvegarder le design du Studio avant de quitter l'Ã©tape compose
         if (this.currentStep === 'compose' && this.formatEditor?.save) {
           try {
             nextBtn.disabled = true;
-            nextBtn.textContent = 'Enregistrement…';
+            nextBtn.textContent = 'Enregistrementâ€¦';
             await this.formatEditor.save();
             nextBtn.textContent = 'Suivant';
             nextBtn.disabled = false;
-            this._showToast('Modifications enregistrées');
+            this._showToast('Modifications enregistrÃ©es');
           } catch (error) {
             nextBtn.textContent = 'Suivant';
             nextBtn.disabled = false;
-            this._showError(`Échec de la sauvegarde : ${error.message}`);
+            this._showError(`Ã‰chec de la sauvegarde : ${error.message}`);
             throw error; // bloquer la transition
           }
         }
         publisherStore.nextStep();
       }).catch(() => {
-        // Erreur déjà affichée par le bloc ci-dessus, on reste sur l'étape courante
+        // Erreur dÃ©jÃ  affichÃ©e par le bloc ci-dessus, on reste sur l'Ã©tape courante
       });
     });
 
@@ -895,7 +899,7 @@ export class CommunityPublisherPage {
     this.element.addEventListener('click', () => this._toggleFormatMenu(false));
   }
 
-  /** Sauvegarde le compose quel que soit le chemin de sortie de l'étape. */
+  /** Sauvegarde le compose quel que soit le chemin de sortie de l'Ã©tape. */
   _saveCompose() {
     if (this.currentStep !== 'compose' || !this.formatEditor?.save) return;
     try {
@@ -906,12 +910,12 @@ export class CommunityPublisherPage {
   }
 
   /**
-   * Verrou anti double-transition : un second clic rapproché pendant que
-   * l'étape change est ignoré. Si l'étape n'a pas bougé (rien à faire),
-   * le verrou est relâché immédiatement. Supporte les fonctions async.
+   * Verrou anti double-transition : un second clic rapprochÃ© pendant que
+   * l'Ã©tape change est ignorÃ©. Si l'Ã©tape n'a pas bougÃ© (rien Ã  faire),
+   * le verrou est relÃ¢chÃ© immÃ©diatement. Supporte les fonctions async.
    */
   _navLock(fn) {
-    // Toujours renvoyer une promesse : les appelants enchaînent `.catch()`.
+    // Toujours renvoyer une promesse : les appelants enchaÃ®nent `.catch()`.
     if (this._navLocked) return Promise.resolve();
     this._navLocked = true;
     const before = this.currentStep;
@@ -940,16 +944,16 @@ export class CommunityPublisherPage {
     if (!FORMAT_CONFIG[format] || format === this.format) return;
     this._saveCompose();
     if (this.onBack) {
-      // Publisher embarqué (ex : calendrier) : changer de format sur place,
+      // Publisher embarquÃ© (ex : calendrier) : changer de format sur place,
       // sans quitter le contexte courant. Le brouillon serveur courant porte le
-      // format précédent : le détacher ET poser la nouvelle intention (Story ou
-      // Studio) pour que la sauvegarde/publish créent le bon type de brouillon.
+      // format prÃ©cÃ©dent : le dÃ©tacher ET poser la nouvelle intention (Story ou
+      // Studio) pour que la sauvegarde/publish crÃ©ent le bon type de brouillon.
       publisherDraftService.prepareFormat(format);
-      // L'ID du SportPublication resté dans le store serait sinon envoyé à
-      // l'endpoint audio-proposals Story (404) puis réutilisé comme ID Story.
+      // L'ID du SportPublication restÃ© dans le store serait sinon envoyÃ© Ã 
+      // l'endpoint audio-proposals Story (404) puis rÃ©utilisÃ© comme ID Story.
       publisherStore.draft.id = null;
       publisherStore.draft.status = 'draft';
-      this._renderedStep = null; // force le remontage avec les nouvelles règles
+      this._renderedStep = null; // force le remontage avec les nouvelles rÃ¨gles
       publisherStore.setFormat(format);
       this._enforceFormatLimits();
       this._updateFormatSelector();
@@ -958,7 +962,7 @@ export class CommunityPublisherPage {
     this.router.navigate(`/publisher/${format}`);
   }
 
-  /** Met à jour le libellé et l'état actif du sélecteur de format (header). */
+  /** Met Ã  jour le libellÃ© et l'Ã©tat actif du sÃ©lecteur de format (header). */
   _updateFormatSelector() {
     if (!this.element) return;
     const root = this.element.querySelector('.publisher-header [data-format-root]');
@@ -987,11 +991,11 @@ export class CommunityPublisherPage {
     if (label) {
       const idx = config.steps.indexOf(this.currentStep);
       const meta = STEP_META[this.currentStep] || { label: '' };
-      label.textContent = `${idx + 1}/${config.steps.length} · ${meta.label}`;
+      label.textContent = `${idx + 1}/${config.steps.length} Â· ${meta.label}`;
     }
   }
 
-  /** Masque le header/le footer selon l'étape (chrome unifié). */
+  /** Masque le header/le footer selon l'Ã©tape (chrome unifiÃ©). */
   _updateChrome() {
     if (!this.element) return;
     const noHeader = this.currentStep === 'media';
@@ -1049,11 +1053,11 @@ export class CommunityPublisherPage {
       this._saveCompose();
       const draft = publisherStore.draft;
       if (!publisherDraftService.currentDraftId && publisherDraftService.currentDraftType === 'story') {
-        // Brouillon local : une Story standalone n'a pas encore de brouillon serveur (A01 hors périmètre).
-        this._showToast('Brouillon sauvegardé localement');
+        // Brouillon local : une Story standalone n'a pas encore de brouillon serveur (A01 hors pÃ©rimÃ¨tre).
+        this._showToast('Brouillon sauvegardÃ© localement');
         return;
       }
-      // Lot 0 (A01) : sans brouillon serveur, le service crée le brouillon
+      // Lot 0 (A01) : sans brouillon serveur, le service crÃ©e le brouillon
       // standalone puis persiste le contenu local (conservation en attendant).
       await publisherDraftService.save({
         caption: draft.caption,
@@ -1066,9 +1070,9 @@ export class CommunityPublisherPage {
           publisherDraftService.serverDraftError,
           'Sauvegarde serveur indisponible',
         ));
-        this._showToast('Brouillon conservé localement · sauvegarde serveur indisponible');
+        this._showToast('Brouillon conservÃ© localement Â· sauvegarde serveur indisponible');
       } else {
-        this._showToast('Brouillon sauvegardé');
+        this._showToast('Brouillon sauvegardÃ©');
       }
     } catch (error) {
       this._showError(error.message);
@@ -1076,15 +1080,15 @@ export class CommunityPublisherPage {
   }
 
   /**
-   * Suite d'un POST « queued » : vérifie le vrai résultat Meta avant de
-   * considérer la publication terminée. Retourne true seulement si le
-   * brouillon local peut être effacé.
+   * Suite d'un POST Â« queued Â» : vÃ©rifie le vrai rÃ©sultat Meta avant de
+   * considÃ©rer la publication terminÃ©e. Retourne true seulement si le
+   * brouillon local peut Ãªtre effacÃ©.
    */
   async _pollPublishOutcome(jobIds) {
     const button = () => this.element?.querySelector?.('[data-action="publish-final"]');
     if (!jobIds?.length || typeof publisherDraftService.waitForPublishJobs !== 'function') return true;
     const btn = button();
-    if (btn) btn.textContent = 'Vérification…';
+    if (btn) btn.textContent = 'VÃ©rificationâ€¦';
 
     const outcome = await publisherDraftService.waitForPublishJobs(jobIds);
     if (outcome?.status === 'failed') {
@@ -1099,20 +1103,20 @@ export class CommunityPublisherPage {
     }
     if (outcome?.status === 'queued') {
       // Jobs encore en cours : garder le brouillon et leurs IDs. Le bouton
-      // redevient « Vérifier le statut » : aucun nouvel enfilement possible.
+      // redevient Â« VÃ©rifier le statut Â» : aucun nouvel enfilement possible.
       this._pendingPublishJobIds = jobIds;
       const waitingBtn = button();
       if (waitingBtn) {
         waitingBtn.disabled = false;
-        waitingBtn.textContent = 'Vérifier le statut';
+        waitingBtn.textContent = 'VÃ©rifier le statut';
       }
-      this._showToast('Traitement en cours · vérifiez le statut dans un instant');
+      this._showToast('Traitement en cours Â· vÃ©rifiez le statut dans un instant');
       return false;
     }
     this._pendingPublishJobIds = null;
     const labels = { instagram: 'Instagram', facebook: 'Facebook' };
     const targets = (this.storyPlatforms || ['instagram']).map((key) => labels[key] || key);
-    this._showToast(`Publié sur ${targets.join(' + ')} !`);
+    this._showToast(`PubliÃ© sur ${targets.join(' + ')} !`);
     return true;
   }
 
@@ -1126,8 +1130,8 @@ export class CommunityPublisherPage {
   async _publish() {
     const button = () => this.element?.querySelector?.('[data-action="publish-final"]');
     try {
-      // Des jobs déjà enfilement peuvent encore être en cours : reprendre le
-      // polling au lieu de publier une deuxième fois.
+      // Des jobs dÃ©jÃ  enfilement peuvent encore Ãªtre en cours : reprendre le
+      // polling au lieu de publier une deuxiÃ¨me fois.
       if (this._pendingPublishJobIds?.length) {
         const resumed = await this._pollPublishOutcome(this._pendingPublishJobIds);
         if (!resumed) return;
@@ -1136,52 +1140,52 @@ export class CommunityPublisherPage {
         return;
       }
 
-      // Garde-fou : une Story composée doit rester sur le pipeline Story. Sans
-      // ce contrôle, un ancien ID Studio pouvait être republié en tant que
+      // Garde-fou : une Story composÃ©e doit rester sur le pipeline Story. Sans
+      // ce contrÃ´le, un ancien ID Studio pouvait Ãªtre republiÃ© en tant que
       // publication vide (`ValueError: Le contenu de la publication est vide`).
       if (this.format === 'story' && publisherDraftService.currentDraftType !== 'story') {
-        throw new Error('Ce brouillon n’est pas une Story. Réouvrez le compose Story avant de publier.');
+        throw new Error('Ce brouillon nâ€™est pas une Story. RÃ©ouvrez le compose Story avant de publier.');
       }
 
       const btn = button();
       if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Publication…';
+        btn.textContent = 'Publicationâ€¦';
       }
 
       const platforms = this.format === 'story' ? this._selectedStoryPlatforms() : ['instagram'];
       this.storyPlatforms = platforms;
 
-      // Préflight Meta : sans compte connecté, aucun job ne peut aboutir. On
-      // laisse passer un échec de permissions sur l'endpoint de statut, mais on
-      // bloque une absence de connexion avérée avec un message actionnable.
+      // PrÃ©flight Meta : sans compte connectÃ©, aucun job ne peut aboutir. On
+      // laisse passer un Ã©chec de permissions sur l'endpoint de statut, mais on
+      // bloque une absence de connexion avÃ©rÃ©e avec un message actionnable.
       if (platforms.includes('instagram')) {
         try {
           const connection = await getInstagramConnectionStatus();
           if (connection && connection.connected === false) {
-            throw new Error("Instagram n'est pas connecté · connectez Meta dans Paramètres > Meta");
+            throw new Error("Instagram n'est pas connectÃ© Â· connectez Meta dans ParamÃ¨tres > Meta");
           }
         } catch (error) {
-          if (/pas connecté|Paramètres > Meta/i.test(error?.message || '')) throw error;
+          if (/pas connectÃ©|ParamÃ¨tres > Meta/i.test(error?.message || '')) throw error;
         }
       }
       if (platforms.includes('facebook')) {
         try {
           const settings = await getMetaSettings();
           if (!settings?.facebook_page_id) {
-            throw new Error("Page Facebook non configurée · renseignez le Facebook Page ID dans Paramètres > Meta");
+            throw new Error("Page Facebook non configurÃ©e Â· renseignez le Facebook Page ID dans ParamÃ¨tres > Meta");
           }
         } catch (error) {
-          if (/Page Facebook non configurée/i.test(error?.message || '')) throw error;
+          if (/Page Facebook non configurÃ©e/i.test(error?.message || '')) throw error;
         }
       }
 
-      // Le sélecteur met à jour le store local. Persister les changements avant
-      // l'appel de publication, qui travaille sur le brouillon côté serveur.
+      // Le sÃ©lecteur met Ã  jour le store local. Persister les changements avant
+      // l'appel de publication, qui travaille sur le brouillon cÃ´tÃ© serveur.
       const draft = publisherStore.draft;
       if (publisherDraftService.currentDraftType !== 'story') {
-        // Lot 0 (A01) : save() crée le brouillon standalone serveur si besoin,
-        // puis persiste le contenu (caption/médias/design) avant publication.
+        // Lot 0 (A01) : save() crÃ©e le brouillon standalone serveur si besoin,
+        // puis persiste le contenu (caption/mÃ©dias/design) avant publication.
         await publisherDraftService.save({
           caption: draft.caption,
           media: draft.media,
@@ -1189,10 +1193,10 @@ export class CommunityPublisherPage {
           music: draft.music,
         });
       }
-      // A01 : ne pas annoncer une publication qui n'a jamais été envoyée
-      // au serveur lorsque la création du brouillon a échoué (422).
-      // Une Story standalone n'a pas encore d'ID : publish() crée son
-      // StoryDraft serveur à partir des slides du Composer.
+      // A01 : ne pas annoncer une publication qui n'a jamais Ã©tÃ© envoyÃ©e
+      // au serveur lorsque la crÃ©ation du brouillon a Ã©chouÃ© (422).
+      // Une Story standalone n'a pas encore d'ID : publish() crÃ©e son
+      // StoryDraft serveur Ã  partir des slides du Composer.
       if (publisherDraftService.serverDraftError
         || (publisherDraftService.currentDraftType !== 'story' && !publisherDraftService.currentDraftId)) {
         throw new Error(serverDraftErrorLabel(
@@ -1203,18 +1207,18 @@ export class CommunityPublisherPage {
 
       const result = await publisherDraftService.publish({ platforms });
 
-      // Le backend met en file le job de publication : le résultat Meta arrive
-      // plus tard. Ne pas annoncer une publication terminée trop tôt.
+      // Le backend met en file le job de publication : le rÃ©sultat Meta arrive
+      // plus tard. Ne pas annoncer une publication terminÃ©e trop tÃ´t.
       const queued = result?.status === 'queued'
         || (Array.isArray(result?.jobs) && result.jobs.length > 0);
       if (!queued) {
-        this._showToast('Publié avec succès !');
+        this._showToast('PubliÃ© avec succÃ¨s !');
         publisherStore.clear();
         if (this.onBack) this.onBack();
         return;
       }
 
-      this._showToast('Publication envoyée · traitement en cours');
+      this._showToast('Publication envoyÃ©e Â· traitement en cours');
       const jobIds = result?.job_id
         ? [result.job_id]
         : (Array.isArray(result?.jobs) ? result.jobs.map((job) => job.job_id).filter(Boolean) : []);
@@ -1234,12 +1238,12 @@ export class CommunityPublisherPage {
   }
 
   /**
-   * Génération de légende via l'endpoint réel
+   * GÃ©nÃ©ration de lÃ©gende via l'endpoint rÃ©el
    * POST /community-manager/studio/draft/{id}/generate-text
    */
   async _handleAIRequest({ tone, length } = {}) {
     if (!publisherDraftService.currentDraftId) {
-      throw new Error('Assistance IA disponible après création du brouillon depuis le calendrier.');
+      throw new Error('Assistance IA disponible aprÃ¨s crÃ©ation du brouillon depuis le calendrier.');
     }
     const res = await publisherDraftService.generateText({ tone, length });
     if (res && typeof res === 'object') {
@@ -1251,9 +1255,9 @@ export class CommunityPublisherPage {
   }
 
   _onGarminSelect(activityId) {
-    // Charger les photos de l'activité Garmin
+    // Charger les photos de l'activitÃ© Garmin
     publisherStore.setGarmin(activityId, {}, []);
-    this._showToast('Activité Garmin liée');
+    this._showToast('ActivitÃ© Garmin liÃ©e');
   }
 
   _goBack() {
@@ -1280,7 +1284,7 @@ export class CommunityPublisherPage {
     const alert = document.createElement('div');
     alert.className = 'publisher-alert';
     if (typeof alert.setAttribute === 'function') alert.setAttribute('role', 'alert');
-    alert.innerHTML = `<span>${this._esc(message)}</span><button data-dismiss aria-label="Fermer">✕</button>`;
+    alert.innerHTML = `<span>${this._esc(message)}</span><button data-dismiss aria-label="Fermer">âœ•</button>`;
     const host = this.element.querySelector('[data-alerts]') || this.element.querySelector('[data-main]');
     if (!host) return;
     if (typeof host.appendChild === 'function') host.appendChild(alert);

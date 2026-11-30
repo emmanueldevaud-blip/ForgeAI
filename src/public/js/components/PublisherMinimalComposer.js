@@ -80,6 +80,32 @@ const STICKER_STYLE = {
   size: 96,
 };
 
+/** Sticker de marque ajouté automatiquement, petit et discret. */
+const JEPEPAGTRAIL_STYLE = {
+  ...STICKER_STYLE,
+  size: 44,
+};
+
+const BRAND_HASHTAG = '#jepepagtrail';
+const BRAND_LAYER_ID = 'brand-jepepagtrail';
+
+function randomBetween(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function buildBrandSticker() {
+  return {
+    id: BRAND_LAYER_ID,
+    text: BRAND_HASHTAG,
+    style: normalizeStyle({
+      ...JEPEPAGTRAIL_STYLE,
+      x: randomBetween(140, DESIGN_WIDTH - 140),
+      y: randomBetween(260, DESIGN_HEIGHT - 260),
+      rotation: randomBetween(-18, 18),
+    }),
+  };
+}
+
 const FORMATS = {
   story: { width: 1080, height: 1920, type: 'story_916', platform: 'instagram' },
   reel: { width: 1080, height: 1920, type: 'reel_916', platform: 'instagram' },
@@ -992,8 +1018,7 @@ export class PublisherMinimalComposer {
   /** Ajoute un calque libre, sans dépasser la limite de 3. */
   _addLayer({ text = '', style = null, focus = true, caret = null } = {}) {
     this._syncTextsFromDom();
-    // Un calque vide (le premier au montage) est réutilisé : un sticker posé
-    // avant toute frappe ne gaspille pas une des 3 places.
+    // Un calque vide est réutilisé : un sticker posé avant toute frappe ne gaspille pas une place.
     const empty = this.layers.findIndex((layer) => !cleanText(layer.text));
     if (empty >= 0) {
       this.layers[empty].text = text;
@@ -1068,11 +1093,35 @@ export class PublisherMinimalComposer {
     });
   }
 
+  _ensureBrandSticker(layers) {
+    if (this.format !== 'story') return layers;
+    if (layers.some((layer) => cleanText(layer?.text).toLowerCase() === BRAND_HASHTAG)) return layers;
+    // Brouillon vierge: ne pas polluer l'UI initiale, mais save/export l'ajoutera.
+    if (layers.length === 1 && !cleanText(layers[0]?.text)) return layers;
+    if (layers.length >= MAX_TEXT_LAYERS) return layers;
+    return [...layers, buildBrandSticker()];
+  }
+
   /** Écrit le design v2 depuis l'état en mémoire (déjà resynchronisé). */
-  _writeDesign() {
+  _writeDesign({ persistBrand = false } = {}) {
     const media = this._media();
+    if (this.format === 'story' && persistBrand) {
+      const ensuredActive = this._ensureBrandSticker(this.layers);
+      if (ensuredActive !== this.layers) {
+        this.layers = ensuredActive;
+        this.mediaLayers[this.activeIndex] = ensuredActive;
+      }
+    }
     const perMedia = media.map((_, index) => {
-      const layers = index === this.activeIndex ? this.layers : (this.mediaLayers[index] || []);
+      let layers = index === this.activeIndex ? this.layers : (this.mediaLayers[index] || []);
+      if (this.format === 'story' && persistBrand) {
+        const ensured = this._ensureBrandSticker(layers);
+        if (ensured !== layers) {
+          layers = ensured;
+          if (index === this.activeIndex) this.layers = ensured;
+          this.mediaLayers[index] = ensured;
+        }
+      }
       return layers
         .filter((layer) => cleanText(layer.text))
         .map((layer) => ({ id: layer.id, text: layer.text, style: layer.style }));
@@ -1091,7 +1140,7 @@ export class PublisherMinimalComposer {
   /** Appelée par le wizard avant de quitter l'étape compose. */
   save() {
     this._syncTextsFromDom(true);
-    return this._writeDesign();
+    return this._writeDesign({ persistBrand: true });
   }
 
   destroy() {

@@ -27,6 +27,12 @@ export function previewUrlFor(track) {
   }
 }
 
+export function resolveMusicStartTimeMs(track) {
+  const raw = track?.start_time_ms ?? track?.startMs ?? track?.music_start_ms ?? track?.start_offset_ms ?? 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+}
+
 /**
  * Résout la sélection musicale d'un brouillon Publisher.
  * Priorité : draft.music → design.ig_audio (anciens brouillons) →
@@ -44,6 +50,7 @@ export function resolveDraftMusic(draft) {
         title: music.title || '',
         artist: music.artist || '',
         durationInMs: music.duration_in_ms ?? null,
+        startTimeMs: resolveMusicStartTimeMs(music),
         source: music.source || 'instagram',
         downloadUrl: music.download_url || music.preview_link || '',
       };
@@ -54,6 +61,7 @@ export function resolveDraftMusic(draft) {
         title: ig.title || '',
         artist: ig.artist || '',
         durationInMs: ig.duration_in_ms ?? null,
+        startTimeMs: resolveMusicStartTimeMs(ig),
         source: music.source || 'instagram',
       };
     }
@@ -75,6 +83,7 @@ export function resolveDraftMusic(draft) {
       title: top.title || '',
       artist: top.artist || '',
       durationInMs: top.duration_in_ms ?? null,
+      startTimeMs: resolveMusicStartTimeMs(top),
       source: 'instagram',
     };
   }
@@ -88,6 +97,7 @@ export function resolveDraftMusic(draft) {
           title: audio.title || '',
           artist: audio.artist || '',
           durationInMs: audio.duration_in_ms ?? null,
+            startTimeMs: resolveMusicStartTimeMs(audio),
           source: 'instagram',
         };
       }
@@ -196,6 +206,15 @@ export class PublisherMusicStep {
       }
       const button = closest('[data-action="music-remove"]');
       if (button?.dataset?.action === 'music-remove') this._remove();
+    });
+    root.querySelector('[data-music-current]').addEventListener('input', (event) => {
+      const input = event?.target?.closest?.('[data-music-start]');
+      if (!input) return;
+      const startSec = Math.max(0, parseInt(input.value || '0', 10) || 0);
+      const value = root.querySelector('[data-music-start-value]');
+      if (value) value.textContent = `${startSec}s`;
+      this._autoSelected = false;
+      publisherStore.setMusic({ start_time_ms: startSec * 1000, startMs: startSec * 1000, preselectedBy: null });
     });
   }
 
@@ -320,11 +339,14 @@ export class PublisherMusicStep {
     // L'URL d'aperçu Meta est conservée dans le brouillon : elle permet au
     // backend de récupérer le MP3 au moment de la publication (elle est
     // rafraîchie via GET /{audio_id} si elle a expiré).
+    const startTimeMs = resolveMusicStartTimeMs(track);
     publisherStore.setMusic({
       trackId: String(track.audio_id),
       title: track.title || '',
       artist: track.display_artist || track.artist || '',
       duration_in_ms: track.duration_in_ms ?? null,
+      start_time_ms: startTimeMs,
+      startMs: startTimeMs,
       source: 'instagram',
       download_url: preview || '',
       cleared: false,
@@ -342,6 +364,8 @@ export class PublisherMusicStep {
       title: null,
       artist: null,
       duration_in_ms: null,
+      start_time_ms: 0,
+      startMs: 0,
       source: null,
       download_url: null,
       cleared: true,
@@ -434,9 +458,13 @@ export class PublisherMusicStep {
     const detail = selection.downloadUrl
       ? 'Elle sera intégrée à la bande-son de la Story vidéo publiée sur Instagram (la Story Facebook reste sans audio).'
       : 'Aucun aperçu audio téléchargeable n\'est disponible : retirez cette piste ou choisissez-en une autre avant de publier.';
+    const startSec = Math.max(0, Math.round((Number(selection.startTimeMs) || 0) / 1000));
+    const durationMs = Math.max(15000, Number(selection.durationInMs) || 60000);
+    const maxStartSec = Math.max(0, Math.floor(Math.max(0, durationMs - 15000) / 1000));
+    const startLabel = startSec > 0 ? ` · Portion : démarrage à ${startSec}s` : ' · Portion : début du morceau';
     const note = `${auto
       ? 'Présélection IA basée sur les photos de la Story : vérifiez ou remplacez le morceau.'
-      : 'Musique sélectionnée.'} ${detail}`;
+      : 'Musique sélectionnée.'} ${detail}${startLabel}`;
     const preview = this._previews.get(String(selection.trackId || ''));
     host.innerHTML = `
       <div class="music-step-selected">
@@ -445,6 +473,14 @@ export class PublisherMusicStep {
         <span class="music-step-source">${sourceLabel}</span>
         ${preview ? `<button type="button" class="pre-music-button pre-music-preview" data-action="music-preview" aria-pressed="false" aria-label="Écouter l'aperçu">▶ Écouter</button>` : ''}
         <button type="button" class="pre-music-button" data-action="music-remove">Retirer</button>
+      </div>
+      <div class="music-step-portion">
+        <label class="music-step-portion-label" for="music-start-slider">Portion utilisée</label>
+        <div class="music-step-portion-row">
+          <input id="music-start-slider" class="music-step-portion-slider" type="range" min="0" max="${maxStartSec}" step="1" value="${Math.min(startSec, maxStartSec)}" data-music-start aria-label="Début de la portion musicale">
+          <span class="music-step-portion-value" data-music-start-value>${Math.min(startSec, maxStartSec)}s</span>
+        </div>
+        <p class="music-step-note">Choisissez le passage le plus adapté (style Instagram). L’IA propose un départ, vous pouvez l’ajuster.</p>
       </div>
       <p class="music-step-note">${note}</p>`;
   }

@@ -631,5 +631,41 @@ function makeEl() {
   step.destroy();
 }
 
+// ---------- T8d : portion bornée à 6 s par photo (Story) ----------
+{
+  console.log('T8d: plafond de portion à 6 s');
+  check('T8d: constante STORY_MAX_DURATION_MS = 6000',
+    /const STORY_MAX_DURATION_MS = 6000;/.test(musicRaw));
+  check('T8d: duree bornee par le plafond',
+    /const durationMs = Math\.min\(trackDurationMs, STORY_MAX_DURATION_MS\);/.test(musicRaw));
+  check('T8d: plus de plafond dynamique a 15 s minimum',
+    !/Math\.max\(15000,\s*[^)]*60000\)/.test(musicRaw));
+
+  // Rendu réel : une piste de 90 s doit proposer un départ borné à 90 - 6 = 84 s.
+  sharedStore.draft = {
+    id: 901,
+    format: 'story',
+    music: { trackId: null, start: 0, end: 0, volume: 1, source: null },
+    design: { slides: [], designDocuments: [{ elements: [] }] },
+  };
+  const host = makeEl();
+  const step = new PublisherMusicStep({
+    searchInstagramMusic: async () => ({
+      items: [{ audio_id: 'long1', title: 'Long Mix', display_artist: 'DJ Y', duration_in_ms: 90000, download_url: 'https://audio.example/preview.mp3' }],
+    }),
+  });
+  step.mount(host);
+  const form = host.__subs.get('[data-music-form]');
+  form.querySelector('input').value = 'long';
+  await form.__fire('submit', { preventDefault() {} });
+  await host.__subs.get('[data-music-results]').__fire('click', {
+    target: { closest: () => ({ dataset: { musicIndex: '0' } }) },
+  });
+  const current = host.__subs.get('[data-music-current]');
+  const maxStart = Number(/max="(\d+)"/.exec(current.innerHTML)?.[1]);
+  check('T8d: slider borné à 84 s (90 s de piste - 6 s de segment)', maxStart === 84);
+  step.destroy();
+}
+
 console.log(failures.length === 0 ? '\nTOUS LES TESTS PASSENT' : `\n${failures.length} ECHEC(S)`);
 process.exit(failures.length === 0 ? 0 : 1);

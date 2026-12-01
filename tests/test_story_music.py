@@ -28,9 +28,9 @@ def test_preview_url_rejects_instagram_page_and_non_http():
 
 
 def test_target_duration_is_bounded_for_stories():
-    assert story_music._target_duration({"duration": 180}, 153.76) == 60.0
-    assert story_music._target_duration({"duration": 9.5}, 0) == 9.5
-    assert story_music._target_duration({"duration": 1.0}, 2.0) == 12.0
+    assert story_music._target_duration({"duration": 180}, 153.76) == 6.0
+    assert story_music._target_duration({"duration": 9.5}, 0) == 6.0
+    assert story_music._target_duration({"duration": 1.0}, 2.0) == 6.0
     assert story_music._target_duration({"duration": 5.0}, 20.0) == 5.0
 
 
@@ -100,14 +100,14 @@ async def test_render_story_music_video_embeds_aac(monkeypatch, tmp_path):
             "has_video": False, "video_codec": None, "size": 100,
         } if path == audio else {
             "has_video": True, "has_audio": True, "video_codec": "h264",
-            "audio_codec": "aac", "duration": 12.0, "size": 100,
+            "audio_codec": "aac", "duration": 6.0, "size": 100,
         }),
     )
     monkeypatch.setattr(
         StudioRenderService, "_run_ffmpeg", staticmethod(lambda command: commands.append(command))
     )
     info = await story_music.render_story_music_video(image, audio, output, duration_seconds=12000)
-    assert info["duration"] == 12.0
+    assert info["duration"] == 6.0
     assert len(commands) == 3
     assert any("-loop" in command and "libx264" in command for command in commands)
     assert any("-c:a" in command and "aac" in command for command in commands)

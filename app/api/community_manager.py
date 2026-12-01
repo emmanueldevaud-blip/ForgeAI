@@ -465,7 +465,7 @@ async def suggest_local_studio_audio_proposals(
         carousel,
         title=f"{publication.title or ''} {style}".strip(),
         hashtags=publication.hashtags,
-        timeout_seconds=25.0,
+        timeout_seconds=60.0,
     )
     suggestions = (result or {}).get("suggestions") or []
     # L'analyse vision est enrichissante mais ne doit pas rendre la recherche
@@ -1013,7 +1013,7 @@ async def _story_audio_proposals_response(
     *,
     title: str = "",
     hashtags: Optional[str] = None,
-    timeout_seconds: float = 25.0,
+    timeout_seconds: float = 60.0,
 ) -> dict:
     """Construit la réponse d'audio-proposals pour des photos de la Story."""
     from app.services.community_manager.ig_music import pick_audio_for_photos_bounded, search_ig_audio
@@ -1146,7 +1146,7 @@ async def suggest_story_photo_audio_proposals(
         ids,
         title=title,
         hashtags=hashtags,
-        timeout_seconds=25.0,
+        timeout_seconds=60.0,
     )
 
 
@@ -1201,7 +1201,7 @@ async def suggest_story_audio_proposals(
         selected_photo_ids,
         title=str(getattr(draft, "caption", None) or ""),
         hashtags=getattr(draft, "hashtags", None),
-        timeout_seconds=25.0,
+        timeout_seconds=60.0,
     )
 
 

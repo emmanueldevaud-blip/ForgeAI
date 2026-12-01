@@ -495,8 +495,12 @@ export class PublisherMusicStep {
       ? 'Elle sera intégrée à la bande-son de la Story vidéo publiée sur Instagram (la Story Facebook reste sans audio).'
       : 'Aucun aperçu audio téléchargeable n\'est disponible : retirez cette piste ou choisissez-en une autre avant de publier.';
     const startSec = Math.max(0, Math.round((Number(selection.startTimeMs) || 0) / 1000));
-    const durationMs = Math.max(15000, Number(selection.durationInMs) || 60000);
-    const maxStartSec = Math.max(0, Math.floor(Math.max(0, durationMs - 15000) / 1000));
+    // Une Story = une photo : le segment publié (image + portion musicale) ne
+    // dépasse jamais 6 s ; la portion proposée par l'IA est bornée à ce segment.
+    const STORY_MAX_DURATION_MS = 6000;
+    const trackDurationMs = Number(selection.durationInMs) > 0 ? Number(selection.durationInMs) : STORY_MAX_DURATION_MS;
+    const durationMs = Math.min(trackDurationMs, STORY_MAX_DURATION_MS);
+    const maxStartSec = Math.max(0, Math.floor(Math.max(0, trackDurationMs - durationMs) / 1000));
     const startLabel = startSec > 0 ? ` · Portion : démarrage à ${startSec}s` : ' · Portion : début du morceau';
     const note = `${auto
       ? 'Présélection IA basée sur les photos de la Story : vérifiez ou remplacez le morceau.'

@@ -485,7 +485,7 @@ async def pick_audio_for_photos(
     }
 
 
-async def pick_audio_for_photo_bounded(*args, timeout_seconds: float = 15.0, **kwargs) -> Optional[dict]:
+async def pick_audio_for_photo_bounded(*args, timeout_seconds: float = 30.0, **kwargs) -> Optional[dict]:
     """Variante bornée dans le temps (usage Studio : ne jamais bloquer un PATCH)."""
     try:
         return await asyncio.wait_for(pick_audio_for_photo(*args, **kwargs), timeout=timeout_seconds)
@@ -494,7 +494,7 @@ async def pick_audio_for_photo_bounded(*args, timeout_seconds: float = 15.0, **k
         return None
 
 
-async def pick_audio_for_photos_bounded(*args, timeout_seconds: float = 20.0, **kwargs) -> Optional[dict]:
+async def pick_audio_for_photos_bounded(*args, timeout_seconds: float = 60.0, **kwargs) -> Optional[dict]:
     """Version bornée de l'analyse multi-photos utilisée par le Studio."""
     try:
         return await asyncio.wait_for(pick_audio_for_photos(*args, **kwargs), timeout=timeout_seconds)

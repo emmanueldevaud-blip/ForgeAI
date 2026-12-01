@@ -42,7 +42,8 @@ CACHE_DIR_NAME = "audio"
 STORY_MUSIC_BACKEND = "story_music"
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 MIN_DURATION_SECONDS = 3.0
-MAX_DURATION_SECONDS = 60.0
+# Une Story vidéo = une photo : durée maximale imposée par le produit (6 s).
+STORY_MAX_DURATION_SECONDS = 6.0
 
 
 class StoryMusicError(Exception):
@@ -228,13 +229,13 @@ def _target_duration(audio_probe: dict, requested_seconds: Any) -> float:
         requested = 0.0
     positive = [value for value in (requested, audio_duration) if value > 0]
     if not positive:
-        return 12.0
+        return STORY_MAX_DURATION_SECONDS
     target = min(positive)
     # Une piste très courte est étendue par `apad` sur une durée Story lisible ;
-    # une piste longue est coupée à 60 s (limite Meta pour une Story vidéo).
+    # une piste longue est coupée à la limite Story (6 s par photo).
     if target < MIN_DURATION_SECONDS:
-        return 12.0
-    return min(MAX_DURATION_SECONDS, target)
+        return STORY_MAX_DURATION_SECONDS
+    return min(STORY_MAX_DURATION_SECONDS, target)
 
 
 def _target_start_seconds(audio_probe: dict, requested_start_seconds: Any, target_duration: float) -> float:
@@ -330,7 +331,7 @@ async def render_story_music_video(
         raise StoryMusicError("Le rendu Story ne contient pas à la fois une vidéo et un audio")
     if codec_video != "h264" or codec_audio != "aac":
         raise StoryMusicError(f"Codecs Story invalides (vidéo={codec_video}, audio={codec_audio})")
-    if duration is None or not (MIN_DURATION_SECONDS - 0.5 <= float(duration) <= MAX_DURATION_SECONDS + 0.5):
+    if duration is None or not (MIN_DURATION_SECONDS - 0.5 <= float(duration) <= STORY_MAX_DURATION_SECONDS + 0.5):
         raise StoryMusicError(f"Durée Story invalide : {duration}")
 
     logger.info(

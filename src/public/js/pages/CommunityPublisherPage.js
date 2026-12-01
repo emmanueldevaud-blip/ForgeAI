@@ -861,6 +861,15 @@ export class CommunityPublisherPage {
       }
       const nextBtn = this.element.querySelector('[data-action="next-step"]');
       this._navLock(async () => {
+        // Garde-fou: le backend refuse une publication Studio sans contenu.
+        if (this.currentStep === 'caption') {
+          const caption = publisherStore.draft?.caption || {};
+          const content = String(caption.content || '').trim();
+          if (!content) {
+            this._showError('Ajoutez du contenu avant de continuer (la publication ne peut pas être vide).');
+            return;
+          }
+        }
         // Sauvegarder le design du Studio avant de quitter l'étape compose
         if (this.currentStep === 'compose' && this.formatEditor?.save) {
           try {

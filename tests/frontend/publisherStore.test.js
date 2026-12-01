@@ -436,7 +436,7 @@ async function runTests() {
     s.nextStep();
     s.nextStep();
     s.nextStep();
-    assert(s.getState().ui.currentStep === 'preview', 'should be preview after 3');
+    assert(s.getState().ui.currentStep === 'caption', 'should be caption after 3');
   });
 
   test('format switch resets design but keeps media', () => {

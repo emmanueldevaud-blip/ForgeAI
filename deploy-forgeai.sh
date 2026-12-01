@@ -6,7 +6,7 @@ echo "================================"
 echo "     DEPLOIEMENT FORGEAI"
 echo "================================"
 
-ssh vps-7e13a64a.vps.ovh.net '
+ssh ubuntu@vps-7e13a64a.vps.ovh.net '
     set -e
 
     cd /var/www/forgeai

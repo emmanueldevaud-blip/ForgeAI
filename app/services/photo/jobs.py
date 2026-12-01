@@ -810,7 +810,14 @@ async def _community_publish(db: AsyncSession, photo: Photo | None, payload: dic
 
     # Publication classique (existante)
     data = PublicationPublishRequest.model_validate(payload.get("data") or {})
-    await service.publish_to_instagram(int(payload["publication_id"]), data)
+    pub_id = int(payload["publication_id"])
+    logger.info("[CM-DIAG] community_publish job start job=%s pub=%s user=%s", payload.get("job_id"), pub_id, payload.get("user_id"))
+    try:
+        pub = await service.publish_to_instagram(pub_id, data)
+        logger.info("[CM-DIAG] community_publish job ok pub=%s status=%s ig_media=%s", pub_id, getattr(pub, "status", None), getattr(pub, "instagram_media_id", None))
+    except Exception:
+        logger.exception("[CM-DIAG] community_publish job failed pub=%s", pub_id)
+        raise
 
 
 HANDLERS: dict[str, JobHandler] = {

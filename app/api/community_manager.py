@@ -793,6 +793,7 @@ async def publish_draft(
             photo_id=None,
             payload={"publication_id": publication_id, "user_id": service.current_user.id, "data": data.model_dump()},
         )
+        logger.info("[CM-DIAG] enqueue community_publish pub=%s job=%s user=%s", publication_id, job.id, service.current_user.id)
         background_tasks.add_task(run_pending_jobs_now)
         return PublicationPublishResponse(
             publication_id=publication.id,

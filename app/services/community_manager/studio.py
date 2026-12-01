@@ -2190,12 +2190,17 @@ class CommunityManagerStudioService:
                     raise ValueError(CAROUSEL_PUBLISH_BLOCKED_MESSAGE)
                 temp_video_photo_ids: list[int] = []
                 music_track = self._studio_music_track(pub)
+                logger.info(
+                    "[CM-DIAG] publish_to_instagram start carousel pub=%s visual_type=%s music=%s slides=%s",
+                    publication_id, pub.visual_type, bool(music_track), len(carousel_ids),
+                )
                 try:
                     if music_track:
                         media_infos, temp_video_photo_ids = await self._render_music_videos_for_publication(
                             pub, carousel_ids, width=1080, height=1920, max_duration=6.0
                         )
                         is_videos = [True] * len(media_infos)
+                        logger.info("[CM-DIAG] pub=%s carousel music videos rendered=%s temp_ids=%s", publication_id, len(media_infos), temp_video_photo_ids)
                     else:
                         media_infos = []
                         for photo_id in carousel_ids:
@@ -2255,6 +2260,10 @@ class CommunityManagerStudioService:
             is_video = pub.visual_type in ("reel", "video")
             music_track = self._studio_music_track(pub)
             baked_music_video = bool(music_track) and (pub.visual_type or "photo") in ("photo", "post", "")
+            logger.info(
+                "[CM-DIAG] publish_to_instagram start single pub=%s visual_type=%s music=%s baked_music_video=%s media_photo_id=%s",
+                publication_id, pub.visual_type, bool(music_track), baked_music_video, media_photo_id,
+            )
 
             try:
                 if baked_music_video:
@@ -2266,6 +2275,7 @@ class CommunityManagerStudioService:
                     media_info = rendered_infos[0]
                     media_url = media_info.url
                     is_video = True
+                    logger.info("[CM-DIAG] pub=%s baked music video ready temp_ids=%s mime=%s", publication_id, temp_video_photo_ids, getattr(media_info, "mime_type", None))
                 elif media_photo_id:
                     media_info = await media_publish_service.prepare_media_for_publish(
                         media_photo_id, self.current_user.id, size="original"
@@ -2288,6 +2298,7 @@ class CommunityManagerStudioService:
                 # Publier via Meta (contexte déjà résolu plus haut)
                 is_reel = pub.visual_type == "reel"
                 audio_configuration = self._ig_audio_configuration(pub) if is_reel else None
+                logger.info("[CM-DIAG] pub=%s calling Meta publish is_video=%s is_reel=%s mime=%s", publication_id, (pub.visual_type == "reel" or is_video), is_reel, getattr(media_info, "mime_type", None))
                 if pub.visual_type == "reel" or is_video:
                     instagram_media_id = await meta_service.publish_video(
                         connection, media_url, caption,

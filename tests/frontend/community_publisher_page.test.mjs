@@ -271,7 +271,8 @@ function makePage() {
   console.log('T4: etape music (story) — steps et montage');
   check('T4: FORMAT_CONFIG story contient music apres compose',
     JSON.stringify(FORMAT_CONFIG.story.steps) === JSON.stringify(['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish']));
-  check('T4: FORMAT_CONFIG reel sans music', !FORMAT_CONFIG.reel.steps.includes('music'));
+  check('T4: FORMAT_CONFIG reel avec music apres compose',
+    JSON.stringify(FORMAT_CONFIG.reel.steps) === JSON.stringify(['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish']));
   const page = new CommunityPublisherPage(routerStub, { format: 'story' });
   page.render();
   publisherStoreStub.ui.currentStep = 'music';

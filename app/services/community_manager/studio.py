@@ -49,14 +49,12 @@ logger = logging.getLogger(__name__)
 INSTAGRAM_CAPTION_MAX_LENGTH = 2200
 
 # Lot 1 / A05 : le format carrousel est sélectionnable dans le Publisher mais
-# Meta ne reçoit actuellement qu'une seule photo (pas de conteneur album).
-# Tant que `media_type=CAROUSEL` / `children` n'est pas implémenté et validé,
-# la publication est bloquée avec un message explicite plutôt que de laisser
-# croire à un carrousel publié.
+# Meta Graph API carrousel : 2 à 10 éléments (photo-only v1).
+CAROUSEL_MIN_PHOTOS = 2
+CAROUSEL_MAX_PHOTOS = 10
 CAROUSEL_PUBLISH_BLOCKED_MESSAGE = (
-    "Le format carrousel ne peut pas encore être publié : Meta recevrait une seule photo "
-    "au lieu des albums. Choisissez une photo unique, ou attendez l'implémentation du "
-    "conteneur album (media_type=CAROUSEL, children)."
+    "Le format carrousel doit contenir entre 2 et 10 photos. "
+    "Ajoutez ou retirez des photos avant de publier."
 )
 
 
@@ -1317,24 +1315,50 @@ class CommunityManagerStudioService:
         return pub
 
     @staticmethod
-    def assert_publishable_format(pub: SportPublication) -> None:
-        """Lot 1 / A05 : bloque le carrousel avant toute validation/publication.
+    def _carousel_photo_ids(pub: SportPublication) -> list[int]:
+        design = pub.design if isinstance(pub.design, dict) else {}
+        raw = design.get("carousel")
+        if not isinstance(raw, list):
+            return []
+        ids: list[int] = []
+        for value in raw:
+            try:
+                pid = int(value)
+            except (TypeError, ValueError):
+                continue
+            if pid > 0 and pid not in ids:
+                ids.append(pid)
+        return ids
 
-        Vérifie le type visuel déclaré et, pour les anciens brouillons sans type
-        explicite, un design portant plusieurs photos. Les publications sportives
-        Garmin (Reel) et les Stories ne sont pas concernées.
-        """
+    @classmethod
+    def _is_carousel_publication(cls, pub: SportPublication) -> bool:
         design = pub.design if isinstance(pub.design, dict) else {}
         carousel = design.get("carousel")
         visual_type = getattr(pub, "visual_type", None)
-        is_carousel = visual_type == "carousel" or (
+        return visual_type == "carousel" or (
             visual_type in (None, "", "photo")
             and isinstance(carousel, list)
             and len(carousel) > 1
             and not _is_sport_publication(pub)
         )
-        if is_carousel:
+
+    @classmethod
+    def assert_publishable_format(cls, pub: SportPublication) -> None:
+        """Valide le format avant publication.
+
+        Carrousel v1 (photo-only, 2-10) : publié comme album Meta
+        (media_type=CAROUSEL, children). Les autres formats conservent le
+        comportement existant.
+        """
+        if not cls._is_carousel_publication(pub):
+            return
+
+        ids = cls._carousel_photo_ids(pub)
+        if len(ids) < CAROUSEL_MIN_PHOTOS or len(ids) > CAROUSEL_MAX_PHOTOS:
             raise ValueError(CAROUSEL_PUBLISH_BLOCKED_MESSAGE)
+        # Carrousel v1 : photo-only. Les Reels/vidéos ne sont pas des items carrousel ici.
+        if getattr(pub, "visual_type", None) in ("reel", "video"):
+            raise ValueError("Le format carrousel ne prend pas en charge les vidéos dans cette version.")
 
     async def validate_for_publication(
         self, publication_id: int, data: PublicationValidateRequest
@@ -2032,6 +2056,56 @@ class CommunityManagerStudioService:
         await self.db.commit()
 
         try:
+            media_publish_service = MediaPublishService(self.db)
+            if self._is_carousel_publication(pub):
+                carousel_ids = self._carousel_photo_ids(pub)
+                if len(carousel_ids) < CAROUSEL_MIN_PHOTOS or len(carousel_ids) > CAROUSEL_MAX_PHOTOS:
+                    raise ValueError(CAROUSEL_PUBLISH_BLOCKED_MESSAGE)
+                media_infos = []
+                for photo_id in carousel_ids:
+                    info = await media_publish_service.prepare_media_for_publish(
+                        photo_id, self.current_user.id, size="original"
+                    )
+                    if info.is_video:
+                        raise ValueError("Le format carrousel ne prend pas en charge les vidéos dans cette version.")
+                    media_infos.append(info)
+                try:
+                    instagram_media_id = await meta_service.publish_carousel(
+                        connection,
+                        [info.url for info in media_infos],
+                        caption,
+                        mime_types=[info.mime_type for info in media_infos],
+                        publication_id=publication_id,
+                    )
+                    permalink = await meta_service.get_media_permalink(connection, instagram_media_id)
+                    pub.status = "shared"
+                    pub.shared_at = datetime.now(timezone.utc)
+                    pub.instagram_media_id = instagram_media_id
+                    pub.instagram_permalink = permalink
+                    pub.error_message = None
+                    await self._cleanup_companion_video_media(pub)
+                    entry = getattr(pub, "calendar_entry", None)
+                    if entry is not None:
+                        entry.status = "publié"
+                        await self.db.commit()
+                        await self.db.refresh(pub)
+                    await self.db.commit()
+                    await self.db.refresh(pub)
+                    logger.info(
+                        "Publication Instagram carrousel réussie: media_id=%s, publication_id=%s, slides=%s",
+                        instagram_media_id, publication_id, len(media_infos),
+                    )
+                    return pub
+                except Exception as e:
+                    pub.status = "failed"
+                    pub.failed_at = datetime.now(timezone.utc)
+                    pub.error_message = str(e)
+                    await self._cleanup_companion_video_media(pub)
+                    await self.db.commit()
+                    await self.db.refresh(pub)
+                    logger.error(f"Erreur publication Instagram carrousel: {e}")
+                    raise ValueError(f"Échec de la publication Instagram: {str(e)}")
+
             # Préparer l'URL du média
             media_publish_service = MediaPublishService(self.db)
             media_url = None
@@ -2215,6 +2289,51 @@ class CommunityManagerStudioService:
         await self.db.commit()
 
         try:
+            media_publish_service = MediaPublishService(self.db)
+            if self._is_carousel_publication(pub):
+                carousel_ids = self._carousel_photo_ids(pub)
+                if len(carousel_ids) < CAROUSEL_MIN_PHOTOS or len(carousel_ids) > CAROUSEL_MAX_PHOTOS:
+                    raise ValueError(CAROUSEL_PUBLISH_BLOCKED_MESSAGE)
+                media_infos = []
+                for photo_id in carousel_ids:
+                    info = await media_publish_service.prepare_media_for_publish(
+                        photo_id, self.current_user.id, size="original"
+                    )
+                    if info.is_video:
+                        raise ValueError("Le format carrousel ne prend pas en charge les vidéos dans cette version.")
+                    media_infos.append(info)
+                try:
+                    facebook_media_id = await meta_service.publish_carousel_to_facebook_page(
+                        connection,
+                        [info.url for info in media_infos],
+                        caption,
+                        mime_types=[info.mime_type for info in media_infos],
+                        publication_id=publication_id,
+                    )
+                    permalink = await meta_service.get_facebook_media_permalink(connection, facebook_media_id)
+                    pub.status = "shared"
+                    pub.shared_at = datetime.now(timezone.utc)
+                    pub.facebook_media_id = facebook_media_id
+                    pub.facebook_permalink = permalink
+                    pub.error_message = None
+                    await self._cleanup_companion_video_media(pub)
+                    await self.db.commit()
+                    await self.db.refresh(pub)
+                    logger.info(
+                        "Publication Facebook carrousel réussie: media_id=%s, publication_id=%s, slides=%s",
+                        facebook_media_id, publication_id, len(media_infos),
+                    )
+                    return pub
+                except Exception as e:
+                    pub.status = "failed"
+                    pub.failed_at = datetime.now(timezone.utc)
+                    pub.error_message = str(e)
+                    await self._cleanup_companion_video_media(pub)
+                    await self.db.commit()
+                    await self.db.refresh(pub)
+                    logger.error(f"Erreur publication Facebook carrousel: {e}")
+                    raise ValueError(f"Échec de la publication Facebook Page: {str(e)}")
+
             # Préparer l'URL du média
             media_publish_service = MediaPublishService(self.db)
             media_url = None
@@ -2389,6 +2508,115 @@ class CommunityManagerStudioService:
         await self.db.commit()
 
         try:
+            media_publish_service = MediaPublishService(self.db)
+            if self._is_carousel_publication(pub):
+                carousel_ids = self._carousel_photo_ids(pub)
+                if len(carousel_ids) < CAROUSEL_MIN_PHOTOS or len(carousel_ids) > CAROUSEL_MAX_PHOTOS:
+                    raise ValueError(CAROUSEL_PUBLISH_BLOCKED_MESSAGE)
+                ig_media_infos = []
+                fb_media_infos = []
+                for photo_id in carousel_ids:
+                    ig_info = await media_publish_service.prepare_media_for_publish(
+                        photo_id, self.current_user.id, size="original"
+                    )
+                    fb_info = await media_publish_service.prepare_media_for_publish(
+                        photo_id, self.current_user.id, size="original"
+                    )
+                    if ig_info.is_video or fb_info.is_video:
+                        raise ValueError("Le format carrousel ne prend pas en charge les vidéos dans cette version.")
+                    ig_media_infos.append(ig_info)
+                    fb_media_infos.append(fb_info)
+                try:
+                    results = {}
+
+                    try:
+                        ig_media_id = await meta_service.publish_carousel(
+                            ig_connection,
+                            [info.url for info in ig_media_infos],
+                            caption,
+                            mime_types=[info.mime_type for info in ig_media_infos],
+                            publication_id=publication_id,
+                        )
+                        ig_permalink = await meta_service.get_media_permalink(ig_connection, ig_media_id)
+                        results['instagram'] = {'media_id': ig_media_id, 'permalink': ig_permalink}
+                        logger.info(f"Publication Instagram carrousel réussie: media_id={ig_media_id}")
+                    except Exception as e:
+                        logger.error(f"Échec publication Instagram carrousel: {e}")
+                        results['instagram'] = {'error': str(e)}
+
+                    try:
+                        fb_media_id = await meta_service.publish_carousel_to_facebook_page(
+                            fb_connection,
+                            [info.url for info in fb_media_infos],
+                            caption,
+                            mime_types=[info.mime_type for info in fb_media_infos],
+                            publication_id=publication_id,
+                        )
+                        fb_permalink = await meta_service.get_facebook_media_permalink(fb_connection, fb_media_id)
+                        results['facebook'] = {'media_id': fb_media_id, 'permalink': fb_permalink}
+                        logger.info(f"Publication Facebook carrousel réussie: media_id={fb_media_id}")
+                    except Exception as e:
+                        logger.error(f"Échec publication Facebook carrousel: {e}")
+                        results['facebook'] = {'error': str(e)}
+
+                    ig_success = 'instagram' in results and 'error' not in results['instagram']
+                    fb_success = 'facebook' in results and 'error' not in results['facebook']
+
+                    if ig_success or fb_success:
+                        entry = getattr(pub, "calendar_entry", None)
+                        if entry is not None:
+                            entry.status = "publié"
+                            await self.db.commit()
+                            await self.db.refresh(pub)
+
+                    if ig_success and fb_success:
+                        pub.status = "shared"
+                        pub.error_message = None
+                    elif ig_success or fb_success:
+                        pub.status = "shared"
+                        errors = []
+                        if 'instagram' in results and 'error' in results['instagram']:
+                            errors.append(f"Instagram: {results['instagram']['error']}")
+                        if 'facebook' in results and 'error' in results['facebook']:
+                            errors.append(f"Facebook: {results['facebook']['error']}")
+                        pub.error_message = "; ".join(errors)
+                    else:
+                        pub.status = "failed"
+                        pub.failed_at = datetime.now(timezone.utc)
+                        pub.error_message = f"Instagram: {results.get('instagram', {}).get('error', 'inconnu')}; Facebook: {results.get('facebook', {}).get('error', 'inconnu')}"
+
+                    if ig_success:
+                        pub.instagram_media_id = results['instagram']['media_id']
+                        pub.instagram_permalink = results['instagram'].get('permalink')
+                    if fb_success:
+                        pub.facebook_media_id = results['facebook']['media_id']
+                        pub.facebook_permalink = results['facebook'].get('permalink')
+                    if ig_success or fb_success:
+                        pub.shared_at = datetime.now(timezone.utc)
+
+                    await self._cleanup_companion_video_media(pub)
+                    await self.db.commit()
+                    await self.db.refresh(pub)
+
+                    if pub.status == "failed":
+                        raise ValueError(f"Échec de la publication carrousel: {pub.error_message}")
+                    logger.info(
+                        "Publication carrousel both terminée: publication_id=%s, ig=%s, fb=%s",
+                        publication_id, ig_success, fb_success,
+                    )
+                    return pub
+                except ValueError:
+                    raise
+                except Exception as e:
+                    pub.status = "failed"
+                    pub.failed_at = datetime.now(timezone.utc)
+                    pub.error_message = str(e)
+                    await self._cleanup_companion_video_media(pub)
+                    await self.db.commit()
+                    await self.db.refresh(pub)
+                    logger.exception(f"Erreur publication carrousel both: {e}")
+                    raise ValueError(f"Erreur de publication: {str(e)}")
+
             # Préparer l'URL du média : un token Meta à usage unique est consommé par
             # plateforme, il faut donc un token distinct par cible (Instagram / Facebook).
             media_publish_service = MediaPublishService(self.db)

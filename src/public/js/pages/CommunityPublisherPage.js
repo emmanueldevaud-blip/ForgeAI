@@ -11,13 +11,13 @@
  */
 
 import { publisherStore } from '../stores/publisherStore.js';
-import { publisherDraftService } from '../services/publisherDraftService.js?v=9';
+import { publisherDraftService } from '../services/publisherDraftService.js?v=10';
 import { getMetaSettings } from '../services/adminApi.js';
 import { getInstagramConnectionStatus, getSuggestedPhotosForActivity } from '../services/sportApi.js?v=20';
 import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=4';
 import { createPublisherCaptionEditor } from '../components/PublisherCaptionEditor.js?v=2';
 import { createPublisherPreview } from '../components/PublisherPreview.js?v=7';
-import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=14';
+import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=15';
 import { createPublisherPostEditor } from '../editors/PublisherPostEditor.js?v=3';
 import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=20';
 import { storySlidesReady } from '../services/storyPublishPipeline.js?v=4';
@@ -62,7 +62,7 @@ const FORMAT_CONFIG = {
   reel: {
     label: 'Reel',
     icon: '🎬',
-    steps: ['media', 'adjust', 'compose', 'caption', 'preview', 'publish'],
+    steps: ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'],
     maxMedia: 20,
     minMedia: 1,
     allowedTypes: ['photo', 'video'],
@@ -687,11 +687,16 @@ export class CommunityPublisherPage {
       && publisherDraftService.currentDraftType === 'story'
       ? publisherDraftService.currentDraftId
       : null;
+    const studioDraftId = this.format !== 'story'
+      && publisherDraftService.currentDraftType === 'studio'
+      ? publisherDraftService.currentDraftId
+      : null;
     this.musicStep = createPublisherMusicStep({
       // Un ID présent dans le store peut venir d'un SportPublication : ne jamais
       // l'envoyer à l'endpoint audio-proposals Story. Seul l'ID du service,
-      // explicitement en mode Story, est utilisable ici.
-      publicationId: storyDraftId,
+      // explicitement en mode Story/Studio, est utilisable ici.
+      publicationId: storyDraftId || studioDraftId,
+      draftType: storyDraftId ? 'story' : (studioDraftId ? 'studio' : null),
     });
     this.musicStep.mount(host);
   }
@@ -755,14 +760,10 @@ export class CommunityPublisherPage {
 
   _mountPublish() {
     const host = this.element.querySelector('[data-publish-host]');
-    // Lot 1 / A05 : le carrousel ne peut pas encore être publié sans conteneur
-    // album Meta ; on désactive le bouton et on explique pourquoi.
-    const carouselBlocked = this.format === 'carousel';
     const storyStatus = this.format === 'story' ? this._storyPublishStatus() : null;
-    // Lot 3 (adaptation Publication/Reel via le parcours Story validé) : la
-    // destination (Instagram/Facebook) est partagée avec la Story ; le carrousel
-    // reste non publiable (bloqué côté service et UI).
-    const storyPlatforms = carouselBlocked ? null : (this.storyPlatforms || ['instagram']);
+    // Lot 3.3 (A/C/D) : destination (Instagram/Facebook) partagée pour tous les
+    // formats publiables, Story comprise — même machine Story/Publication.
+    const publishPlatforms = this._selectedPublishPlatforms();
     const draft = publisherStore.draft;
     const caption = draft.caption || {};
     const shortCaption = (value) => value
@@ -771,25 +772,19 @@ export class CommunityPublisherPage {
     host.innerHTML = `
       <div class="publisher-publish">
         <h2>Prêt à publier</h2>
-        ${carouselBlocked ? `
-        <p class="publisher-publish-warning" data-carousel-blocked role="status">
-          Le format carrousel ne peut pas encore être publié : Meta recevrait une seule photo au lieu d'un album.
-          Revenez à « Médias » et sélectionnez une photo unique.
-        </p>` : ''}
         <div class="publisher-publish-summary">
           ${storyStatus ? `
           <div class="publisher-publish-item">
             <label>Rendu Story</label>
             <span>${this._esc(storyStatus.label)}</span>
           </div>` : ''}
-          ${storyPlatforms ? `
           <div class="publisher-publish-item">
             <label>Destination</label>
             <span class="publisher-platforms" data-story-platforms>
-              <label><input type="checkbox" value="instagram" ${storyPlatforms.includes('instagram') ? 'checked' : ''}> Instagram</label>
-              <label><input type="checkbox" value="facebook" ${storyPlatforms.includes('facebook') ? 'checked' : ''}> Facebook</label>
+              <label><input type="checkbox" value="instagram" ${publishPlatforms.includes('instagram') ? 'checked' : ''}> Instagram</label>
+              <label><input type="checkbox" value="facebook" ${publishPlatforms.includes('facebook') ? 'checked' : ''}> Facebook</label>
             </span>
-          </div>` : ''}
+          </div>
           <div class="publisher-publish-item">
             <label>Compte Instagram</label>
             <span>${this._esc(caption.accountUsername || 'Compte configuré')}</span>
@@ -819,7 +814,7 @@ export class CommunityPublisherPage {
         </div>
         <div class="publisher-publish-actions">
           <button type="button" class="publisher-btn publisher-btn-secondary" data-action="back">Annuler</button>
-          <button type="button" class="publisher-btn publisher-btn-success" data-action="publish-final" ${(storyStatus && !storyStatus.canPublish) || carouselBlocked ? 'disabled' : ''}>Publier maintenant</button>
+          <button type="button" class="publisher-btn publisher-btn-success" data-action="publish-final" ${(storyStatus && !storyStatus.canPublish) ? 'disabled' : ''}>Publier maintenant</button>
         </div>
       </div>
     `;

@@ -199,6 +199,7 @@ class MetaPublishService:
         publication_id: Optional[int] = None,
         audio_configuration: Optional[dict] = None,
         is_story: bool = False,
+        is_carousel_item: bool = False,
     ) -> str:
         """Crée un conteneur média sur Instagram (étape 1 de la publication).
 
@@ -213,6 +214,8 @@ class MetaPublishService:
             publication_id: Identifiant de publication ForgeAI (pour les logs).
             audio_configuration: Musique Instagram à attacher (Audio API,
               Reels uniquement) : {"audio_id", "audio_volume", "video_volume"}.
+            is_carousel_item: True pour un élément enfant d'un carrousel
+              (is_carousel_item=true, pas de caption/media_type).
         """
         # Validation de cohérence du type de média
         if mime_type:
@@ -228,11 +231,17 @@ class MetaPublishService:
 
         url = f"{self._base_url}/{ig_account_id}/media"
         params = {"access_token": token}
-        if not is_story:
+        if not is_story and not is_carousel_item:
             params["caption"] = caption
 
         # Construction du payload selon le type de média
-        if is_story:
+        if is_carousel_item:
+            # Élément enfant d'un carrousel : image_url/video_url + is_carousel_item.
+            # Pas de caption, pas de media_type VIDEO/REELS/STORIES.
+            params["is_carousel_item"] = "true"
+            params["video_url" if is_video else "image_url"] = image_url
+            media_type_param = "CAROUSEL_ITEM"
+        elif is_story:
             params["media_type"] = "STORIES"
             params["video_url" if is_video else "image_url"] = image_url
             media_type_param = "STORIES"
@@ -459,6 +468,138 @@ class MetaPublishService:
         media_id = await self.publish_media_container(connection, container_id)
         return media_id
 
+    async def publish_carousel(
+        self,
+        connection,
+        image_urls: list[str],
+        caption: str,
+        mime_types: Optional[list[Optional[str]]] = None,
+        publication_id: Optional[int] = None,
+    ) -> str:
+        """Publie un carrousel Instagram (photo-only v1).
+
+        Workflow Meta Graph API :
+        1. Créer un conteneur enfant par image (is_carousel_item=true).
+        2. Attendre que chaque enfant soit FINISHED (pas de publish individuel).
+        3. Créer le conteneur parent (media_type=CAROUSEL, children, caption).
+        4. Publier le conteneur parent.
+        """
+        if not image_urls or len(image_urls) < 2:
+            raise MetaPublishError("Un carrousel Instagram requiert au moins 2 images")
+        if len(image_urls) > 10:
+            raise MetaPublishError("Un carrousel Instagram accepte au maximum 10 images")
+
+        mime_types = mime_types or [None] * len(image_urls)
+        if len(mime_types) != len(image_urls):
+            mime_types = [None] * len(image_urls)
+
+        # 1) Conteneurs enfants
+        child_ids: list[str] = []
+        for index, image_url in enumerate(image_urls):
+            child_id = await self.create_media_container(
+                connection,
+                image_url,
+                caption="",
+                is_video=False,
+                mime_type=mime_types[index],
+                publication_id=publication_id,
+                is_carousel_item=True,
+            )
+            child_ids.append(child_id)
+
+        # 2) Attendre la disponibilité de chaque enfant
+        token = await self._get_valid_token(connection)
+        if not token:
+            raise MetaPublishError("Aucun token valide disponible pour la publication")
+        for child_id in child_ids:
+            await self._wait_for_container_ready(
+                token, child_id, poll_timeout_seconds=90.0, publication_id=publication_id
+            )
+
+        # 3) Conteneur parent
+        ig_account_id = connection.instagram_business_account_id
+        if not ig_account_id:
+            raise MetaPublishError("Aucun compte Instagram Business associé")
+        url = f"{self._base_url}/{ig_account_id}/media"
+        params = {
+            "access_token": token,
+            "media_type": "CAROUSEL",
+            "children": ",".join(child_ids),
+            "caption": caption,
+        }
+        safe_caption = (caption[:80] + "...") if len(caption) > 80 else caption
+        logger.info(
+            "Meta publish_carousel: publication_id=%s, children=%s, caption_preview=%s",
+            publication_id, len(child_ids), safe_caption,
+        )
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            response = await client.post(url, params=params)
+            fbtrace_id = response.headers.get("fbtrace-id", "unknown")
+            data = {}
+            try:
+                data = response.json()
+            except Exception:
+                pass
+            if not response.is_success:
+                error = data.get("error", {})
+                logger.error(
+                    "Meta publish_carousel parent ERROR: publication_id=%s, http_status=%s, "
+                    "meta_code=%s, meta_subcode=%s, fbtrace_id=%s, message=%s",
+                    publication_id, response.status_code, error.get("code"),
+                    error.get("error_subcode"), fbtrace_id, error.get("message", response.status_code),
+                )
+                raise MetaPublishError(
+                    f"Erreur création conteneur carrousel: {error.get('message', str(response.status_code))}",
+                    meta_error_code=error.get("code"),
+                    meta_error_subcode=error.get("error_subcode"),
+                )
+            parent_id = data.get("id")
+            if not parent_id:
+                raise MetaPublishError("Meta n'a pas retourné d'ID de conteneur carrousel")
+
+        # 4) Publication
+        return await self.publish_media_container(
+            connection, parent_id, poll_timeout_seconds=120.0
+        )
+
+    async def _wait_for_container_ready(
+        self,
+        token: str,
+        container_id: str,
+        poll_timeout_seconds: float = 60.0,
+        publication_id: Optional[int] = None,
+    ) -> None:
+        """Attend qu'un conteneur Instagram soit FINISHED (sans le publier)."""
+        max_attempts = max(1, int(poll_timeout_seconds / 2))
+        for _attempt in range(max_attempts):
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                try:
+                    status_resp = await client.get(
+                        f"{self._base_url}/{container_id}",
+                        params={"fields": "status_code,status", "access_token": token},
+                    )
+                    if status_resp.status_code == 200:
+                        status_data = status_resp.json()
+                        status_code = status_data.get("status_code")
+                        if status_code == "FINISHED":
+                            return
+                        if status_code in ("ERROR", "EXPIRED"):
+                            raise MetaPublishError(
+                                f"Conteneur média invalide: {status_code}",
+                            )
+                    await asyncio.sleep(2)
+                except MetaPublishError:
+                    raise
+                except Exception as e:
+                    logger.warning(
+                        "Erreur polling conteneur %s (publication_id=%s): %s",
+                        container_id, publication_id, e,
+                    )
+                    await asyncio.sleep(2)
+        raise MetaPublishError(
+            f"Timeout: le conteneur média {container_id} n'est pas prêt après {int(poll_timeout_seconds)} secondes"
+        )
+
     async def publish_story(
         self,
         connection,
@@ -647,6 +788,102 @@ class MetaPublishService:
                     publication_id, str(exc),
                 )
                 raise MetaPublishError(f"Erreur réseau: {str(exc)}") from exc
+
+    async def publish_carousel_to_facebook_page(
+        self,
+        connection,
+        image_urls: list[str],
+        caption: str,
+        mime_types: Optional[list[Optional[str]]] = None,
+        publication_id: Optional[int] = None,
+    ) -> str:
+        """Publie un carrousel (multi-photo) sur une Page Facebook.
+
+        Workflow Graph API Page :
+        1. POST /{page-id}/photos avec published=false pour chaque image -> photo_id.
+        2. POST /{page-id}/feed avec attached_media[] -> post_id.
+        """
+        if not image_urls or len(image_urls) < 2:
+            raise MetaPublishError("Un carrousel Facebook requiert au moins 2 images")
+        if len(image_urls) > 10:
+            raise MetaPublishError("Un carrousel Facebook accepte au maximum 10 images")
+
+        mime_types = mime_types or [None] * len(image_urls)
+        if len(mime_types) != len(image_urls):
+            mime_types = [None] * len(image_urls)
+
+        token = await self._get_facebook_page_token(connection)
+        if not token:
+            raise MetaPublishError("Aucun token valide disponible pour la publication")
+        fb_page_id = getattr(connection, "facebook_page_id", None)
+        if not fb_page_id:
+            raise MetaPublishError("Aucun ID de Page Facebook associé")
+
+        photo_ids: list[str] = []
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            for index, image_url in enumerate(image_urls):
+                if mime_types[index]:
+                    self._validate_media_type_consistency(False, image_url, mime_types[index])
+                safe_url = image_url.split("?")[0] if "?" in image_url else image_url
+                logger.info(
+                    "Meta publish_carousel_to_facebook_page upload: publication_id=%s, index=%s, url=%s",
+                    publication_id, index, safe_url,
+                )
+                response = await client.post(
+                    f"{self._base_url}/{fb_page_id}/photos",
+                    params={
+                        "access_token": token,
+                        "url": image_url,
+                        "published": "false",
+                    },
+                )
+                data = {}
+                try:
+                    data = response.json()
+                except Exception:
+                    pass
+                if not response.is_success:
+                    error = data.get("error", {})
+                    raise MetaPublishError(
+                        f"Erreur upload photo carrousel Facebook: {error.get('message', str(response.status_code))}",
+                        meta_error_code=error.get("code"),
+                        meta_error_subcode=error.get("error_subcode"),
+                    )
+                photo_id = data.get("id")
+                if not photo_id:
+                    raise MetaPublishError("Meta n'a pas retourné d'ID de photo pour le carrousel Facebook")
+                photo_ids.append(str(photo_id))
+
+            attached_media = json.dumps([{"media_fbid": pid} for pid in photo_ids])
+            response = await client.post(
+                f"{self._base_url}/{fb_page_id}/feed",
+                params={
+                    "access_token": token,
+                    "message": caption,
+                    "attached_media": attached_media,
+                    "published": "true",
+                },
+            )
+            data = {}
+            try:
+                data = response.json()
+            except Exception:
+                pass
+            if not response.is_success:
+                error = data.get("error", {})
+                raise MetaPublishError(
+                    f"Erreur publication carrousel Facebook: {error.get('message', str(response.status_code))}",
+                    meta_error_code=error.get("code"),
+                    meta_error_subcode=error.get("error_subcode"),
+                )
+            post_id = data.get("post_id") or data.get("id")
+            if not post_id:
+                raise MetaPublishError("Meta n'a pas retourné d'ID de post carrousel Facebook")
+            logger.info(
+                "Facebook carousel publish succeeded: post_id=%s, publication_id=%s, children=%s",
+                post_id, publication_id, len(photo_ids),
+            )
+            return str(post_id)
 
     async def publish_story_to_facebook_page(
         self,

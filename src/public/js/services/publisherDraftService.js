@@ -277,6 +277,9 @@ export class PublisherDraftService {
         : detectedFormat,
       media,
       design: design,
+      music: design.ig_audio
+        ? { ...design.ig_audio, trackId: design.ig_audio.audio_id || design.ig_audio.trackId || null }
+        : {},
       caption: {
         title: pub.title || '',
         content: pub.content || '',
@@ -387,6 +390,9 @@ export class PublisherDraftService {
     if (data.design) updates.design = data.design;
     if (data.music && this.currentDraftType === 'story') {
       updates.audio_configuration = data.music;
+    } else if (data.music && this.currentDraftType !== 'story') {
+      const hasMusic = data.music.trackId || data.music.audio_id || data.music.cleared === true;
+      if (hasMusic) updates.design = { ...(updates.design || {}), ig_audio: data.music };
     }
     if (data.photoId !== undefined && data.photoId !== null) {
       updates.photo_id = Number(data.photoId);
@@ -501,14 +507,16 @@ export class PublisherDraftService {
   // ========== Publication ==========
 
   async publish({ platforms = ['instagram'] } = {}) {
-    // Lot 1 / A05 : le carrousel est sélectionnable mais Meta ne recevrait qu'une
-    // seule photo. Bloquer avant toute sauvegarde/enfilement, avec un message clair.
+    // Carrousel v1 (photo-only, 2-10) : publication album Meta via la même
+    // machine de jobs/polling que les autres formats Studio.
     const draftFormat = publisherStore.draft?.format || this.currentFormatOverride;
     if (this.currentFormatOverride === 'carousel' || draftFormat === 'carousel') {
-      throw new Error(
-        'Le format carrousel ne peut pas encore être publié : Meta recevrait une seule photo. '
-        + 'Choisissez une photo unique.',
-      );
+      const mediaCount = Array.isArray(publisherStore.draft?.media)
+        ? publisherStore.draft.media.length
+        : 0;
+      if (mediaCount < 2 || mediaCount > 10) {
+        throw new Error('Le format carrousel doit contenir entre 2 et 10 photos.');
+      }
     }
 
     if (!this.currentDraftId) {

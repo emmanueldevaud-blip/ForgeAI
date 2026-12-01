@@ -139,10 +139,21 @@ const { PublisherDraftService } = new Function(
   svc.currentFormatOverride = 'carousel';
   store.draft = { format: 'carousel', media: [{ id: 11 }, { id: 12 }], caption: {}, design: {} };
 
-  await assert.rejects(() => svc.publish(), /carrousel/);
-  assert.equal(calls.update.length, 0, 'aucune sauvegarde serveur');
-  assert.equal(calls.studioPublish.length, 0, 'aucune publication');
-  console.log('A05 : carrousel bloqué côté client avant sauvegarde/publication');
+  const result = await svc.publish({ platforms: ['instagram'] });
+  assert.equal(result.status, 'queued', 'carrousel 2-10 photos publiable via la machine Studio');
+  assert.equal(calls.studioPublish.length, 1, 'publication Studio enfilée');
+  console.log('A05 : carrousel 2-10 photos publiable (album Meta), pas de blocage client');
+}
+
+{
+  const svc = new PublisherDraftService();
+  svc.currentDraftType = 'studio';
+  svc.currentDraftId = 89;
+  svc.currentFormatOverride = 'carousel';
+  store.draft = { format: 'carousel', media: [{ id: 11 }], caption: {}, design: {} };
+
+  await assert.rejects(() => svc.publish(), /entre 2 et 10 photos/);
+  console.log('A05 : carrousel invalide (<2 photos) bloqué côté client avec message explicite');
 }
 
 {
@@ -164,10 +175,10 @@ const { PublisherDraftService } = new Function(
 // ------------------------------------------------------------
 {
   const page = read('src/public/js/pages/CommunityPublisherPage.js');
-  assert.match(page, /carouselBlocked/, 'l\'état carrousel est pris en compte');
-  assert.match(page, /data-carousel-blocked/, 'un message explicite est rendu');
-  assert.match(page, /carrousel ne peut pas encore être publié/);
-  console.log('A05 : UI Publisher désactive et explique la publication carrousel');
+  assert.doesNotMatch(page, /data-carousel-blocked/, 'plus de blocage carrousel dans le Publisher');
+  assert.doesNotMatch(page, /carouselBlocked/, 'état carouselBlocked retiré');
+  assert.match(page, /data-story-platforms/, 'sélecteur de destination présent pour tous les formats');
+  console.log('A05 : UI Publisher rend le carrousel publiable avec sélection de destination');
 }
 
 // ------------------------------------------------------------

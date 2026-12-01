@@ -1,5 +1,5 @@
 import { publisherStore } from '../stores/publisherStore.js';
-import { getStoryAudioForPhotos, getStoryAudioProposals, searchInstagramMusic } from '../services/sportApi.js?v=20';
+import { getStoryAudioForPhotos, getStoryAudioProposals, getStudioAudioProposals, searchInstagramMusic } from '../services/sportApi.js?v=20';
 
 /**
  * URL d'aperçu AUDIO lisible par <audio>.
@@ -109,9 +109,12 @@ export function resolveDraftMusic(draft) {
 export class PublisherMusicStep {
   constructor(options = {}) {
     this.search = options.searchInstagramMusic || searchInstagramMusic;
-    this.suggest = options.getStoryAudioProposals || getStoryAudioProposals;
+    this.suggestStory = options.getStoryAudioProposals || getStoryAudioProposals;
+    this.suggestStudio = options.getStudioAudioProposals
+      || (typeof getStudioAudioProposals === 'function' ? getStudioAudioProposals : null);
     this.suggestForPhotos = options.getStoryAudioForPhotos || getStoryAudioForPhotos;
     this.publicationId = options.publicationId ?? null;
+    this.draftType = options.draftType ?? null; // 'story' | 'studio' | null
     this.host = null;
     this.element = null;
     this._items = [];
@@ -248,29 +251,24 @@ export class PublisherMusicStep {
 
   /**
    * À l'ouverture de l'étape, présélectionne la première piste proposée par
-   * l'analyse IA des photos du brouillon Story. Un choix explicite (ou un
-   * retrait) n'est jamais écrasé, y compris si la réponse arrive tard.
+   * l'analyse IA des photos du brouillon. Un choix explicite (ou un retrait)
+   * n'est jamais écrasé, y compris si la réponse arrive tard.
    */
   async _suggestInitialMusic() {
     const draft = publisherStore.draft || {};
-    if (draft.format && draft.format !== 'story') return;
+    if (draft.format && !['story', 'reel'].includes(draft.format)) return;
     if (draft.music?.cleared || resolveDraftMusic(draft)) return;
-    // 1) Brouillon Story côté serveur : contexte le plus riche (légende, activité).
+    // 1) Brouillon serveur (Story ou Studio/Reel) : contexte le plus riche.
     //    Ne jamais déduire l'ID Story de `draft.id` : il peut appartenir à un
-    //    SportPublication (bascule de format dans le Publisher embarqué). La page
-    //    passe explicitement l'ID du service quand il est réellement en mode Story.
-    //    Les photos du brouillon sont transmises aussi : un brouillon serveur dont
-    //    `selected_asset_ids` n'est pas encore rempli doit quand même être analysé.
+    //    SportPublication. La page passe explicitement l'ID + draftType.
     const draftPhotoIds = this._draftPhotoIds(draft);
     if (this.publicationId) {
       await this._requestSuggestion(this.publicationId, draftPhotoIds);
       return;
     }
-    // 2) Story standalone : l'IA analyse les photos déjà présentes, même sans
-    //    interaction récente du MediaPicker (reprise de brouillon, photos
-    //    pré-remplies par le calendrier ou l'activité Garmin).
+    // 2) Sans brouillon serveur : l'IA analyse les photos déjà présentes.
     if (!draftPhotoIds.length) {
-      this._setSuggestionMessage('Ajoutez une photo à la Story : l’IA choisira alors une musique adaptée.');
+      this._setSuggestionMessage('Ajoutez une photo : l’IA choisira alors une musique adaptée.');
       return;
     }
     await this._requestSuggestion(null, draftPhotoIds);
@@ -285,7 +283,7 @@ export class PublisherMusicStep {
    */
   async suggestForPhotoIds(photoIds) {
     const draft = publisherStore.draft || {};
-    if (draft.format && draft.format !== 'story') return;
+    if (draft.format && !['story', 'reel'].includes(draft.format)) return;
     if (draft.music?.cleared || resolveDraftMusic(draft)) return;
     if (this._autoSelected) return;
     // Au-delà de 5 photos, l'endpoint borne l'analyse : on garde les 5 premières.
@@ -295,18 +293,21 @@ export class PublisherMusicStep {
   }
 
   /**
-   * Exécute la recherche de présélection (brouillon ou photos explicites).
-   * `draftId` : si fourni, la requête part sur le brouillon (contexte caption)
-   * avec, si disponibles, les `photo_ids` du brouillon ; sinon sur l'endpoint
-   * photos avec les ids transmis.
+   * Exécute la recherche de présélection (brouillon Story/Studio ou photos).
+   * `draftId` : si fourni, la requête part sur le brouillon (contexte riche).
    */
   async _requestSuggestion(draftId, photoIds = null) {
     const run = ++this._suggestionRun;
     this._setSuggestionMessage('L’IA choisit une musique adaptée…');
     try {
-      const response = draftId
-        ? await this.suggest(draftId, photoIds || [])
-        : await this.suggestForPhotos(photoIds || []);
+      let response;
+      if (draftId && this.draftType === 'studio') {
+        response = await this.suggestStudio(draftId);
+      } else if (draftId) {
+        response = await this.suggestStory(draftId, photoIds || []);
+      } else {
+        response = await this.suggestForPhotos(photoIds || []);
+      }
       if (run !== this._suggestionRun || !this.element) return;
       const items = Array.isArray(response?.items) ? response.items : [];
       // L'IA marque la piste recommandée (elle porte aussi le départ de portion).
@@ -487,23 +488,25 @@ export class PublisherMusicStep {
       host.innerHTML = '<div class="music-step-empty">Aucune musique sélectionnée — vous pouvez continuer sans musique.</div>';
       return;
     }
+    const isStory = draft?.format === 'story';
     const auto = this._autoSelected || draft?.music?.preselectedBy === 'ai';
     const sourceLabel = auto
       ? 'Présélection IA · Instagram'
       : (selection.source === 'local' ? 'Piste locale' : 'Catalogue Instagram');
     const detail = selection.downloadUrl
-      ? 'Elle sera intégrée à la bande-son de la Story vidéo publiée sur Instagram (la Story Facebook reste sans audio).'
+      ? (isStory
+        ? 'Elle sera intégrée à la bande-son de la Story vidéo publiée sur Instagram (la Story Facebook reste sans audio).'
+        : 'Elle sera intégrée à la bande-son du Reel publié sur Instagram.')
       : 'Aucun aperçu audio téléchargeable n\'est disponible : retirez cette piste ou choisissez-en une autre avant de publier.';
     const startSec = Math.max(0, Math.round((Number(selection.startTimeMs) || 0) / 1000));
-    // Une Story = une photo : le segment publié (image + portion musicale) ne
-    // dépasse jamais 6 s ; la portion proposée par l'IA est bornée à ce segment.
-    const STORY_MAX_DURATION_MS = 6000;
-    const trackDurationMs = Number(selection.durationInMs) > 0 ? Number(selection.durationInMs) : STORY_MAX_DURATION_MS;
-    const durationMs = Math.min(trackDurationMs, STORY_MAX_DURATION_MS);
+    // Story = photo : le segment publié ne dépasse jamais 6 s. Reel : portion plus longue.
+    const MAX_DURATION_MS = isStory ? 6000 : 30000;
+    const trackDurationMs = Number(selection.durationInMs) > 0 ? Number(selection.durationInMs) : MAX_DURATION_MS;
+    const durationMs = Math.min(trackDurationMs, MAX_DURATION_MS);
     const maxStartSec = Math.max(0, Math.floor(Math.max(0, trackDurationMs - durationMs) / 1000));
     const startLabel = startSec > 0 ? ` · Portion : démarrage à ${startSec}s` : ' · Portion : début du morceau';
     const note = `${auto
-      ? 'Présélection IA basée sur les photos de la Story : vérifiez ou remplacez le morceau.'
+      ? `Présélection IA basée sur les photos ${isStory ? 'de la Story' : 'du Reel'} : vérifiez ou remplacez le morceau.`
       : 'Musique sélectionnée.'} ${detail}${startLabel}`;
     const preview = this._previews.get(String(selection.trackId || ''));
     host.innerHTML = `

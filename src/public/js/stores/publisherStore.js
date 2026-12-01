@@ -33,7 +33,7 @@ export const FORMAT_CONFIG = {
   reel: {
     label: 'Reel',
     icon: '🎬',
-    steps: ['media', 'adjust', 'compose', 'caption', 'preview', 'publish'],
+    steps: ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'],
     maxMedia: 20,
     minMedia: 1,
     allowedTypes: ['photo', 'video'],

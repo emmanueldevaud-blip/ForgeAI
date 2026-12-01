@@ -1,8 +1,8 @@
 """Lot 1 — Programmation et formats (A04, A05, A06, A07).
 
-Correctifs « honnêtes » : désactiver ce qui n'est pas exécutable, bloquer le
-carrousel à la publication, publier les Stories sur Instagram, Facebook ou les
-deux, et intégrer la musique Instagram dans la bande-son d'une Story vidéo publiée.
+Correctifs « honnêtes » : désactiver ce qui n'est pas exécutable, publier le
+carrousel comme album Meta (2-10 photos, IG+FB), publier les Stories sur Instagram,
+Facebook ou les deux, et intégrer la musique Instagram dans la bande-son d'une Story vidéo publiée.
 
 Ce fichier est additif : les 12 échecs A10 restent visibles tels quels.
 """
@@ -81,11 +81,11 @@ def test_schedule_service_method_is_kept_for_future_scheduler():
 
 
 # ============================================================
-# A05 — Carrousel bloqué avant tout envoi à Meta
+# A05 — Carrousel : album Meta publiable (v1 photo-only, 2-10)
 # ============================================================
 
 
-def test_carousel_format_is_blocked_by_service_guard():
+def test_carousel_format_is_allowed_when_valid():
     pub = SimpleNamespace(
         id=3,
         visual_type="carousel",
@@ -94,8 +94,34 @@ def test_carousel_format_is_blocked_by_service_guard():
         status="draft",
     )
     service = _studio_service(pub)
+    service.assert_publishable_format(pub)  # ne doit pas lever
 
-    with pytest.raises(ValueError, match="carrousel"):
+
+def test_carousel_format_is_blocked_when_too_few_photos():
+    pub = SimpleNamespace(
+        id=3,
+        visual_type="carousel",
+        design={"carousel": [11]},
+        photo_id=11,
+        status="draft",
+    )
+    service = _studio_service(pub)
+
+    with pytest.raises(ValueError, match="entre 2 et 10 photos"):
+        service.assert_publishable_format(pub)
+
+
+def test_carousel_format_is_blocked_when_too_many_photos():
+    pub = SimpleNamespace(
+        id=3,
+        visual_type="carousel",
+        design={"carousel": list(range(1, 12))},
+        photo_id=1,
+        status="draft",
+    )
+    service = _studio_service(pub)
+
+    with pytest.raises(ValueError, match="entre 2 et 10 photos"):
         service.assert_publishable_format(pub)
 
 
@@ -115,14 +141,14 @@ def test_single_photo_publication_still_allowed():
     service.assert_publishable_format(pub)
 
 
-async def test_validate_draft_rejects_carousel_without_changing_status():
+async def test_validate_draft_rejects_invalid_carousel_without_changing_status():
     pub = SimpleNamespace(
         id=5,
         visual_type="carousel",
-        design={"carousel": [11, 12]},
+        design={"carousel": [11]},  # invalide : <2
         photo_id=11,
         status="draft",
-        content="Deux photos",
+        content="Une photo",
     )
     service = _studio_service(pub)
 
@@ -134,28 +160,36 @@ async def test_validate_draft_rejects_carousel_without_changing_status():
     service.db.commit.assert_not_awaited()
 
 
-async def test_publish_endpoint_blocks_carousel_before_enqueue():
+async def test_publish_endpoint_enqueues_valid_carousel():
     pub = SimpleNamespace(
         id=6,
         visual_type="carousel",
         design={"carousel": [11, 12]},
         photo_id=11,
         status="validated",
+        shared_at=None,
+        error_message=None,
+        instagram_media_id=None,
+        instagram_permalink=None,
+        facebook_media_id=None,
+        facebook_permalink=None,
     )
     service = _studio_service(pub)
 
-    with patch("app.services.photo.jobs.enqueue_job", new_callable=AsyncMock) as enqueue:
-        with pytest.raises(HTTPException) as exc_info:
-            await publish_draft(
-                publication_id=6,
-                data=PublicationPublishRequest(publication_id=6, confirm=True),
-                background_tasks=BackgroundTasks(),
-                service=service,
-            )
+    with patch("app.services.photo.jobs.enqueue_job", new_callable=AsyncMock) as enqueue, \
+         patch("app.services.photo.jobs.run_pending_jobs_now", new_callable=AsyncMock):
+        enqueue.return_value = SimpleNamespace(id="job-carousel-1", status="pending")
+        # Le endpoint vérifie les jobs actifs existants
+        service.db.execute = AsyncMock(return_value=MagicMock(scalars=lambda: MagicMock(return_value=[])))
+        result = await publish_draft(
+            publication_id=6,
+            data=PublicationPublishRequest(publication_id=6, confirm=True),
+            background_tasks=BackgroundTasks(),
+            service=service,
+        )
 
-    assert exc_info.value.status_code == 422
-    assert "carrousel" in exc_info.value.detail
-    enqueue.assert_not_awaited()
+    assert result.status == "queued"
+    enqueue.assert_awaited_once()
 
 
 # ============================================================
@@ -445,3 +479,161 @@ async def test_story_job_publishes_facebook_page_story(monkeypatch):
     assert draft.publication_results[0]["platform"] == "facebook"
     assert draft.publication_results[0]["media_id"] == "story-post-1"
     assert draft.status == "published"
+
+
+# ============================================================
+# Item 16 — Carrousel publiable (IG/FB/both, photo-only 2-10)
+# ============================================================
+
+
+def _carousel_pub(pub_id=10, n=3, **overrides):
+    base = dict(
+        id=pub_id,
+        user_id=1,
+        visual_type="carousel",
+        design={"carousel": list(range(101, 101 + n))},
+        photo_id=101,
+        content="Caption carrousel",
+        title="Titre",
+        hashtags="#trail",
+        status="validated",
+        calendar_entry_id=None,
+        calendar_entry=None,
+        created_from="standalone",
+        shared_at=None,
+        failed_at=None,
+        error_message=None,
+        instagram_media_id=None,
+        instagram_permalink=None,
+        facebook_media_id=None,
+        facebook_permalink=None,
+        companion_video_id=None,
+        companion_video_status=None,
+        companion_video_error=None,
+    )
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+def _mock_media_service(monkeypatch, count=3, *, is_video=False):
+    # *2 pour le chemin "both" (un token par plateforme et par photo).
+    infos = [
+        SimpleNamespace(url=f"https://cdn.example.com/{i}.jpg", mime_type="image/jpeg", is_video=is_video)
+        for i in range(count * 2)
+    ]
+    svc = MagicMock()
+    svc.prepare_media_for_publish = AsyncMock(side_effect=list(infos))
+    # Patcher la classe au niveau source + référence studio (bound à l'import).
+    monkeypatch.setattr(
+        "app.services.sport_media_publish.MediaPublishService.prepare_media_for_publish",
+        AsyncMock(side_effect=list(infos)),
+    )
+    monkeypatch.setattr(
+        "app.services.sport_media_publish.MediaPublishService.__init__",
+        lambda self, db: None,
+    )
+    return svc
+
+
+def _mock_meta_service(monkeypatch, *, ig_id="ig-1", fb_id="fb-1", ig_error=None, fb_error=None):
+    connection = SimpleNamespace(
+        instagram_business_account_id="ig-acct-1",
+        facebook_page_id="page-1",
+        page_access_token="token",
+    )
+    meta = MagicMock()
+    meta.resolve_publish_context = AsyncMock(return_value=connection)
+    meta.resolve_facebook_publish_context = AsyncMock(return_value=connection)
+    meta.publish_carousel = AsyncMock(side_effect=ig_error or [ig_id])
+    meta.publish_carousel_to_facebook_page = AsyncMock(side_effect=fb_error or [fb_id])
+    meta.get_media_permalink = AsyncMock(return_value="https://ig.example/p/1")
+    meta.get_facebook_media_permalink = AsyncMock(return_value="https://fb.example/p/1")
+    monkeypatch.setattr("app.services.sport_instagram_publish.MetaPublishService", MagicMock(return_value=meta))
+    return meta, connection
+
+
+async def test_publish_to_instagram_carousel_success(monkeypatch):
+    pub = _carousel_pub()
+    service = _studio_service(pub)
+    service.pub_service.get_or_create_athlete = AsyncMock(return_value=SimpleNamespace(id=1))
+    service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, **kw: pub)
+    service.db.commit = AsyncMock()
+    service.db.refresh = AsyncMock()
+    service.db.execute = AsyncMock(return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=None)))
+    service._cleanup_companion_video_media = AsyncMock()
+
+    _mock_media_service(monkeypatch, count=3)
+    meta, _ = _mock_meta_service(monkeypatch, ig_id="ig-carousel-1")
+
+    result = await service.publish_to_instagram(10, MagicMock(confirm=True))
+
+    assert result.status == "shared"
+    assert result.instagram_media_id == "ig-carousel-1"
+    meta.publish_carousel.assert_awaited_once()
+    args = meta.publish_carousel.await_args.args
+    assert len(args[1]) == 3  # 3 image URLs
+
+
+async def test_publish_to_facebook_page_carousel_success(monkeypatch):
+    pub = _carousel_pub()
+    service = _studio_service(pub)
+    service.pub_service.get_or_create_athlete = AsyncMock(return_value=SimpleNamespace(id=1))
+    service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, **kw: pub)
+    service.db.commit = AsyncMock()
+    service.db.refresh = AsyncMock()
+    service.db.execute = AsyncMock(return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=None)))
+    service._cleanup_companion_video_media = AsyncMock()
+
+    _mock_media_service(monkeypatch, count=3)
+    meta, _ = _mock_meta_service(monkeypatch, fb_id="fb-carousel-1")
+
+    result = await service.publish_to_facebook_page(10, MagicMock(confirm=True))
+
+    assert result.status == "shared"
+    assert result.facebook_media_id == "fb-carousel-1"
+    meta.publish_carousel_to_facebook_page.assert_awaited_once()
+
+
+async def test_publish_to_both_carousel_success(monkeypatch):
+    pub = _carousel_pub()
+    service = _studio_service(pub)
+    service.pub_service.get_or_create_athlete = AsyncMock(return_value=SimpleNamespace(id=1))
+    service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, **kw: pub)
+    service.db.commit = AsyncMock()
+    service.db.refresh = AsyncMock()
+    service.db.execute = AsyncMock(return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=None)))
+    service._cleanup_companion_video_media = AsyncMock()
+
+    _mock_media_service(monkeypatch, count=3)
+    meta, _ = _mock_meta_service(monkeypatch, ig_id="ig-both", fb_id="fb-both")
+
+    result = await service.publish_to_both(10, MagicMock(confirm=True))
+
+    assert result.status == "shared"
+    assert result.instagram_media_id == "ig-both"
+    assert result.facebook_media_id == "fb-both"
+    meta.publish_carousel.assert_awaited_once()
+    meta.publish_carousel_to_facebook_page.assert_awaited_once()
+
+
+async def test_publish_to_both_carousel_partial_failure(monkeypatch):
+    pub = _carousel_pub()
+    service = _studio_service(pub)
+    service.pub_service.get_or_create_athlete = AsyncMock(return_value=SimpleNamespace(id=1))
+    service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, **kw: pub)
+    service.db.commit = AsyncMock()
+    service.db.refresh = AsyncMock()
+    service.db.execute = AsyncMock(return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=None)))
+    service._cleanup_companion_video_media = AsyncMock()
+
+    _mock_media_service(monkeypatch, count=3)
+    meta, _ = _mock_meta_service(
+        monkeypatch, ig_id="ig-ok", fb_error=RuntimeError("FB down")
+    )
+
+    result = await service.publish_to_both(10, MagicMock(confirm=True))
+
+    assert result.status == "shared"
+    assert result.instagram_media_id == "ig-ok"
+    assert result.facebook_media_id is None
+    assert "FB down" in (result.error_message or "")

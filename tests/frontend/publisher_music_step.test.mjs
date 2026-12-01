@@ -41,8 +41,8 @@ const LEGACY_5_STEPS = ['media', 'adjust', 'caption', 'preview', 'publish'];
 
   check('T1: FORMAT_CONFIG page — story', deepEq(extractSteps(pageSrc, 'story'), EXPECTED_STORY_STEPS));
   check('T1: FORMAT_CONFIG store — story', deepEq(extractSteps(storeSrc, 'story'), EXPECTED_STORY_STEPS));
-  check('T1: FORMAT_CONFIG page — reel inchange', deepEq(extractSteps(pageSrc, 'reel'), LEGACY_STORY_STEPS));
-  check('T1: FORMAT_CONFIG store — reel inchange', deepEq(extractSteps(storeSrc, 'reel'), LEGACY_STORY_STEPS));
+  check('T1: FORMAT_CONFIG page — reel avec music', deepEq(extractSteps(pageSrc, 'reel'), EXPECTED_STORY_STEPS));
+  check('T1: FORMAT_CONFIG store — reel avec music', deepEq(extractSteps(storeSrc, 'reel'), EXPECTED_STORY_STEPS));
   check('T1: FORMAT_CONFIG page — post inchange', deepEq(extractSteps(pageSrc, 'post'), LEGACY_5_STEPS));
   check('T1: FORMAT_CONFIG page — carousel inchange', deepEq(extractSteps(pageSrc, 'carousel'), LEGACY_5_STEPS));
   check('T1: FORMAT_CONFIG store — post inchange', deepEq(extractSteps(storeSrc, 'post'), LEGACY_5_STEPS));
@@ -94,8 +94,9 @@ const { resolveDraftMusic, PublisherMusicStep, previewUrlFor } = new Function(
   'searchInstagramMusic',
   'getStoryAudioProposals',
   'getStoryAudioForPhotos',
+  'getStudioAudioProposals',
   `${musicSrc}\nreturn { resolveDraftMusic, PublisherMusicStep, previewUrlFor };`,
-)(sharedStore, async () => ({ items: [] }), async () => ({ items: [] }), async () => ({ items: [] }));
+)(sharedStore, async () => ({ items: [] }), async () => ({ items: [] }), async () => ({ items: [] }), async () => ({ items: [] }));
 
 {
   console.log('T3: resolveDraftMusic — draft.music, legacy et cleared');
@@ -430,7 +431,8 @@ function makeEl() {
   const pageSrc = read('../../src/public/js/pages/CommunityPublisherPage.js');
   check('T7: Reel — compose minimal (plus de StudioEditorView)',
     /createPublisherMinimalComposer\(/.test(pageSrc) && !/createPublisherReelEditor\(/.test(pageSrc));
-  check('T7: pas de music step pour reel/post/carrousel', !extractSteps(pageSrc, 'reel').includes('music') && !extractSteps(pageSrc, 'post').includes('music') && !extractSteps(pageSrc, 'carousel').includes('music'));
+  check('T7: pas de music step pour post/carrousel', !extractSteps(pageSrc, 'post').includes('music') && !extractSteps(pageSrc, 'carousel').includes('music'));
+  check('T7: reel a maintenant le music step comme Story', extractSteps(pageSrc, 'reel').includes('music'));
 }
 
 // ---------- T8 : présélection IA à l'ouverture ----------
@@ -439,7 +441,7 @@ function makeEl() {
   const apiRaw = read('../../src/public/js/services/sportApi.js');
   check('T8: wrapper Story audio-proposals', apiRaw.includes('/story-studio/draft/${encodeURIComponent(draftId)}/audio-proposals'));
   const pageSrc = read('../../src/public/js/pages/CommunityPublisherPage.js');
-  check('T8: page passe publicationId au composant', /publicationId:\s*storyDraftId/.test(pageSrc));
+  check('T8: page passe publicationId au composant', /publicationId:\s*(storyDraftId\s*\|\|\s*studioDraftId|storyDraftId)/.test(pageSrc));
   check('T8: endpoint backend Story', read('../../app/api/community_manager.py').includes('/story-studio/draft/{draft_id}/audio-proposals'));
 
   const calls = [];
@@ -631,13 +633,13 @@ function makeEl() {
   step.destroy();
 }
 
-// ---------- T8d : portion bornée à 6 s par photo (Story) ----------
+// ---------- T8d : portion bornée à 6 s par photo (Story) / 30 s Reel ----------
 {
-  console.log('T8d: plafond de portion à 6 s');
-  check('T8d: constante STORY_MAX_DURATION_MS = 6000',
-    /const STORY_MAX_DURATION_MS = 6000;/.test(musicRaw));
-  check('T8d: duree bornee par le plafond',
-    /const durationMs = Math\.min\(trackDurationMs, STORY_MAX_DURATION_MS\);/.test(musicRaw));
+  console.log('T8d: plafond de portion Story 6 s, Reel 30 s');
+  check('T8d: plafond Story 6 s, Reel 30 s',
+    /isStory\s*\?\s*6000\s*:\s*30000/.test(musicRaw));
+  check('T8d: duree bornee par le plafond format',
+    /const durationMs = Math\.min\(trackDurationMs,\s*MAX_DURATION_MS\);/.test(musicRaw));
   check('T8d: plus de plafond dynamique a 15 s minimum',
     !/Math\.max\(15000,\s*[^)]*60000\)/.test(musicRaw));
 

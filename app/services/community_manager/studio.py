@@ -1680,17 +1680,17 @@ class CommunityManagerStudioService:
                                 if image_format == "jpg":
                                     image_format = "jpeg"
                                 mime_type = {"jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}.get(image_format, "image/jpeg")
+                                from app.services.community_manager.story_music import STORY_MUSIC_BACKEND
                                 photo_storage = get_photo_storage()
-                                backend = photo_storage.backend()
                                 rel = photo_storage.save_original(
-                                    self.current_user.id, uuid4().hex, f".{image_format}", data, backend.name
+                                    self.current_user.id, uuid4().hex, f".{image_format}", data, backend=STORY_MUSIC_BACKEND
                                 )
                                 overlay_photo = Photo(
                                     owner_id=self.current_user.id,
                                     title=f"Overlay sport #{pub.id}",
                                     original_filename=f"sport_overlay_{pub.id}.{image_format}",
                                     storage_path=rel,
-                                    storage_backend=backend.name,
+                                    storage_backend=STORY_MUSIC_BACKEND,
                                     mime_type=mime_type,
                                     byte_size=len(data),
                                     taken_at=datetime.now(),
@@ -2038,19 +2038,19 @@ class CommunityManagerStudioService:
         from uuid import uuid4
 
         from app.services.photo.storage import get_photo_storage
+        from app.services.community_manager.story_music import STORY_MUSIC_BACKEND
 
         data = video_path.read_bytes()
         photo_storage = get_photo_storage()
-        backend = photo_storage.backend()
         rel = photo_storage.save_original(
-            self.current_user.id, uuid4().hex, ".mp4", data, backend.name
+            self.current_user.id, uuid4().hex, ".mp4", data, backend=STORY_MUSIC_BACKEND
         )
         video_photo = Photo(
             owner_id=self.current_user.id,
             title=f"Reel #{pub.id}",
             original_filename=f"companion_{pub.id}.mp4",
             storage_path=rel,
-            storage_backend=backend.name,
+            storage_backend=STORY_MUSIC_BACKEND,
             mime_type="video/mp4",
             byte_size=len(data),
             taken_at=datetime.now(timezone.utc),

@@ -30,6 +30,7 @@ function deepEq(a, b) {
 }
 
 const EXPECTED_STORY_STEPS = ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'];
+const EXPECTED_MEDIA_MUSIC_STEPS = ['media', 'adjust', 'music', 'caption', 'preview', 'publish'];
 const LEGACY_STORY_STEPS = ['media', 'adjust', 'compose', 'caption', 'preview', 'publish'];
 const LEGACY_5_STEPS = ['media', 'adjust', 'caption', 'preview', 'publish'];
 
@@ -43,10 +44,10 @@ const LEGACY_5_STEPS = ['media', 'adjust', 'caption', 'preview', 'publish'];
   check('T1: FORMAT_CONFIG store — story', deepEq(extractSteps(storeSrc, 'story'), EXPECTED_STORY_STEPS));
   check('T1: FORMAT_CONFIG page — reel avec music', deepEq(extractSteps(pageSrc, 'reel'), EXPECTED_STORY_STEPS));
   check('T1: FORMAT_CONFIG store — reel avec music', deepEq(extractSteps(storeSrc, 'reel'), EXPECTED_STORY_STEPS));
-  check('T1: FORMAT_CONFIG page — post inchange', deepEq(extractSteps(pageSrc, 'post'), LEGACY_5_STEPS));
-  check('T1: FORMAT_CONFIG page — carousel inchange', deepEq(extractSteps(pageSrc, 'carousel'), LEGACY_5_STEPS));
-  check('T1: FORMAT_CONFIG store — post inchange', deepEq(extractSteps(storeSrc, 'post'), LEGACY_5_STEPS));
-  check('T1: FORMAT_CONFIG store — carousel inchange', deepEq(extractSteps(storeSrc, 'carousel'), LEGACY_5_STEPS));
+  check('T1: FORMAT_CONFIG page — post avec music', deepEq(extractSteps(pageSrc, 'post'), EXPECTED_MEDIA_MUSIC_STEPS));
+  check('T1: FORMAT_CONFIG page — carousel avec music', deepEq(extractSteps(pageSrc, 'carousel'), EXPECTED_MEDIA_MUSIC_STEPS));
+  check('T1: FORMAT_CONFIG store — post avec music', deepEq(extractSteps(storeSrc, 'post'), EXPECTED_MEDIA_MUSIC_STEPS));
+  check('T1: FORMAT_CONFIG store — carousel avec music', deepEq(extractSteps(storeSrc, 'carousel'), EXPECTED_MEDIA_MUSIC_STEPS));
   check('T1: STEP_META music', /music:\s*\{\s*label:\s*'Musique',\s*icon:\s*'🎵'\s*\}/.test(pageSrc));
   check('T1: _getStepContent case music', /case 'music':\s*return '<div class="publisher-music-host" data-music-host><\/div>'/.test(pageSrc));
   check('T1: _bindStepEvents case music', /case 'music':\s*this\._mountMusicStep\(\);/.test(pageSrc));
@@ -431,7 +432,7 @@ function makeEl() {
   const pageSrc = read('../../src/public/js/pages/CommunityPublisherPage.js');
   check('T7: Reel — compose minimal (plus de StudioEditorView)',
     /createPublisherMinimalComposer\(/.test(pageSrc) && !/createPublisherReelEditor\(/.test(pageSrc));
-  check('T7: pas de music step pour post/carrousel', !extractSteps(pageSrc, 'post').includes('music') && !extractSteps(pageSrc, 'carousel').includes('music'));
+  check('T7: post et carrousel ont le music step', extractSteps(pageSrc, 'post').includes('music') && extractSteps(pageSrc, 'carousel').includes('music'));
   check('T7: reel a maintenant le music step comme Story', extractSteps(pageSrc, 'reel').includes('music'));
 }
 
@@ -633,11 +634,11 @@ function makeEl() {
   step.destroy();
 }
 
-// ---------- T8d : portion bornée à 6 s par photo (Story) / 30 s Reel ----------
+// ---------- T8d : portion bornée à 6 s par photo (Story/Publication/Carrousel) / 30 s Reel ----------
 {
-  console.log('T8d: plafond de portion Story 6 s, Reel 30 s');
-  check('T8d: plafond Story 6 s, Reel 30 s',
-    /isStory\s*\?\s*6000\s*:\s*30000/.test(musicRaw));
+  console.log('T8d: plafond de portion Story/Publication/Carrousel 6 s, Reel 30 s');
+  check('T8d: plafond Story/Publication/Carrousel 6 s, Reel 30 s',
+    /isReel\s*\?\s*30000\s*:\s*6000/.test(musicRaw));
   check('T8d: duree bornee par le plafond format',
     /const durationMs = Math\.min\(trackDurationMs,\s*MAX_DURATION_MS\);/.test(musicRaw));
   check('T8d: plus de plafond dynamique a 15 s minimum',

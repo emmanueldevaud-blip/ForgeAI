@@ -256,7 +256,7 @@ export class PublisherMusicStep {
    */
   async _suggestInitialMusic() {
     const draft = publisherStore.draft || {};
-    if (draft.format && !['story', 'reel'].includes(draft.format)) return;
+    if (draft.format && !['story', 'reel', 'post', 'carousel'].includes(draft.format)) return;
     if (draft.music?.cleared || resolveDraftMusic(draft)) return;
     // 1) Brouillon serveur (Story ou Studio/Reel) : contexte le plus riche.
     //    Ne jamais déduire l'ID Story de `draft.id` : il peut appartenir à un
@@ -283,7 +283,7 @@ export class PublisherMusicStep {
    */
   async suggestForPhotoIds(photoIds) {
     const draft = publisherStore.draft || {};
-    if (draft.format && !['story', 'reel'].includes(draft.format)) return;
+    if (draft.format && !['story', 'reel', 'post', 'carousel'].includes(draft.format)) return;
     if (draft.music?.cleared || resolveDraftMusic(draft)) return;
     if (this._autoSelected) return;
     // Au-delà de 5 photos, l'endpoint borne l'analyse : on garde les 5 premières.
@@ -488,25 +488,31 @@ export class PublisherMusicStep {
       host.innerHTML = '<div class="music-step-empty">Aucune musique sélectionnée — vous pouvez continuer sans musique.</div>';
       return;
     }
-    const isStory = draft?.format === 'story';
+    const format = draft?.format || 'story';
+    const isStory = format === 'story';
+    const isReel = format === 'reel';
+    const isVideoFormat = ['story', 'reel', 'post', 'carousel'].includes(format);
     const auto = this._autoSelected || draft?.music?.preselectedBy === 'ai';
     const sourceLabel = auto
       ? 'Présélection IA · Instagram'
       : (selection.source === 'local' ? 'Piste locale' : 'Catalogue Instagram');
+    const formatLabel = isStory ? 'de la Story' : (isReel ? 'du Reel' : 'de la vidéo');
     const detail = selection.downloadUrl
       ? (isStory
         ? 'Elle sera intégrée à la bande-son de la Story vidéo publiée sur Instagram (la Story Facebook reste sans audio).'
-        : 'Elle sera intégrée à la bande-son du Reel publié sur Instagram.')
+        : (isReel
+          ? 'Elle sera intégrée à la bande-son du Reel publié sur Instagram.'
+          : 'Elle sera intégrée à la bande-son de la vidéo générée avant publication (Meta).'))
       : 'Aucun aperçu audio téléchargeable n\'est disponible : retirez cette piste ou choisissez-en une autre avant de publier.';
     const startSec = Math.max(0, Math.round((Number(selection.startTimeMs) || 0) / 1000));
-    // Story = photo : le segment publié ne dépasse jamais 6 s. Reel : portion plus longue.
-    const MAX_DURATION_MS = isStory ? 6000 : 30000;
+    // Story/Publication/Carrousel : 6 s max par photo. Reel : 30 s.
+    const MAX_DURATION_MS = isReel ? 30000 : 6000;
     const trackDurationMs = Number(selection.durationInMs) > 0 ? Number(selection.durationInMs) : MAX_DURATION_MS;
     const durationMs = Math.min(trackDurationMs, MAX_DURATION_MS);
     const maxStartSec = Math.max(0, Math.floor(Math.max(0, trackDurationMs - durationMs) / 1000));
     const startLabel = startSec > 0 ? ` · Portion : démarrage à ${startSec}s` : ' · Portion : début du morceau';
     const note = `${auto
-      ? `Présélection IA basée sur les photos ${isStory ? 'de la Story' : 'du Reel'} : vérifiez ou remplacez le morceau.`
+      ? `Présélection IA basée sur les photos ${formatLabel} : vérifiez ou remplacez le morceau.`
       : 'Musique sélectionnée.'} ${detail}${startLabel}`;
     const preview = this._previews.get(String(selection.trackId || ''));
     host.innerHTML = `

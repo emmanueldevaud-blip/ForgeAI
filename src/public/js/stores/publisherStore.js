@@ -17,7 +17,7 @@ export const FORMAT_CONFIG = {
   post: {
     label: 'Publication',
     icon: '📸',
-    steps: ['media', 'adjust', 'caption', 'preview', 'publish'],
+    steps: ['media', 'adjust', 'music', 'caption', 'preview', 'publish'],
     maxMedia: 1,
     minMedia: 1,
     allowedTypes: ['photo'],
@@ -25,7 +25,7 @@ export const FORMAT_CONFIG = {
   carousel: {
     label: 'Carrousel',
     icon: '🖼️',
-    steps: ['media', 'adjust', 'caption', 'preview', 'publish'],
+    steps: ['media', 'adjust', 'music', 'caption', 'preview', 'publish'],
     maxMedia: 10,
     minMedia: 2,
     allowedTypes: ['photo'],

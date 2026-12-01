@@ -1862,6 +1862,133 @@ class CommunityManagerStudioService:
             "video_volume": 1,
         }
 
+    @staticmethod
+    def _studio_music_track(pub: SportPublication) -> Optional[dict]:
+        """Piste musique sélectionnée pour un rendu vidéo Studio (post/carrousel)."""
+        design = pub.design if isinstance(pub.design, dict) else {}
+        ig_audio = design.get("ig_audio") if isinstance(design, dict) else None
+        if not isinstance(ig_audio, dict):
+            return None
+        if ig_audio.get("cleared"):
+            return None
+        audio_id = ig_audio.get("audio_id") or ig_audio.get("trackId") or ig_audio.get("track_id")
+        if not audio_id and not ig_audio.get("download_url") and not ig_audio.get("preview_url"):
+            return None
+        # Normaliser vers le format attendu par story_music.resolve_story_audio
+        track = dict(ig_audio)
+        if audio_id and not track.get("audio_id"):
+            track["audio_id"] = audio_id
+        if not track.get("title") and track.get("name"):
+            track["title"] = track.get("name")
+        if not track.get("artist") and track.get("display_artist"):
+            track["artist"] = track.get("display_artist")
+        if not track.get("download_url") and track.get("preview_url"):
+            track["download_url"] = track.get("preview_url")
+        track.setdefault("source", "instagram")
+        return track
+
+    async def _render_music_videos_for_publication(
+        self,
+        pub: SportPublication,
+        photo_ids: list[int],
+        *,
+        width: int = 1080,
+        height: int = 1920,
+        max_duration: float = 6.0,
+    ) -> tuple[list, list[int]]:
+        """Rend des photos en MP4 avec musique intégrée et prépare les médias Meta.
+
+        Retourne (media_infos, temp_photo_ids). Les temp_photo_ids doivent être
+        nettoyés après publication (succès ou échec).
+        """
+        import tempfile
+        from pathlib import Path
+
+        from app.services.community_manager.story_music import (
+            cleanup_story_video_media,
+            import_story_video_media,
+            render_story_music_video,
+            resolve_story_audio,
+        )
+        from app.services.photo.service import PhotoService
+        from app.services.sport_media_publish import MediaPublishService
+
+        track = self._studio_music_track(pub)
+        if not track:
+            raise ValueError("Aucune musique sélectionnée pour générer la vidéo.")
+
+        audio = await resolve_story_audio(self.db, track)
+        photo_service = PhotoService(self.db, self.current_user)
+        media_publish_service = MediaPublishService(self.db)
+        temp_photo_ids: list[int] = []
+        media_infos = []
+        temp_dir = Path(tempfile.mkdtemp(prefix="forgeai-studio-music-"))
+        try:
+            for index, photo_id in enumerate(photo_ids):
+                image_path, _filename, _mime = await photo_service.resolve_file(int(photo_id), "original")
+                image_path = Path(str(image_path))
+                if not image_path.is_file():
+                    raise ValueError(f"Photo {photo_id} introuvable pour le rendu musical")
+
+                try:
+                    requested_seconds = float(track.get("duration_in_ms") or track.get("durationInMs") or 0) / 1000.0
+                except (TypeError, ValueError):
+                    requested_seconds = 0.0
+                try:
+                    requested_start_seconds = float(
+                        track.get("start_time_ms") or track.get("startTimeMs") or track.get("startMs") or track.get("start_seconds") or 0
+                    ) / 1000.0
+                except (TypeError, ValueError):
+                    requested_start_seconds = 0.0
+
+                video_path = temp_dir / f"slide-{index + 1}.mp4"
+                await render_story_music_video(
+                    image_path,
+                    audio.path,
+                    video_path,
+                    duration_seconds=requested_seconds or None,
+                    start_seconds=max(0.0, requested_start_seconds),
+                    width=width,
+                    height=height,
+                    max_duration=max_duration,
+                    label="Publication",
+                )
+                video_photo_id = await import_story_video_media(
+                    self.db, self.current_user, video_path, int(pub.id or 0), index
+                )
+                temp_photo_ids.append(int(video_photo_id))
+                info = await media_publish_service.prepare_media_for_publish(
+                    int(video_photo_id), self.current_user.id, size="original"
+                )
+                if not info.is_video:
+                    raise ValueError("Le rendu musical n'a pas produit une vidéo MP4 valide")
+                media_infos.append(info)
+        finally:
+            # Garder le répertoire jusqu'à la fin de publication ; fichiers temporaires
+            # rendus peuvent être supprimés, les Photo techniques sont nettoyés par l'appelant.
+            for p in temp_dir.glob("*"):
+                try:
+                    p.unlink()
+                except Exception:
+                    pass
+            try:
+                temp_dir.rmdir()
+            except Exception:
+                pass
+        return media_infos, temp_photo_ids
+
+    async def _cleanup_temp_video_media_ids(self, photo_ids: list[int]) -> None:
+        """Supprime des médias techniques temporaires (vidéos musicales)."""
+        if not photo_ids:
+            return
+        from app.services.community_manager.story_music import cleanup_story_video_media
+
+        for photo_id in photo_ids:
+            try:
+                await cleanup_story_video_media(self.db, self.current_user, int(photo_id))
+            except Exception:
+                logger.warning("[CM-STUDIO] cleanup temp video media failed for %s", photo_id)
+
     async def _ensure_companion_video_photo(self, pub: SportPublication) -> int:
         """Retourne l'ID Photo du MP4 compagnon (vidéo Reel), en attendant son rendu.
 
@@ -2061,21 +2188,32 @@ class CommunityManagerStudioService:
                 carousel_ids = self._carousel_photo_ids(pub)
                 if len(carousel_ids) < CAROUSEL_MIN_PHOTOS or len(carousel_ids) > CAROUSEL_MAX_PHOTOS:
                     raise ValueError(CAROUSEL_PUBLISH_BLOCKED_MESSAGE)
-                media_infos = []
-                for photo_id in carousel_ids:
-                    info = await media_publish_service.prepare_media_for_publish(
-                        photo_id, self.current_user.id, size="original"
-                    )
-                    if info.is_video:
-                        raise ValueError("Le format carrousel ne prend pas en charge les vidéos dans cette version.")
-                    media_infos.append(info)
+                temp_video_photo_ids: list[int] = []
+                music_track = self._studio_music_track(pub)
                 try:
+                    if music_track:
+                        media_infos, temp_video_photo_ids = await self._render_music_videos_for_publication(
+                            pub, carousel_ids, width=1080, height=1920, max_duration=6.0
+                        )
+                        is_videos = [True] * len(media_infos)
+                    else:
+                        media_infos = []
+                        for photo_id in carousel_ids:
+                            info = await media_publish_service.prepare_media_for_publish(
+                                photo_id, self.current_user.id, size="original"
+                            )
+                            if info.is_video:
+                                raise ValueError("Le format carrousel photo requiert des images. Ajoutez une musique pour publier un carrousel vidéo.")
+                            media_infos.append(info)
+                        is_videos = [False] * len(media_infos)
+
                     instagram_media_id = await meta_service.publish_carousel(
                         connection,
                         [info.url for info in media_infos],
                         caption,
                         mime_types=[info.mime_type for info in media_infos],
                         publication_id=publication_id,
+                        is_videos=is_videos,
                     )
                     permalink = await meta_service.get_media_permalink(connection, instagram_media_id)
                     pub.status = "shared"
@@ -2105,35 +2243,49 @@ class CommunityManagerStudioService:
                     await self.db.refresh(pub)
                     logger.error(f"Erreur publication Instagram carrousel: {e}")
                     raise ValueError(f"Échec de la publication Instagram: {str(e)}")
+                finally:
+                    await self._cleanup_temp_video_media_ids(temp_video_photo_ids)
 
             # Préparer l'URL du média
             media_publish_service = MediaPublishService(self.db)
             media_url = None
             media_info = None
+            temp_video_photo_ids: list[int] = []
             media_photo_id = await self._publish_media_photo_id(pub)
             is_video = pub.visual_type in ("reel", "video")
+            music_track = self._studio_music_track(pub)
+            baked_music_video = bool(music_track) and (pub.visual_type or "photo") in ("photo", "post", "")
 
-            if media_photo_id:
-                media_info = await media_publish_service.prepare_media_for_publish(
-                    media_photo_id, self.current_user.id, size="original"
-                )
-                media_url = media_info.url
-                # Valider la cohérence entre le type visuel déclaré et le type MIME réel
-                if media_info.is_video != is_video:
-                    raise ValueError(
-                        f"Incohérence de type de média : le visuel est une {'vidéo' if media_info.is_video else 'photo'} "
-                        f"(MIME: {media_info.mime_type}) mais le type visuel déclaré est '{pub.visual_type}'. "
-                        f"Sélectionnez le type de visuel correspondant dans le Studio."
-                    )
-            elif pub.visual_generation_prompt:
-                # TODO: Génération d'image IA - pour l'instant erreur
-                raise ValueError("La génération d'images IA n'est pas encore disponible. Sélectionnez une photo.")
-
-            if not media_url:
-                raise ValueError("Impossible de préparer le média pour publication")
-
-            # Publier via Meta (contexte déjà résolu plus haut)
             try:
+                if baked_music_video:
+                    if not media_photo_id:
+                        raise ValueError("Un visuel est requis pour générer la vidéo musicale")
+                    rendered_infos, temp_video_photo_ids = await self._render_music_videos_for_publication(
+                        pub, [int(media_photo_id)], width=1080, height=1920, max_duration=6.0
+                    )
+                    media_info = rendered_infos[0]
+                    media_url = media_info.url
+                    is_video = True
+                elif media_photo_id:
+                    media_info = await media_publish_service.prepare_media_for_publish(
+                        media_photo_id, self.current_user.id, size="original"
+                    )
+                    media_url = media_info.url
+                    # Valider la cohérence entre le type visuel déclaré et le type MIME réel
+                    if media_info.is_video != is_video:
+                        raise ValueError(
+                            f"Incohérence de type de média : le visuel est une {'vidéo' if media_info.is_video else 'photo'} "
+                            f"(MIME: {media_info.mime_type}) mais le type visuel déclaré est '{pub.visual_type}'. "
+                            f"Sélectionnez le type de visuel correspondant dans le Studio."
+                        )
+                elif pub.visual_generation_prompt:
+                    # TODO: Génération d'image IA - pour l'instant erreur
+                    raise ValueError("La génération d'images IA n'est pas encore disponible. Sélectionnez une photo.")
+
+                if not media_url:
+                    raise ValueError("Impossible de préparer le média pour publication")
+
+                # Publier via Meta (contexte déjà résolu plus haut)
                 is_reel = pub.visual_type == "reel"
                 audio_configuration = self._ig_audio_configuration(pub) if is_reel else None
                 if pub.visual_type == "reel" or is_video:
@@ -2186,9 +2338,10 @@ class CommunityManagerStudioService:
                 await self._cleanup_companion_video_media(pub)
                 await self.db.commit()
                 await self.db.refresh(pub)
-
                 logger.error(f"Erreur publication Instagram: {e}")
                 raise ValueError(f"Échec de la publication Instagram: {str(e)}")
+            finally:
+                await self._cleanup_temp_video_media_ids(temp_video_photo_ids)
 
         except MetaPublishError as e:
             pub.status = "failed"
@@ -2294,21 +2447,32 @@ class CommunityManagerStudioService:
                 carousel_ids = self._carousel_photo_ids(pub)
                 if len(carousel_ids) < CAROUSEL_MIN_PHOTOS or len(carousel_ids) > CAROUSEL_MAX_PHOTOS:
                     raise ValueError(CAROUSEL_PUBLISH_BLOCKED_MESSAGE)
-                media_infos = []
-                for photo_id in carousel_ids:
-                    info = await media_publish_service.prepare_media_for_publish(
-                        photo_id, self.current_user.id, size="original"
-                    )
-                    if info.is_video:
-                        raise ValueError("Le format carrousel ne prend pas en charge les vidéos dans cette version.")
-                    media_infos.append(info)
+                temp_video_photo_ids: list[int] = []
+                music_track = self._studio_music_track(pub)
                 try:
+                    if music_track:
+                        media_infos, temp_video_photo_ids = await self._render_music_videos_for_publication(
+                            pub, carousel_ids, width=1080, height=1920, max_duration=6.0
+                        )
+                        is_videos = [True] * len(media_infos)
+                    else:
+                        media_infos = []
+                        for photo_id in carousel_ids:
+                            info = await media_publish_service.prepare_media_for_publish(
+                                photo_id, self.current_user.id, size="original"
+                            )
+                            if info.is_video:
+                                raise ValueError("Le format carrousel photo requiert des images. Ajoutez une musique pour publier un carrousel vidéo.")
+                            media_infos.append(info)
+                        is_videos = [False] * len(media_infos)
+
                     facebook_media_id = await meta_service.publish_carousel_to_facebook_page(
                         connection,
                         [info.url for info in media_infos],
                         caption,
                         mime_types=[info.mime_type for info in media_infos],
                         publication_id=publication_id,
+                        is_videos=is_videos,
                     )
                     permalink = await meta_service.get_facebook_media_permalink(connection, facebook_media_id)
                     pub.status = "shared"
@@ -2333,35 +2497,49 @@ class CommunityManagerStudioService:
                     await self.db.refresh(pub)
                     logger.error(f"Erreur publication Facebook carrousel: {e}")
                     raise ValueError(f"Échec de la publication Facebook Page: {str(e)}")
+                finally:
+                    await self._cleanup_temp_video_media_ids(temp_video_photo_ids)
 
             # Préparer l'URL du média
             media_publish_service = MediaPublishService(self.db)
             media_url = None
             media_info = None
+            temp_video_photo_ids: list[int] = []
             media_photo_id = await self._publish_media_photo_id(pub)
             is_video = pub.visual_type in ("reel", "video")
+            music_track = self._studio_music_track(pub)
+            baked_music_video = bool(music_track) and (pub.visual_type or "photo") in ("photo", "post", "")
 
-            if media_photo_id:
-                media_info = await media_publish_service.prepare_media_for_publish(
-                    media_photo_id, self.current_user.id, size="original"
-                )
-                media_url = media_info.url
-                # Valider la cohérence entre le type visuel déclaré et le type MIME réel
-                if media_info.is_video != is_video:
-                    raise ValueError(
-                        f"Incohérence de type de média : le visuel est une {'vidéo' if media_info.is_video else 'photo'} "
-                        f"(MIME: {media_info.mime_type}) mais le type visuel déclaré est '{pub.visual_type}'. "
-                        f"Sélectionnez le type de visuel correspondant dans le Studio."
-                    )
-            elif pub.visual_generation_prompt:
-                # TODO: Génération d'image IA - pour l'instant erreur
-                raise ValueError("La génération d'images IA n'est pas encore disponible. Sélectionnez une photo.")
-
-            if not media_url:
-                raise ValueError("Impossible de préparer le média pour publication")
-
-            # Publier via Meta (contexte Facebook Page)
             try:
+                if baked_music_video:
+                    if not media_photo_id:
+                        raise ValueError("Un visuel est requis pour générer la vidéo musicale")
+                    rendered_infos, temp_video_photo_ids = await self._render_music_videos_for_publication(
+                        pub, [int(media_photo_id)], width=1080, height=1920, max_duration=6.0
+                    )
+                    media_info = rendered_infos[0]
+                    media_url = media_info.url
+                    is_video = True
+                elif media_photo_id:
+                    media_info = await media_publish_service.prepare_media_for_publish(
+                        media_photo_id, self.current_user.id, size="original"
+                    )
+                    media_url = media_info.url
+                    # Valider la cohérence entre le type visuel déclaré et le type MIME réel
+                    if media_info.is_video != is_video:
+                        raise ValueError(
+                            f"Incohérence de type de média : le visuel est une {'vidéo' if media_info.is_video else 'photo'} "
+                            f"(MIME: {media_info.mime_type}) mais le type visuel déclaré est '{pub.visual_type}'. "
+                            f"Sélectionnez le type de visuel correspondant dans le Studio."
+                        )
+                elif pub.visual_generation_prompt:
+                    # TODO: Génération d'image IA - pour l'instant erreur
+                    raise ValueError("La génération d'images IA n'est pas encore disponible. Sélectionnez une photo.")
+
+                if not media_url:
+                    raise ValueError("Impossible de préparer le média pour publication")
+
+                # Publier via Meta (contexte Facebook Page)
                 is_reel = pub.visual_type == "reel"
                 if pub.visual_type == "reel" or is_video:
                     facebook_media_id = await meta_service.publish_to_facebook_page(
@@ -2406,6 +2584,8 @@ class CommunityManagerStudioService:
                 await self.db.refresh(pub)
                 logger.error(f"Erreur publication Facebook Page: {e}")
                 raise ValueError(f"Échec de la publication Facebook Page: {str(e)}")
+            finally:
+                await self._cleanup_temp_video_media_ids(temp_video_photo_ids)
 
         except MetaPublishError as e:
             pub.status = "failed"
@@ -2513,20 +2693,42 @@ class CommunityManagerStudioService:
                 carousel_ids = self._carousel_photo_ids(pub)
                 if len(carousel_ids) < CAROUSEL_MIN_PHOTOS or len(carousel_ids) > CAROUSEL_MAX_PHOTOS:
                     raise ValueError(CAROUSEL_PUBLISH_BLOCKED_MESSAGE)
-                ig_media_infos = []
-                fb_media_infos = []
-                for photo_id in carousel_ids:
-                    ig_info = await media_publish_service.prepare_media_for_publish(
-                        photo_id, self.current_user.id, size="original"
-                    )
-                    fb_info = await media_publish_service.prepare_media_for_publish(
-                        photo_id, self.current_user.id, size="original"
-                    )
-                    if ig_info.is_video or fb_info.is_video:
-                        raise ValueError("Le format carrousel ne prend pas en charge les vidéos dans cette version.")
-                    ig_media_infos.append(ig_info)
-                    fb_media_infos.append(fb_info)
+                temp_video_photo_ids: list[int] = []
+                music_track = self._studio_music_track(pub)
                 try:
+                    if music_track:
+                        # Rendre une fois, préparer deux tokens par vidéo (IG + FB).
+                        _, temp_video_photo_ids = await self._render_music_videos_for_publication(
+                            pub, carousel_ids, width=1080, height=1920, max_duration=6.0
+                        )
+                        ig_media_infos = []
+                        fb_media_infos = []
+                        for vid in temp_video_photo_ids:
+                            ig_info = await media_publish_service.prepare_media_for_publish(
+                                int(vid), self.current_user.id, size="original"
+                            )
+                            fb_info = await media_publish_service.prepare_media_for_publish(
+                                int(vid), self.current_user.id, size="original"
+                            )
+                            ig_media_infos.append(ig_info)
+                            fb_media_infos.append(fb_info)
+                        is_videos = [True] * len(ig_media_infos)
+                    else:
+                        ig_media_infos = []
+                        fb_media_infos = []
+                        for photo_id in carousel_ids:
+                            ig_info = await media_publish_service.prepare_media_for_publish(
+                                photo_id, self.current_user.id, size="original"
+                            )
+                            fb_info = await media_publish_service.prepare_media_for_publish(
+                                photo_id, self.current_user.id, size="original"
+                            )
+                            if ig_info.is_video or fb_info.is_video:
+                                raise ValueError("Le format carrousel photo requiert des images. Ajoutez une musique pour publier un carrousel vidéo.")
+                            ig_media_infos.append(ig_info)
+                            fb_media_infos.append(fb_info)
+                        is_videos = [False] * len(ig_media_infos)
+
                     results = {}
 
                     try:
@@ -2536,6 +2738,7 @@ class CommunityManagerStudioService:
                             caption,
                             mime_types=[info.mime_type for info in ig_media_infos],
                             publication_id=publication_id,
+                            is_videos=is_videos,
                         )
                         ig_permalink = await meta_service.get_media_permalink(ig_connection, ig_media_id)
                         results['instagram'] = {'media_id': ig_media_id, 'permalink': ig_permalink}
@@ -2551,6 +2754,7 @@ class CommunityManagerStudioService:
                             caption,
                             mime_types=[info.mime_type for info in fb_media_infos],
                             publication_id=publication_id,
+                            is_videos=is_videos,
                         )
                         fb_permalink = await meta_service.get_facebook_media_permalink(fb_connection, fb_media_id)
                         results['facebook'] = {'media_id': fb_media_id, 'permalink': fb_permalink}
@@ -2616,6 +2820,8 @@ class CommunityManagerStudioService:
                     await self.db.refresh(pub)
                     logger.exception(f"Erreur publication carrousel both: {e}")
                     raise ValueError(f"Erreur de publication: {str(e)}")
+                finally:
+                    await self._cleanup_temp_video_media_ids(temp_video_photo_ids)
 
             # Préparer l'URL du média : un token Meta à usage unique est consommé par
             # plateforme, il faut donc un token distinct par cible (Instagram / Facebook).
@@ -2623,10 +2829,27 @@ class CommunityManagerStudioService:
             media_url = None
             media_info = None
             media_infos: dict = {}
+            temp_video_photo_ids: list[int] = []
             media_photo_id = await self._publish_media_photo_id(pub)
             is_video = pub.visual_type in ("reel", "video")
+            music_track = self._studio_music_track(pub)
+            baked_music_video = bool(music_track) and (pub.visual_type or "photo") in ("photo", "post", "")
 
-            if media_photo_id:
+            if baked_music_video:
+                if not media_photo_id:
+                    raise ValueError("Un visuel est requis pour générer la vidéo musicale")
+                _, temp_video_photo_ids = await self._render_music_videos_for_publication(
+                    pub, [int(media_photo_id)], width=1080, height=1920, max_duration=6.0
+                )
+                vid = int(temp_video_photo_ids[0])
+                media_infos["instagram"] = await media_publish_service.prepare_media_for_publish(
+                    vid, self.current_user.id, size="original"
+                )
+                media_infos["facebook"] = await media_publish_service.prepare_media_for_publish(
+                    vid, self.current_user.id, size="original"
+                )
+                is_video = True
+            elif media_photo_id:
                 media_service = MediaPublishService(self.db)
                 media_infos["instagram"] = await media_service.prepare_media_for_publish(
                     media_photo_id, self.current_user.id, size="original"
@@ -2750,6 +2973,8 @@ class CommunityManagerStudioService:
                 await self.db.refresh(pub)
                 logger.error(f"Erreur publication multi-plateforme: {e}")
                 raise ValueError(f"Échec de la publication: {str(e)}")
+            finally:
+                await self._cleanup_temp_video_media_ids(temp_video_photo_ids)
 
         except MetaPublishError as e:
             pub.status = "failed"

@@ -17,7 +17,7 @@ import { getInstagramConnectionStatus, getSuggestedPhotosForActivity } from '../
 import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=4';
 import { createPublisherCaptionEditor } from '../components/PublisherCaptionEditor.js?v=2';
 import { createPublisherPreview } from '../components/PublisherPreview.js?v=7';
-import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=15';
+import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=17';
 import { createPublisherPostEditor } from '../editors/PublisherPostEditor.js?v=3';
 import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=20';
 import { storySlidesReady } from '../services/storyPublishPipeline.js?v=4';
@@ -46,7 +46,7 @@ const FORMAT_CONFIG = {
   post: {
     label: 'Publication',
     icon: '📸',
-    steps: ['media', 'adjust', 'caption', 'preview', 'publish'],
+    steps: ['media', 'adjust', 'music', 'caption', 'preview', 'publish'],
     maxMedia: 1,
     minMedia: 1,
     allowedTypes: ['photo'],
@@ -54,7 +54,7 @@ const FORMAT_CONFIG = {
   carousel: {
     label: 'Carrousel',
     icon: '🖼️',
-    steps: ['media', 'adjust', 'caption', 'preview', 'publish'],
+    steps: ['media', 'adjust', 'music', 'caption', 'preview', 'publish'],
     maxMedia: 10,
     minMedia: 2,
     allowedTypes: ['photo'],
@@ -711,7 +711,7 @@ export class CommunityPublisherPage {
    */
   _onMediaSelectionChange(ids) {
     const selectedIds = Array.isArray(ids) ? ids.map((id) => String(id)) : [];
-    if (this.format !== 'story' || selectedIds.length === 0) return;
+    if (!['story', 'reel', 'post', 'carousel'].includes(this.format) || selectedIds.length === 0) return;
     if (this.musicStep) {
       this.musicStep.suggestForPhotoIds(selectedIds).catch(() => {});
     }

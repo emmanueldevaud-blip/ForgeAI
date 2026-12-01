@@ -218,7 +218,11 @@ async def resolve_story_audio(db: AsyncSession, config: Any) -> StoryAudioSource
     )
 
 
-def _target_duration(audio_probe: dict, requested_seconds: Any) -> float:
+def _target_duration(
+    audio_probe: dict,
+    requested_seconds: Any,
+    max_duration: float = STORY_MAX_DURATION_SECONDS,
+) -> float:
     try:
         audio_duration = float(audio_probe.get("duration") or 0)
     except (TypeError, ValueError):
@@ -229,13 +233,13 @@ def _target_duration(audio_probe: dict, requested_seconds: Any) -> float:
         requested = 0.0
     positive = [value for value in (requested, audio_duration) if value > 0]
     if not positive:
-        return STORY_MAX_DURATION_SECONDS
+        return max_duration
     target = min(positive)
-    # Une piste très courte est étendue par `apad` sur une durée Story lisible ;
-    # une piste longue est coupée à la limite Story (6 s par photo).
+    # Une piste très courte est étendue par `apad` sur une durée lisible ;
+    # une piste longue est coupée à la limite du format.
     if target < MIN_DURATION_SECONDS:
-        return STORY_MAX_DURATION_SECONDS
-    return min(STORY_MAX_DURATION_SECONDS, target)
+        return max_duration
+    return min(max_duration, target)
 
 
 def _target_start_seconds(audio_probe: dict, requested_start_seconds: Any, target_duration: float) -> float:
@@ -261,32 +265,37 @@ async def render_story_music_video(
     output_path: Path,
     duration_seconds: Any = None,
     start_seconds: Any = 0.0,
+    *,
+    width: int = 1080,
+    height: int = 1920,
+    max_duration: float = STORY_MAX_DURATION_SECONDS,
+    label: str = "Story",
 ) -> dict:
-    """Render l'image validée en MP4 1080x1920 avec la musique intégrée.
+    """Render une image en MP4 avec musique intégrée.
 
-    `start_seconds` permet d'utiliser la portion la plus pertinente du morceau
-    (sélection IA, style Instagram) au lieu de toujours démarrer à 0.
+    Defaults Story (1080x1920, 6 s max) pour ne pas changer le comportement Story.
+    Pour Publication/Carrousel, passer width/height/max_duration/label adaptés.
     """
     from app.services.studio_render import StudioRenderService
 
     ffmpeg = StudioRenderService._find_binary("ffmpeg")
     if not ffmpeg:
-        raise StoryMusicError("FFmpeg introuvable : impossible d'intégrer la musique à la Story")
+        raise StoryMusicError(f"FFmpeg introuvable : impossible d'intégrer la musique à la {label}")
 
     audio_probe = StudioRenderService._ffprobe(audio_path)
     if not audio_probe.get("has_audio") or not (audio_probe.get("audio_codec") or ""):
         raise StoryMusicError("Le fichier audio sélectionné ne contient pas de piste lisible")
-    target = _target_duration(audio_probe, duration_seconds)
+    target = _target_duration(audio_probe, duration_seconds, max_duration=max_duration)
     start = _target_start_seconds(audio_probe, start_seconds, target)
     end = start + target
 
-    width, height, fps = 1080, 1920, 30
+    fps = 30
     vf = (
         f"scale={width}:{height}:force_original_aspect_ratio=increase,"
         f"crop={width}:{height},format=yuv420p"
     )
-    video_tmp = output_path.with_name("story-video.mp4")
-    audio_tmp = output_path.with_name("story-audio.m4a")
+    video_tmp = output_path.with_name(f"{label.lower()}-video.mp4")
+    audio_tmp = output_path.with_name(f"{label.lower()}-audio.m4a")
 
     cmd_video = [
         ffmpeg, "-y", "-loglevel", "error",
@@ -294,8 +303,8 @@ async def render_story_music_video(
         "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage",
         "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(video_tmp),
     ]
-    fade_out = 0.8
-    fade_in = 0.4
+    fade_out = min(0.8, max(0.2, target * 0.1))
+    fade_in = min(0.4, max(0.1, target * 0.05))
     af = (
         "volume=1,"
         f"afade=t=in:st=0:d={fade_in},"
@@ -328,15 +337,15 @@ async def render_story_music_video(
     codec_audio = str(probe.get("audio_codec") or "").lower()
     duration = probe.get("duration")
     if not probe.get("has_video") or not probe.get("has_audio"):
-        raise StoryMusicError("Le rendu Story ne contient pas à la fois une vidéo et un audio")
+        raise StoryMusicError(f"Le rendu {label} ne contient pas à la fois une vidéo et un audio")
     if codec_video != "h264" or codec_audio != "aac":
-        raise StoryMusicError(f"Codecs Story invalides (vidéo={codec_video}, audio={codec_audio})")
-    if duration is None or not (MIN_DURATION_SECONDS - 0.5 <= float(duration) <= STORY_MAX_DURATION_SECONDS + 0.5):
-        raise StoryMusicError(f"Durée Story invalide : {duration}")
+        raise StoryMusicError(f"Codecs {label} invalides (vidéo={codec_video}, audio={codec_audio})")
+    if duration is None or not (MIN_DURATION_SECONDS - 0.5 <= float(duration) <= max_duration + 0.5):
+        raise StoryMusicError(f"Durée {label} invalide : {duration}")
 
     logger.info(
-        "[STORY-MUSIC] rendu vérifié h264/aac %.2fs, start=%.2fs, %s octets",
-        float(duration), start, int(probe.get("size") or output_path.stat().st_size),
+        "[MUSIC-VIDEO] rendu %s vérifié h264/aac %.2fs, start=%.2fs, %s octets",
+        label, float(duration), start, int(probe.get("size") or output_path.stat().st_size),
     )
     return {"probe": probe, "duration": float(duration), "start_time_ms": int(start * 1000)}
 

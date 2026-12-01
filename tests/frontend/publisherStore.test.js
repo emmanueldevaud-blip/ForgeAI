@@ -193,7 +193,7 @@ class PublisherStore {
   }
 
   setStep(step) {
-    const validSteps = ['media', 'adjust', 'compose', 'caption', 'preview', 'publish'];
+    const validSteps = ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'];
     if (validSteps.includes(step)) {
       this.ui.currentStep = step;
       this._notify();
@@ -202,8 +202,8 @@ class PublisherStore {
 
   _formatSteps() {
     const format = this.draft?.format || 'post';
-    if (format === 'post') return ['media', 'adjust', 'caption', 'preview', 'publish'];
-    return ['media', 'adjust', 'compose', 'caption', 'preview', 'publish'];
+    if (format === 'post' || format === 'carousel') return ['media', 'adjust', 'music', 'caption', 'preview', 'publish'];
+    return ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'];
   }
 
   nextStep() {
@@ -379,10 +379,10 @@ async function runTests() {
     assert(store.getState().ui.currentStep === 'caption', 'Prev step should be caption');
   });
 
-  test('post transitions: media->adjust->caption->preview->publish', () => {
+  test('post transitions: media->adjust->music->caption->preview->publish', () => {
     const s = new PublisherStore();
     s.resetDraft('post');
-    const expected = ['media', 'adjust', 'caption', 'preview', 'publish'];
+    const expected = ['media', 'adjust', 'music', 'caption', 'preview', 'publish'];
     assert(s.getState().ui.currentStep === 'media', 'start media');
     for (let i = 1; i < expected.length; i++) {
       s.nextStep();
@@ -393,10 +393,10 @@ async function runTests() {
     assert(s.getState().ui.currentStep === 'publish', 'stays publish');
   });
 
-  test('reel transitions: media->adjust->compose->caption->preview->publish', () => {
+  test('reel transitions: media->adjust->compose->music->caption->preview->publish', () => {
     const s = new PublisherStore();
     s.resetDraft('reel');
-    const expected = ['media', 'adjust', 'compose', 'caption', 'preview', 'publish'];
+    const expected = ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'];
     assert(s.getState().ui.currentStep === 'media', 'start media');
     for (let i = 1; i < expected.length; i++) {
       s.nextStep();
@@ -404,10 +404,10 @@ async function runTests() {
     }
   });
 
-  test('story transitions: media->adjust->compose->caption->preview->publish', () => {
+  test('story transitions: media->adjust->compose->music->caption->preview->publish', () => {
     const s = new PublisherStore();
     s.resetDraft('story');
-    const expected = ['media', 'adjust', 'compose', 'caption', 'preview', 'publish'];
+    const expected = ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'];
     assert(s.getState().ui.currentStep === 'media', 'start media');
     for (let i = 1; i < expected.length; i++) {
       s.nextStep();

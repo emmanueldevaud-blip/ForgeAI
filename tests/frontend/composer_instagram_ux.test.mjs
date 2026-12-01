@@ -179,7 +179,7 @@ console.log('3. Câblage et styles');
   const appSrc = read('src/public/js/app-erp.js');
   assert.match(appSrc, /CommunityManagerCalendarPage\.js\?v=18/, 'import Calendar rafraîchi après correction');
   const swSrc = read('src/public/sw.js');
-  assert.match(swSrc, /forgeai-static-v46/, 'cache static purgé après correction');
+  assert.match(swSrc, /forgeai-static-v47/, 'cache static purgé après correction');
   assert.match(swSrc, /fetch\(request, \{ cache: 'reload' \}\)/, 'revalidation SW sans 304 périmé');
 }
 

@@ -46,7 +46,7 @@ const FORMAT_CONFIG = {
   post: {
     label: 'Publication',
     icon: '📸',
-    steps: ['media', 'adjust', 'music', 'caption', 'preview', 'publish'],
+    steps: ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'],
     maxMedia: 1,
     minMedia: 1,
     allowedTypes: ['photo'],
@@ -661,9 +661,8 @@ export class CommunityPublisherPage {
   _mountComposeEditor() {
     const host = this.element.querySelector('[data-compose-host]');
 
-    // Refonte progressive : Story et Reel partagent le même compose minimal.
-    // Post/Carrousel ne passent pas par compose ; sécurité
-    if (this.format !== 'story' && this.format !== 'reel') {
+    // Story/Reel/Post partagent le compose minimal (overlay/stickers/stats).
+    if (this.format !== 'story' && this.format !== 'reel' && this.format !== 'post') {
       publisherStore.nextStep();
       return;
     }

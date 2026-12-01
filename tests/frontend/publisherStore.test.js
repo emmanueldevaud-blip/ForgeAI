@@ -202,7 +202,8 @@ class PublisherStore {
 
   _formatSteps() {
     const format = this.draft?.format || 'post';
-    if (format === 'post' || format === 'carousel') return ['media', 'adjust', 'music', 'caption', 'preview', 'publish'];
+    if (format === 'post') return ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'];
+    if (format === 'carousel') return ['media', 'adjust', 'music', 'caption', 'preview', 'publish'];
     return ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'];
   }
 
@@ -379,10 +380,10 @@ async function runTests() {
     assert(store.getState().ui.currentStep === 'caption', 'Prev step should be caption');
   });
 
-  test('post transitions: media->adjust->music->caption->preview->publish', () => {
+  test('post transitions: media->adjust->compose->music->caption->preview->publish', () => {
     const s = new PublisherStore();
     s.resetDraft('post');
-    const expected = ['media', 'adjust', 'music', 'caption', 'preview', 'publish'];
+    const expected = ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'];
     assert(s.getState().ui.currentStep === 'media', 'start media');
     for (let i = 1; i < expected.length; i++) {
       s.nextStep();
@@ -436,7 +437,7 @@ async function runTests() {
     s.nextStep();
     s.nextStep();
     s.nextStep();
-    assert(s.getState().ui.currentStep === 'caption', 'should be caption after 3');
+    assert(s.getState().ui.currentStep === 'music', 'should be music after 3');
   });
 
   test('format switch resets design but keeps media', () => {

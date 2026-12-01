@@ -30,7 +30,8 @@ function deepEq(a, b) {
 }
 
 const EXPECTED_STORY_STEPS = ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'];
-const EXPECTED_MEDIA_MUSIC_STEPS = ['media', 'adjust', 'music', 'caption', 'preview', 'publish'];
+const EXPECTED_POST_STEPS = ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'];
+const EXPECTED_CAROUSEL_STEPS = ['media', 'adjust', 'music', 'caption', 'preview', 'publish'];
 const LEGACY_STORY_STEPS = ['media', 'adjust', 'compose', 'caption', 'preview', 'publish'];
 const LEGACY_5_STEPS = ['media', 'adjust', 'caption', 'preview', 'publish'];
 
@@ -44,10 +45,10 @@ const LEGACY_5_STEPS = ['media', 'adjust', 'caption', 'preview', 'publish'];
   check('T1: FORMAT_CONFIG store — story', deepEq(extractSteps(storeSrc, 'story'), EXPECTED_STORY_STEPS));
   check('T1: FORMAT_CONFIG page — reel avec music', deepEq(extractSteps(pageSrc, 'reel'), EXPECTED_STORY_STEPS));
   check('T1: FORMAT_CONFIG store — reel avec music', deepEq(extractSteps(storeSrc, 'reel'), EXPECTED_STORY_STEPS));
-  check('T1: FORMAT_CONFIG page — post avec music', deepEq(extractSteps(pageSrc, 'post'), EXPECTED_MEDIA_MUSIC_STEPS));
-  check('T1: FORMAT_CONFIG page — carousel avec music', deepEq(extractSteps(pageSrc, 'carousel'), EXPECTED_MEDIA_MUSIC_STEPS));
-  check('T1: FORMAT_CONFIG store — post avec music', deepEq(extractSteps(storeSrc, 'post'), EXPECTED_MEDIA_MUSIC_STEPS));
-  check('T1: FORMAT_CONFIG store — carousel avec music', deepEq(extractSteps(storeSrc, 'carousel'), EXPECTED_MEDIA_MUSIC_STEPS));
+  check('T1: FORMAT_CONFIG page — post avec compose+music', deepEq(extractSteps(pageSrc, 'post'), EXPECTED_POST_STEPS));
+  check('T1: FORMAT_CONFIG page — carousel avec music', deepEq(extractSteps(pageSrc, 'carousel'), EXPECTED_CAROUSEL_STEPS));
+  check('T1: FORMAT_CONFIG store — post avec compose+music', deepEq(extractSteps(storeSrc, 'post'), EXPECTED_POST_STEPS));
+  check('T1: FORMAT_CONFIG store — carousel avec music', deepEq(extractSteps(storeSrc, 'carousel'), EXPECTED_CAROUSEL_STEPS));
   check('T1: STEP_META music', /music:\s*\{\s*label:\s*'Musique',\s*icon:\s*'🎵'\s*\}/.test(pageSrc));
   check('T1: _getStepContent case music', /case 'music':\s*return '<div class="publisher-music-host" data-music-host><\/div>'/.test(pageSrc));
   check('T1: _bindStepEvents case music', /case 'music':\s*this\._mountMusicStep\(\);/.test(pageSrc));

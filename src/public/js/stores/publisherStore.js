@@ -17,7 +17,7 @@ export const FORMAT_CONFIG = {
   post: {
     label: 'Publication',
     icon: '📸',
-    steps: ['media', 'adjust', 'music', 'caption', 'preview', 'publish'],
+    steps: ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'],
     maxMedia: 1,
     minMedia: 1,
     allowedTypes: ['photo'],

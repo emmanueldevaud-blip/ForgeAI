@@ -276,6 +276,131 @@ def _ensure_garmin_hashtag(value: str | None) -> str:
     return text
 
 
+def _garmin_content_from_stats(stats: dict[str, str]) -> str:
+    parts = [stats.get("distance"), stats.get("duree"), stats.get("denivele")]
+    parts = [p for p in parts if p]
+    return " - ".join(parts)
+
+
+def _ensure_garmin_publication_hashtags(value: str | None) -> str:
+    required = ["#jepepagtrail", "#garmin", "#garminfrance"]
+    existing = (value or "").replace(";", " ").split()
+    seen = set()
+    ordered: list[str] = []
+    for tag in existing + required:
+        t = tag.strip()
+        if not t:
+            continue
+        if not t.startswith("#"):
+            t = "#" + t
+        key = t.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        ordered.append(t)
+    # Keep required tags present; preserve user extras at end.
+    return " ".join(ordered)
+
+
+def _build_garmin_ai_title(activity: SportActivity | None) -> str:
+    if activity is None:
+        return "Sortie Garmin"
+    name = (getattr(activity, "activity_name", None) or "").strip()
+    sport = (getattr(activity, "sport_type", None) or "Sortie").strip()
+    dist = getattr(activity, "distance_m", None)
+    elev = getattr(activity, "elevation_gain_m", None)
+    dur = _format_duration(_moving_time_seconds(activity))
+    bits = []
+    if dist:
+        bits.append(f"{dist / 1000:.1f} km")
+    if elev:
+        bits.append(f"{int(elev)} m D+")
+    if dur:
+        bits.append(dur)
+    if name and len(name) <= 60:
+        return name
+    if bits:
+        return f"{sport} - {' / '.join(bits[:2])}"
+    return sport or "Sortie Garmin"
+
+
+def _ensure_garmin_publication_design(design: dict, stats: dict[str, str]) -> dict:
+    """Ajoute sticker #jepepagtrail + overlay stats transparent fun + logo GARMIN."""
+    d = dict(design or {})
+    elements = [e for e in (d.get("elements") or []) if isinstance(e, dict)]
+
+    def upsert(el: dict):
+        eid = el.get("id")
+        for i, existing in enumerate(elements):
+            if existing.get("id") == eid:
+                elements[i] = {**existing, **el}
+                return
+        elements.append(el)
+
+    upsert({
+        "id": "garmin-sticker-jepepagtrail",
+        "type": "text",
+        "content": "#jepepagtrail",
+        "x": 540, "y": 280,
+        "font": "Montserrat", "size": 44, "color": "#FFFFFF",
+        "bold": True, "italic": False, "underline": False,
+        "align": "center", "opacity": 0.95,
+        "stroke": {"color": "#000000", "width": 4},
+        "background": "transparent",
+        "rotation": 0,
+        "w": 420, "h": 64,
+    })
+
+    # Stats overlay transparent - fun writing
+    base_y = 1320
+    stat_specs = [
+        ("garmin-stat-distance", "DISTANCE", stats.get("distance", "")),
+        ("garmin-stat-duree", "DURÉE", stats.get("duree", "")),
+        ("garmin-stat-denivele", "DÉNIVELÉ", stats.get("denivele", "")),
+    ]
+    for i, (eid, label, value) in enumerate(stat_specs):
+        if not value:
+            continue
+        y = base_y + i * 150
+        upsert({
+            "id": eid,
+            "type": "text",
+            "content": f"{label}\n{value}",
+            "x": 540, "y": y,
+            "font": "Montserrat", "size": 54, "color": "#FFFFFF",
+            "bold": True, "italic": False, "underline": False,
+            "align": "center", "opacity": 0.98,
+            "stroke": {"color": "#000000", "width": 5},
+            "background": "transparent",
+            "rotation": 0,
+            "w": 700, "h": 120,
+        })
+
+    upsert({
+        "id": "garmin-logo",
+        "type": "text",
+        "content": "GARMIN",
+        "x": 540, "y": 1760,
+        "font": "Montserrat", "size": 34, "color": "#FFFFFF",
+        "bold": True, "italic": False, "underline": False,
+        "align": "center", "opacity": 0.85,
+        "stroke": {"color": "#000000", "width": 3},
+        "background": "transparent",
+        "rotation": 0,
+        "letterSpacing": 6,
+        "w": 260, "h": 50,
+    })
+
+    d["elements"] = elements
+    d["garmin_publication_overlay"] = {
+        "version": 1,
+        "distance": stats.get("distance"),
+        "duree": stats.get("duree"),
+        "denivele": stats.get("denivele"),
+    }
+    return d
+
+
 def _sport_stats_from_activity(activity: SportActivity | None) -> dict[str, str]:
     if activity is None:
         return {}
@@ -658,6 +783,10 @@ class CommunityManagerStudioService:
         # une musique sélectionnée alors que le rendu n'a aucune source audio.
         if _is_sport_publication(publication):
             publication = await self._ensure_sport_defaults(publication, persist_overlay=False)
+            # Garmin Publication (post) : appliquer les defaults demandés même si l'IA
+            # a déjà rempli titre/contenu/hashtags lors de la génération calendrier.
+            if getattr(entry, "source", None) == "garmin" and (data.visual_type or "photo") in ("photo", "post"):
+                publication = await self._apply_garmin_publication_defaults(publication, force=True)
             if data.photo_id:
                 publication = await self._refresh_ig_music(publication)
             await self.db.commit()
@@ -717,23 +846,9 @@ class CommunityManagerStudioService:
         # Une réponse IA non parsée peut être stockée en JSON brut : afficher le
         # texte lisible (ce qui sera réellement publié). Non commité : la
         # correction durable passe par l'enregistrement du formulaire.
-        # Pour les publications sportives V2 (depuis calendrier) : garantir les elements
-        # graphiques sport_stats (Garmin -> design). Pour V1 (depuis activité directe),
-        # n'ajouter les stats que si un design existe déjà.
+        # Garantir les defaults sport/Garmin (overlay, stats, audio) pour l'éditeur.
         if _is_sport_publication(pub):
-            is_v2 = getattr(pub, "created_from", None) == "calendar"
-            has_design = isinstance(pub.design, dict) and pub.design
-            if is_v2 or has_design:
-                design0 = pub.design if isinstance(pub.design, dict) else {}
-                design = dict(design0)
-                activity = await self._get_activity_for_publication(pub)
-                new_stats = _sport_stats_elements_to_add(design, activity)
-                if new_stats:
-                    design["elements"] = [
-                        element for element in (design.get("elements") or [])
-                        if not (isinstance(element, dict) and element.get("type") == "sport_stats")
-                    ] + new_stats
-                    pub.design = design
+            pub = await self._ensure_sport_defaults(pub, persist_overlay=False)
         cleaned_content = clean_caption_text(pub.content)
         if cleaned_content and cleaned_content != pub.content:
             pub.content = cleaned_content
@@ -1604,6 +1719,34 @@ class CommunityManagerStudioService:
         ).scalars().all()
         return build_editorial_brief(activity, len(photos) or (1 if pub.photo_id else 0), previous)
 
+    async def _apply_garmin_publication_defaults(self, pub: SportPublication, force: bool = False) -> SportPublication:
+        """Applique les defaults Garmin Publication demandés (post/carrousel photo)."""
+        activity = await self._get_activity_for_publication(pub)
+        if activity is None:
+            return pub
+
+        stats = _sport_stats_from_activity(activity)
+        if force or not (pub.title or "").strip():
+            pub.title = _build_garmin_ai_title(activity)
+        if force or not (pub.content or "").strip():
+            pub.content = _garmin_content_from_stats(stats)
+        pub.hashtags = _ensure_garmin_publication_hashtags(pub.hashtags)
+
+        design = dict(pub.design or {})
+        design = _ensure_garmin_publication_design(design, stats)
+        # Musique auto entraînante
+        try:
+            from app.services.community_manager.audio import select_track, normalize_audio_config
+            current_audio = design.get("audio") if isinstance(design.get("audio"), dict) else {}
+            if force or not current_audio.get("track_id"):
+                picked = select_track(activity=activity, tone="epique", existing=None, force=True)
+                design["audio"] = normalize_audio_config(picked)
+        except Exception:
+            logger.exception("[CM-STUDIO] Auto-music Garmin failed for pub %s", pub.id)
+        pub.design = design
+        await self.db.flush()
+        return pub
+
     async def _ensure_sport_defaults(self, pub: SportPublication, persist_overlay: bool = True) -> SportPublication:
         """Pour les publications sportives : overlay stats sur la photo + choix audio (intelligent/aléatoire)."""
         if not _is_sport_publication(pub):
@@ -1612,9 +1755,43 @@ class CommunityManagerStudioService:
         activity = await self._get_activity_for_publication(pub)
         stats = _sport_stats_from_activity(activity)
 
-        # Les publications Garmin suivent une règle éditoriale déterministe :
-        # le titre Garmin, puis uniquement le lieu connu et #trailrunning.
-        if activity is not None:
+        design0 = pub.design if isinstance(pub.design, dict) else {}
+        design = dict(design0)
+        is_garmin_post = bool(
+            activity is not None
+            and (pub.visual_type or "photo") in ("photo", "post", "")
+            and getattr(pub, "visual_type", None) != "reel"
+        )
+
+        if activity is not None and is_garmin_post:
+            # Parcours Publication Garmin : defaults demandés.
+            if not (pub.title or "").strip():
+                pub.title = _build_garmin_ai_title(activity)
+            if not (pub.content or "").strip():
+                pub.content = _garmin_content_from_stats(stats)
+            pub.hashtags = _ensure_garmin_publication_hashtags(pub.hashtags)
+            design = _ensure_garmin_publication_design(design, stats)
+            # Musique auto entraînante si absente
+            try:
+                from app.services.community_manager.audio import select_track, normalize_audio_config
+                current_audio = design.get("audio") if isinstance(design.get("audio"), dict) else {}
+                if not current_audio.get("track_id"):
+                    picked = select_track(activity=activity, tone="epique", existing=None, force=True)
+                    design["audio"] = normalize_audio_config(picked)
+            except Exception:
+                logger.exception("[CM-STUDIO] Auto-music Garmin failed for pub %s", pub.id)
+            from app.services.sport_editorial_engine import build_editorial_brief
+            carousel = design.get("carousel") if isinstance(design.get("carousel"), list) else []
+            brief = build_editorial_brief(activity, len(carousel) or (1 if pub.photo_id else 0))
+            existing_engine = design.get("editorial_engine") if isinstance(design.get("editorial_engine"), dict) else {}
+            if existing_engine.get("style"):
+                brief["style"] = existing_engine["style"]
+                brief["direction"]["primary"] = brief["style"]
+            design["editorial_engine"] = brief
+            pub.design = design
+        elif activity is not None:
+            # Les publications Garmin suivent une règle éditoriale déterministe :
+            # le titre Garmin, puis uniquement le lieu connu et #trailrunning.
             caption_title, caption_hashtags = _garmin_caption(activity, pub.title)
             pub.title = caption_title
             # Le contenu IA ou sa version éditée par l'utilisateur doit rester
@@ -1622,10 +1799,7 @@ class CommunityManagerStudioService:
             if not pub.hashtags:
                 pub.hashtags = _ensure_garmin_hashtag(caption_hashtags)
 
-        # Injection des elements graphiques sport_stats (distance / denivele / duree) depuis l'activite Garmin
-        design0 = pub.design if isinstance(pub.design, dict) else {}
-        design = dict(design0)
-        if activity is not None:
+            # Injection des elements graphiques sport_stats (distance / denivele / duree) depuis l'activite Garmin
             from app.services.sport_editorial_engine import build_editorial_brief
             carousel = design.get("carousel") if isinstance(design.get("carousel"), list) else []
             brief = build_editorial_brief(
@@ -1638,13 +1812,12 @@ class CommunityManagerStudioService:
                 brief["style"] = existing_engine["style"]
                 brief["direction"]["primary"] = brief["style"]
             design["editorial_engine"] = brief
-        new_stats = _sport_stats_elements_to_add(design, activity)
-        if new_stats:
-            design["elements"] = [
-                element for element in (design.get("elements") or [])
-                if not (isinstance(element, dict) and element.get("type") == "sport_stats")
-            ] + new_stats
-        if activity is not None:
+            new_stats = _sport_stats_elements_to_add(design, activity)
+            if new_stats:
+                design["elements"] = [
+                    element for element in (design.get("elements") or [])
+                    if not (isinstance(element, dict) and element.get("type") == "sport_stats")
+                ] + new_stats
             pub.design = design
 
         # Overlay stats sur la photo (durée, dénivelé, km) - appliqué systématiquement

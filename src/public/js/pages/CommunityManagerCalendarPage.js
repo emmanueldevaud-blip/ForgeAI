@@ -360,8 +360,8 @@ export class CommunityManagerCalendarPage {
     }
 
     if (pubId) {
-      // Publication existante : déterminer le format depuis le type de contenu
-      const format = source === 'garmin' ? 'story' : 'post';
+      // Publication existante : Garmin ouvre le parcours Publication validé.
+      const format = 'post';
       this._openPublisher({ pubId, format });
       return;
     }
@@ -384,29 +384,21 @@ export class CommunityManagerCalendarPage {
         effectiveStatus = 'planifié';
       }
 
-      // Pour les activités Garmin, créer un StoryDraft (via Story Studio)
-      // Pour les autres, créer un brouillon Studio (Post/Reel)
+      // Garmin : ouvrir le parcours Publication (post) validé, pré-rempli.
       if (source === 'garmin') {
         if (!sourceActivityId) {
           throw new Error('Activité Garmin non liée à cette entrée de calendrier');
         }
-        // Récupérer les photos suggérées pour cette activité
-        // Lot 0 (A03) : suggestions ciblées par activity_id (jamais null).
-        const photoRes = await getSuggestedPhotosForActivity(sourceActivityId, 20);
-        const photoIds = (Array.isArray(photoRes) ? photoRes : (photoRes?.items || [])).map(p => p.id);
-        if (photoIds.length === 0) {
-          throw new Error('Aucune photo disponible pour cette activité Garmin');
-        }
-        const res = await createStoryDraft({
-          activity_id: sourceActivityId,
-          photo_ids: photoIds,
+        const res = await createStudioDraftFromCalendar({
           calendar_entry_id: entryId,
+          styles: ['stats'],
+          visual_type: 'photo',
         });
-        this.loading = false;
-        if (!res?.id) {
-          throw new Error(res?.detail || 'Création du brouillon Story impossible.');
+        if (!res?.publication_id) {
+          throw new Error(res?.detail || 'Création du brouillon impossible.');
         }
-        this._openPublisher({ draftId: res.id });
+        this.loading = false;
+        this._openPublisher({ pubId: res.publication_id, format: 'post', garminActivityId: sourceActivityId });
       } else {
         const res = await createStudioDraftFromCalendar({
           calendar_entry_id: entryId,
@@ -416,6 +408,7 @@ export class CommunityManagerCalendarPage {
         if (!res?.publication_id) {
           throw new Error(res?.detail || 'Création du brouillon impossible.');
         }
+        this.loading = false;
         this._openPublisher({ pubId: res.publication_id, format: 'post' });
       }
       this._loadMonth();

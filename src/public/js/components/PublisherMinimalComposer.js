@@ -112,6 +112,7 @@ function buildBrandSticker() {
 const FORMATS = {
   story: { width: 1080, height: 1920, type: 'story_916', platform: 'instagram' },
   reel: { width: 1080, height: 1920, type: 'reel_916', platform: 'instagram' },
+  post: { width: 1080, height: 1350, type: 'post_45', platform: 'instagram' },
 };
 
 /** Identifiant photo numérique, compatible avec les ids préfixés `photo_`. */
@@ -348,7 +349,8 @@ export function buildReelDesign(existingDesign = {}, text = '', layersByMedia = 
 
 export class PublisherMinimalComposer {
   constructor(options = {}) {
-    this.format = options.format === 'story' ? 'story' : 'reel';
+    const fmt = options.format;
+    this.format = (fmt === 'story' || fmt === 'reel' || fmt === 'post') ? fmt : 'reel';
     this.onBack = options.onBack || (() => {});
     this.element = null;
     this.activeIndex = 0;
@@ -404,7 +406,7 @@ export class PublisherMinimalComposer {
   /** Calques déjà présents dans le design d'un média (utile au retour arrière). */
   _currentLayers(index = this.activeIndex) {
     const draft = publisherStore.draft || {};
-    const elements = this.format === 'story'
+    const elements = (this.format === 'story' || this.format === 'post')
       ? draft.design?.designDocuments?.[index]?.elements || []
       : (draft.design?.designDocuments?.[index]?.elements
         || (index === 0 ? draft.design?.elements || [] : []));
@@ -463,7 +465,7 @@ export class PublisherMinimalComposer {
 
   /** Barre haute façon Story Instagram : texte et stickers, Story seulement. */
   _renderToolbar() {
-    if (this.format !== 'story' || !this._activeMedia()) return '';
+    if ((this.format !== 'story' && this.format !== 'post') || !this._activeMedia()) return '';
     const full = !this._hasLayerSlot();
     return `<div class="pmc-toolbar" data-pmc-toolbar role="toolbar" aria-label="Outils Story">
         <button type="button" class="pmc-tool-btn pmc-tool-btn--text" data-action="pmc-tool-text"
@@ -477,7 +479,7 @@ export class PublisherMinimalComposer {
 
   /** Palette locale : émojis, @, #, date et heure — jamais d'éditeur lourd. */
   _renderStickerPalette() {
-    if (this.format !== 'story' || !this._activeMedia()) return '';
+    if ((this.format !== 'story' && this.format !== 'post') || !this._activeMedia()) return '';
     const full = !this._hasLayerSlot();
     const emojis = EMOJI_STICKERS.map((value) => `
       <button type="button" class="pmc-sticker-btn pmc-sticker-btn--emoji" data-sticker="emoji"
@@ -497,13 +499,35 @@ export class PublisherMinimalComposer {
       </div>`;
   }
 
+  _renderGarminOverlay() {
+    const design = publisherStore.draft?.design || {};
+    const overlay = design.garmin_publication_overlay;
+    if (!overlay) return '';
+    const stats = [
+      { label: 'DISTANCE', value: overlay.distance },
+      { label: 'DURÉE', value: overlay.duree },
+      { label: 'DÉNIVELÉ', value: overlay.denivele },
+    ].filter((s) => s.value);
+    if (!stats.length) return '';
+    const rows = stats.map((s) => `
+      <div style="text-align:center;margin:10px 0;">
+        <div style="font:700 11px/1.1 Montserrat,Arial,sans-serif;letter-spacing:1.5px;color:rgba(255,255,255,.9);text-shadow:0 2px 6px rgba(0,0,0,.7);">${esc(s.label)}</div>
+        <div style="font:800 28px/1.15 'Baloo 2','Montserrat',Arial,sans-serif;color:#fff;text-shadow:0 3px 10px rgba(0,0,0,.75),0 0 2px rgba(0,0,0,.9);">${esc(String(s.value))}</div>
+      </div>`).join('');
+    return `<div class="pmc-garmin-overlay" data-pmc-garmin-overlay aria-label="Statistiques Garmin"
+      style="position:absolute;left:0;right:0;bottom:8%;z-index:5;pointer-events:none;padding:0 24px;display:flex;flex-direction:column;align-items:center;">
+      ${rows}
+      <div style="margin-top:8px;font:800 13px/1 Montserrat,Arial,sans-serif;letter-spacing:4px;color:rgba(255,255,255,.88);text-shadow:0 2px 6px rgba(0,0,0,.7);">GARMIN</div>
+    </div>`;
+  }
+
   _renderStage() {
     const item = this._activeMedia();
     if (!item) return '<div class="pmc-empty">Aucun média sélectionné</div>';
     if (item.type === 'video') {
-      return `<video class="pmc-media" src="${esc(item.url)}" poster="${esc(item.thumbnail_url)}" muted playsinline controls preload="metadata"></video>`;
+      return `<video class="pmc-media" src="${esc(item.url)}" poster="${esc(item.thumbnail_url)}" muted playsinline controls preload="metadata"></video>${this._renderGarminOverlay()}`;
     }
-    return `<img class="pmc-media" src="${esc(item.url || item.thumbnail_url)}" alt="Média à composer">`;
+    return `<img class="pmc-media" src="${esc(item.url || item.thumbnail_url)}" alt="Média à composer">${this._renderGarminOverlay()}`;
   }
 
   /**
@@ -529,7 +553,7 @@ export class PublisherMinimalComposer {
       // affichées en CSS. Ainsi un changement de sélection n'a pas à reconstruire
       // le DOM (le focus du texte reste intact). Le Reel est exclu : son rendu
       // vidéo FFmpeg n'intègre pas les éléments texte du design.
-      const handles = this.format === 'story'
+      const handles = (this.format === 'story' || this.format === 'post')
         ? `<span class="pmc-move-handle" data-pmc-move contenteditable="false" aria-hidden="true"></span>`
           + CORNERS.map((corner) => `<span class="pmc-handle pmc-handle--${corner}" data-pmc-handle data-corner="${corner}" contenteditable="false" aria-hidden="true"></span>`).join('')
         : '';
@@ -548,7 +572,7 @@ export class PublisherMinimalComposer {
   _renderStyleRow() {
     // Le rendu final d'un Reel (FFmpeg) n'honore pas les éléments texte : on
     // évite de proposer des outils dont l'effet ne serait visible qu'en aperçu.
-    if (this.format !== 'story') return '';
+    if ((this.format !== 'story' && this.format !== 'post')) return '';
     const style = normalizeStyle(this.layers[this.activeLayerIndex]?.style);
     const swatches = COLOR_SWATCHES.map((color) => `
       <button type="button" class="pmc-swatch${style.color === color ? ' active' : ''}"
@@ -870,7 +894,7 @@ export class PublisherMinimalComposer {
 
   /** Applique un outil de style au calque actif et écrit le design. */
   _applyStyle(key, value) {
-    if (this.format !== 'story') return;
+    if ((this.format !== 'story' && this.format !== 'post')) return;
     const layer = this.layers[this.activeLayerIndex];
     if (!layer) return;
     const style = normalizeStyle(layer.style);
@@ -921,7 +945,7 @@ export class PublisherMinimalComposer {
 
   /** Déplacement du texte actif : conversion écran → design v2, puis persistance. */
   _startMove(event, node) {
-    if (this.format !== 'story') return;
+    if ((this.format !== 'story' && this.format !== 'post')) return;
     const layer = this.layers[this.activeLayerIndex];
     const stage = this.element?.querySelector?.('[data-pmc-stage]');
     const rect = stage?.getBoundingClientRect?.();
@@ -949,7 +973,7 @@ export class PublisherMinimalComposer {
 
   /** Poignée d'angle du texte : taille par la distance, rotation par l'angle. */
   _startTransform(event, node) {
-    if (this.format !== 'story') return;
+    if ((this.format !== 'story' && this.format !== 'post')) return;
     const layer = this.layers[this.activeLayerIndex];
     if (!layer || !event) return;
     event.preventDefault?.();
@@ -1009,7 +1033,7 @@ export class PublisherMinimalComposer {
 
   /** Ouvre/ferme les outils et le placeholder, comme la palette de stickers. */
   _toggleTextTools(open = !this.textToolsOpen) {
-    if (this.format !== 'story') return;
+    if ((this.format !== 'story' && this.format !== 'post')) return;
     const next = Boolean(open);
     if (this.textToolsOpen === next) return;
     this.textToolsOpen = next;
@@ -1019,7 +1043,7 @@ export class PublisherMinimalComposer {
 
   /** Ouvre/ferme la palette sans toucher au texte en cours d'édition. */
   _toggleStickers(open = !this.stickersOpen) {
-    if (this.format !== 'story') return;
+    if ((this.format !== 'story' && this.format !== 'post')) return;
     this.stickersOpen = Boolean(open);
     const palette = this.element?.querySelector?.('[data-pmc-sticker-palette]');
     if (palette) palette.hidden = !this.stickersOpen;
@@ -1031,7 +1055,7 @@ export class PublisherMinimalComposer {
 
   /** Un sticker est un simple calque texte avec style de pastille claire. */
   _addSticker(kind, value) {
-    if (this.format !== 'story') return false;
+    if ((this.format !== 'story' && this.format !== 'post')) return false;
     const text = stickerText(kind, value);
     if (!text) return false;
     // Le curseur doit arriver APRÈS le préfixe saisi, sinon la première lettre
@@ -1137,7 +1161,7 @@ export class PublisherMinimalComposer {
   }
 
   _ensureBrandSticker(layers) {
-    if (this.format !== 'story') return layers;
+    if ((this.format !== 'story' && this.format !== 'post')) return layers;
     if (this.brandDismissed) return layers;
     if (!this._media().length) return layers;
     // Le sticker ne prend jamais l'une des 3 places de texte de l'utilisateur.
@@ -1163,7 +1187,7 @@ export class PublisherMinimalComposer {
   /** Écrit le design v2 depuis l'état en mémoire (déjà resynchronisé). */
   _writeDesign({ persistBrand = false } = {}) {
     const media = this._media();
-    if (this.format === 'story' && persistBrand) {
+    if ((this.format === 'story' || this.format === 'post') && persistBrand) {
       const ensuredActive = this._ensureBrandSticker(this.layers);
       if (ensuredActive !== this.layers) {
         this.layers = ensuredActive;
@@ -1172,7 +1196,7 @@ export class PublisherMinimalComposer {
     }
     const perMedia = media.map((_, index) => {
       let layers = index === this.activeIndex ? this.layers : (this.mediaLayers[index] || []);
-      if (this.format === 'story' && persistBrand) {
+      if ((this.format === 'story' || this.format === 'post') && persistBrand) {
         const ensured = this._ensureBrandSticker(layers);
         if (ensured !== layers) {
           layers = ensured;
@@ -1186,7 +1210,7 @@ export class PublisherMinimalComposer {
     });
     const active = perMedia[this.activeIndex] || [];
 
-    if (this.format === 'story') {
+    if ((this.format === 'story' || this.format === 'post')) {
       const { slides, designDocuments } = buildStoryDesign(media, '', perMedia);
       publisherStore.updateStorySlides(slides, designDocuments);
     } else {

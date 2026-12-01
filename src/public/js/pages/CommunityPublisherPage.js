@@ -148,6 +148,7 @@ export class CommunityPublisherPage {
     this.adjustEditor = null; // PublisherPostEditor (recadrage / réorganisation)
     this.musicStep = null; // Étape Musique (Story)
     this.storyPlatforms = ['instagram']; // Destinations Story : Instagram, Facebook ou les deux
+    this.publishPlatforms = ['instagram']; // Destinations Publication/Reel : même sélecteur que la Story
     this.currentStep = 'media';
     this.loading = false;
     this.error = null;
@@ -754,13 +755,14 @@ export class CommunityPublisherPage {
 
   _mountPublish() {
     const host = this.element.querySelector('[data-publish-host]');
-    const storyStatus = this.format === 'story' ? this._storyPublishStatus() : null;
-    const storyPlatforms = this.format === 'story'
-      ? (this.storyPlatforms || ['instagram'])
-      : null;
     // Lot 1 / A05 : le carrousel ne peut pas encore être publié sans conteneur
     // album Meta ; on désactive le bouton et on explique pourquoi.
     const carouselBlocked = this.format === 'carousel';
+    const storyStatus = this.format === 'story' ? this._storyPublishStatus() : null;
+    // Lot 3 (adaptation Publication/Reel via le parcours Story validé) : la
+    // destination (Instagram/Facebook) est partagée avec la Story ; le carrousel
+    // reste non publiable (bloqué côté service et UI).
+    const storyPlatforms = carouselBlocked ? null : (this.storyPlatforms || ['instagram']);
     const draft = publisherStore.draft;
     const caption = draft.caption || {};
     const shortCaption = (value) => value
@@ -1106,7 +1108,8 @@ export class CommunityPublisherPage {
     }
     this._pendingPublishJobIds = null;
     const labels = { instagram: 'Instagram', facebook: 'Facebook' };
-    const targets = (this.storyPlatforms || ['instagram']).map((key) => labels[key] || key);
+    const platforms = this._selectedPublishPlatforms();
+    const targets = (platforms.length ? platforms : ['instagram']).map((key) => labels[key] || key);
     this._showToast(`Publié sur ${targets.join(' + ')} !`);
     return true;
   }
@@ -1127,6 +1130,21 @@ export class CommunityPublisherPage {
       .map((input) => input.value)
       .filter((value) => value === 'instagram' || value === 'facebook');
     return checked.length ? checked : (this.storyPlatforms || ['instagram']);
+  }
+
+  /**
+   * Lot 3 (adaptation Publication/Reel via le parcours Story validé) : même
+   * sélecteur de destination (Instagram/Facebook) que la Story, lues au clic
+   * « Publier ». Publication et Reel réutilisent donc la même logique de cible
+   * que la Story validée.
+   */
+  _selectedPublishPlatforms() {
+    const checked = [...(this.element?.querySelectorAll?.('[data-story-platforms] input:checked') || [])]
+      .map((input) => input.value)
+      .filter((value) => value === 'instagram' || value === 'facebook');
+    if (checked.length) return checked;
+    const fallback = this.storyPlatforms || this.publishPlatforms;
+    return Array.isArray(fallback) && fallback.length ? fallback : ['instagram'];
   }
 
   async _publish() {
@@ -1155,7 +1173,9 @@ export class CommunityPublisherPage {
         btn.textContent = 'Publication…';
       }
 
-      const platforms = this.format === 'story' ? this._selectedStoryPlatforms() : ['instagram'];
+      const platforms = this.format === 'story'
+        ? this._selectedStoryPlatforms()
+        : this._selectedPublishPlatforms();
       this.storyPlatforms = platforms;
 
       // Préflight Meta : sans compte connecté, aucun job ne peut aboutir. On

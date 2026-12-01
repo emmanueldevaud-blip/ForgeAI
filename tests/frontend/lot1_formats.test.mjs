@@ -179,6 +179,7 @@ const { PublisherDraftService } = new Function(
   assert.match(page, /value="facebook"/, 'case Facebook proposée');
   assert.match(page, /_selectedStoryPlatforms/, 'les cases sont lues au clic Publier');
   assert.match(page, /getMetaSettings/, 'préflight de la Page Facebook');
-  assert.match(page, /const platforms = this\.format === 'story' \? this\._selectedStoryPlatforms\(\) : \['instagram'\]/);
+  assert.match(page, /const platforms = this\.format === 'story'\s*\?\s*this\._selectedStoryPlatforms\(\)\s*:\s*this\._selectedPublishPlatforms\(\);/, 'Publication/Reel réutilisent le sélecteur de destination de la Story');
+  assert.match(page, /_selectedPublishPlatforms\(\)/, 'les destinations Publication/Reel lisent le même sélecteur que la Story');
   console.log('A06 : UI Story propose Instagram, Facebook et les deux avec préflight');
 }

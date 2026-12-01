@@ -2212,6 +2212,8 @@
   right: 0;
   z-index: 35;
   display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: center;
   gap: 8px;
   padding: 8px;

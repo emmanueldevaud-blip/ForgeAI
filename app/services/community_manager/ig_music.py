@@ -408,12 +408,19 @@ async def pick_audio_for_photos(
     if not ids:
         return None
 
-    analyses: list[dict] = []
+    pairs: list[tuple[int, Optional[str]]] = []
     for photo_id in ids:
         image_b64 = await photo_image_b64(db, current_user, photo_id)
-        if not image_b64:
-            continue
-        analysis = await _analyze_photo(image_b64, title, hashtags)
+        if image_b64:
+            pairs.append((photo_id, image_b64))
+
+    async def _maybe_analyze(image_b64: str) -> Optional[dict]:
+        return await _analyze_photo(image_b64, title, hashtags)
+
+    tasks = [asyncio.create_task(_maybe_analyze(b64)) for _, b64 in pairs]
+    results = await asyncio.gather(*tasks, return_exceptions=True) if tasks else []
+    analyses: list[dict] = []
+    for (photo_id, image_b64), analysis in zip(pairs, results):
         if isinstance(analysis, dict):
             analyses.append(analysis)
     if not analyses:

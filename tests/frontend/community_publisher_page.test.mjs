@@ -251,7 +251,8 @@ function makePage() {
       : { status: 'published', jobs: [{ job_id: 'job-3', status: 'done' }] };
   };
   await page._publish();
-  check('T2d: statut encore inconnu -> brouillon conservé', calls.cleared === false);
+  check('T2d: statut encore inconnu -> sortie en arriere-plan + purge store', calls.cleared === true);
+  check('T2d: redirection vers le Community Manager en attente', calls.routerNavigate === '/community-manager');
   await page._publish();
   check('T2d: second clic relance le polling', polls === 2);
   check('T2d: aucun nouvel enfilement de publication', calls.publish === 1);

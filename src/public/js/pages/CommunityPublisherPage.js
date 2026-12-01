@@ -1111,6 +1111,17 @@ export class CommunityPublisherPage {
     return true;
   }
 
+  /**
+   * Persiste les job IDs en attente puis quitte l'étape pour laisser le
+   * Community Manager suivre la publication en arrière-plan (bannière de
+   * statut côté calendrier).
+   */
+  _queuePublishForCommunityManager(jobIds) {
+    try {
+      sessionStorage.setItem('forgeai.publishJobs', JSON.stringify({ jobIds: jobIds || [], at: Date.now() }));
+    } catch { /* stockage indisponible : le suivi CM ne pourra pas relancer */ }
+  }
+
   _selectedStoryPlatforms() {
     const checked = [...(this.element?.querySelectorAll?.('[data-story-platforms] input:checked') || [])]
       .map((input) => input.value)
@@ -1215,6 +1226,17 @@ export class CommunityPublisherPage {
         : (Array.isArray(result?.jobs) ? result.jobs.map((job) => job.job_id).filter(Boolean) : []);
       this._pendingPublishJobIds = jobIds;
       const finished = await this._pollPublishOutcome(jobIds);
+      const waiting = (this._pendingPublishJobIds?.length > 0);
+      if (waiting) {
+        // Publication en arrière-plan : persister les jobs puis quitter
+        // immédiatement l'étape pour laisser le Community Manager suivre le
+        // traitement (redirection vers le calendrier + bannière de statut).
+        this._queuePublishForCommunityManager(jobIds);
+        publisherStore.clear();
+        if (this.onBack) this.onBack();
+        else if (this.router?.navigate) this.router.navigate('/community-manager');
+        return;
+      }
       if (!finished) return;
       publisherStore.clear();
       if (this.onBack) this.onBack();

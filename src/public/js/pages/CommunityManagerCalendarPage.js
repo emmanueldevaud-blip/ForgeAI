@@ -17,12 +17,13 @@ import {
   createStudioDraftFromCalendar,
   getStudioDraft,
   publishStudioDraft,
+  getPublishJobStatus,
   regeneratePublicationContent,
   createStoryDraft,
   getSuggestedPhotosForActivity,
 } from '../services/sportApi.js?v=17';
 import { createStoryStudioPage } from './StoryStudioPage.js?v=3';
-import { createCommunityPublisherPage } from './CommunityPublisherPage.js?v=45';
+import { createCommunityPublisherPage } from './CommunityPublisherPage.js?v=46';
 
 const MONTHS = [
   'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
@@ -67,6 +68,8 @@ export class CommunityManagerCalendarPage {
     this.weekData = {};
     this.canGenerate = false;
     this.canManage = false;
+    this.pendingPublishJobs = [];
+    this.publishJobStatus = null;
   }
 
   async initialize() {
@@ -80,7 +83,63 @@ export class CommunityManagerCalendarPage {
     this.canManage = !!authStore?.authenticated && authStore.hasPermission('community_manager.calendar_generate');
     if (this.view === 'week') await this._loadWeek();
     else await this._loadMonth();
+    await this._drainPendingPublishJobs();
   }
+
+  /**
+   * Reprise des publications en arrière-plan lancées depuis le Publisher :
+   * les job IDs sont persistés par `CommunityPublisherPage` puis relus ici.
+   */
+  _readPendingPublishJobs() {
+    try {
+      const raw = sessionStorage.getItem('forgeai.publishJobs');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      const ids = Array.isArray(parsed?.jobIds) ? parsed.jobIds.filter(Boolean) : [];
+      try { sessionStorage.removeItem('forgeai.publishJobs'); } catch { /* ignore */ }
+      return ids;
+    } catch {
+      return [];
+    }
+  }
+
+  async _drainPendingPublishJobs() {
+    const ids = this._readPendingPublishJobs();
+    if (!ids.length) return;
+    this.pendingPublishJobs = ids;
+    this.publishJobStatus = { ids, status: 'queued', jobs: [] };
+    await this._pollPendingPublishJobs();
+  }
+
+  async _pollPendingPublishJobs(attempts = 15, delayMs = 2000) {
+    const ids = this.pendingPublishJobs;
+    if (!ids?.length) return;
+    const jobs = await Promise.all(ids.map(async (jobId) => {
+      try {
+        return await getPublishJobStatus(jobId);
+      } catch {
+        return { job_id: jobId, status: 'error', error_message: 'Statut indisponible' };
+      }
+    }));
+    const failed = jobs.find((job) => ['failed', 'cancelled', 'error'].includes(job?.status));
+    const done = jobs.length > 0 && jobs.every((job) => job?.status === 'done');
+    this.publishJobStatus = { ids, status: failed ? 'failed' : (done ? 'done' : 'queued'), jobs, error: failed?.error_message || null };
+    if (failed) {
+      this.render();
+      return;
+    }
+    if (!done && attempts > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      await this._pollPendingPublishJobs(attempts - 1, delayMs);
+      return;
+    }
+    if (done) {
+      this.pendingPublishJobs = [];
+      if (this.view === 'month') await this._loadMonth();
+      else await this._loadWeek();
+    }
+  }
+
 
   _today() {
     const now = new Date();
@@ -413,6 +472,10 @@ export class CommunityManagerCalendarPage {
       </div>
 
       ${this.error ? `<div class="alert alert-error">${this.error}</div>` : ''}
+
+      ${this.pendingPublishJobs?.length ? `
+        <div class="alert alert-warning">Publication en cours · suivi du job côté Community Manager${this.publishJobStatus?.status === 'failed' ? ' · échec du job' : ''}.</div>
+      ` : ''}
 
       <div class="calendar-nav">
         <button class="btn btn-secondary" data-action="prev"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>

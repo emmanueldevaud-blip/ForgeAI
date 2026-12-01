@@ -1006,6 +1006,13 @@ async def get_story_draft(
     return StoryDraftResponse.model_validate(draft)
 
 
+# Cache TTL des propositions musicales Story (réponses IA/catalogue) : les
+# réouvertures de l'étape Musique doivent être quasi instantanées. Clé :
+# (user, photo_ids triés, titre, hashtags).
+_STORY_PROPOSALS_CACHE_TTL_SECONDS = 300.0
+_STORY_PROPOSALS_CACHE: dict[tuple, tuple[float, dict]] = {}
+
+
 async def _story_audio_proposals_response(
     db,
     current_user,
@@ -1017,6 +1024,17 @@ async def _story_audio_proposals_response(
 ) -> dict:
     """Construit la réponse d'audio-proposals pour des photos de la Story."""
     from app.services.community_manager.ig_music import pick_audio_for_photos_bounded, search_ig_audio
+
+    user_key = str(getattr(current_user, "id", "") or "")
+    cache_key = (
+        user_key,
+        tuple(sorted(int(i) for i in (photo_ids or []) if isinstance(i, int))),
+        (title or "")[:200],
+        str(hashtags or "")[:200],
+    )
+    cached = _STORY_PROPOSALS_CACHE.get(cache_key)
+    if cached is not None and (time.perf_counter() - cached[0]) < _STORY_PROPOSALS_CACHE_TTL_SECONDS:
+        return cached[1]
 
     result = await pick_audio_for_photos_bounded(
         db,
@@ -1050,14 +1068,17 @@ async def _story_audio_proposals_response(
                 str(hashtags or "").replace("#", " ").strip()[:80],
                 "trail running motivation",
             ) if query
-        ]
-        for query in queries[:3]:
-            try:
-                candidates = await search_ig_audio(db, query, limit=10)
-            except Exception as exc:
-                logger.warning("[IG-MUSIC] Repli Story échoué (%s): %s", query, exc)
+        ][:3]
+        fallback_results = (
+            await asyncio.gather(*(search_ig_audio(db, query, limit=10) for query in queries), return_exceptions=True)
+            if queries else []
+        )
+        suggestions: list[dict] = []
+        for fallback in fallback_results:
+            if isinstance(fallback, BaseException):
+                logger.warning("[IG-MUSIC] Repli Story échoué: %s", fallback)
                 continue
-            for candidate in candidates:
+            for candidate in (fallback or []):
                 audio_id = str(candidate.get("audio_id") or "")
                 if audio_id and audio_id not in seen:
                     seen.add(audio_id)
@@ -1093,7 +1114,7 @@ async def _story_audio_proposals_response(
             "platform_preview_link": item.get("platform_preview_link"),
         })
     items.sort(key=lambda it: (0 if it.get("recommended") else 1))
-    return {
+    response = {
         "items": items[:10],
         "eligible_count": len(items[:10]),
         "source": "instagram",
@@ -1102,6 +1123,8 @@ async def _story_audio_proposals_response(
             reason if "non configuré" in reason else "Aucune réponse exploitable du catalogue Instagram Meta"
         ),
     }
+    _STORY_PROPOSALS_CACHE[cache_key] = (time.perf_counter(), response)
+    return response
 
 
 @router.get("/story/photos/audio-proposals")

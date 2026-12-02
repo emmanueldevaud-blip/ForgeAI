@@ -832,6 +832,8 @@ class CommunityManagerStudioService:
         pub = await self.pub_service.get_publication(publication_id)
         if not pub:
             return None
+        # Evite MissingGreenlet lors de la validation Pydantic (attributs expires/async)
+        await self.db.refresh(pub)
         # Charger la relation calendar_entry si V2
         if pub.calendar_entry_id:
             entry_result = await self.db.execute(

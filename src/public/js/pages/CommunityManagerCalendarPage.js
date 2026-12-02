@@ -66,6 +66,7 @@ export class CommunityManagerCalendarPage {
     this.error = null;
     this.calendarData = {};
     this.weekData = {};
+    this.drafts = [];
     this.canGenerate = false;
     this.canManage = false;
     this.pendingPublishJobs = [];
@@ -163,9 +164,11 @@ export class CommunityManagerCalendarPage {
     this.error = null;
     try {
       this.calendarData = await getMonthCalendar(d.getFullYear(), d.getMonth() + 1);
+      this.drafts = this.calendarData.drafts || [];
     } catch (error) {
       this.error = error?.data?.detail || error?.message || 'Erreur chargement calendrier';
       this.calendarData = {};
+      this.drafts = [];
     } finally {
       this.loading = false;
     }
@@ -181,9 +184,11 @@ export class CommunityManagerCalendarPage {
     this.error = null;
     try {
       this.weekData = await getWeekCalendar(this._dateKey(monday));
+      this.drafts = this.weekData.drafts || [];
     } catch (error) {
       this.error = error?.data?.detail || error?.message || 'Erreur chargement semaine';
       this.weekData = {};
+      this.drafts = [];
     } finally {
       this.loading = false;
     }
@@ -485,11 +490,41 @@ export class CommunityManagerCalendarPage {
         ${this.view === 'month' ? this._renderMonthGrid() : this._renderWeekGrid()}
       </div>
 
+      ${this._renderDrafts()}
+
       ${this.loading ? `<div class="loading">Chargement…</div>` : ''}
     `;
 
     this._bindEvents();
     return this.element;
+  }
+
+  _renderDrafts() {
+    const drafts = Array.isArray(this.drafts) ? this.drafts : [];
+    if (!drafts.length) return '';
+    const statusLabels = { draft: 'Brouillon', validated: 'Validé', failed: 'Échec' };
+    const rows = drafts.map((d) => {
+      const title = this._escape(d.title || '(sans titre)');
+      const status = this._escape(statusLabels[d.status] || d.status || '');
+      const type = this._escape(d.visual_type || d.content_type || '');
+      const updated = d.updated_at ? this._escape(String(d.updated_at).replace('T', ' ').slice(0, 16)) : '';
+      return `
+        <button type="button" class="cal-draft-item" data-draft-id="${d.id}" data-draft-visual-type="${this._escape(d.visual_type || 'photo')}">
+          <span class="cal-draft-id">#${d.id}</span>
+          <span class="cal-draft-title">${title}</span>
+          <span class="cal-draft-meta">${status}${type ? ` · ${type}` : ''}${updated ? ` · ${updated}` : ''}</span>
+        </button>
+      `;
+    }).join('');
+    return `
+      <div class="cal-drafts">
+        <div class="cal-drafts-header">
+          <h2>Brouillons</h2>
+          <span class="cal-drafts-count">${drafts.length}</span>
+        </div>
+        <div class="cal-drafts-list">${rows}</div>
+      </div>
+    `;
   }
 
   _renderMonthGrid() {
@@ -540,7 +575,8 @@ export class CommunityManagerCalendarPage {
     const color = CONTENT_TYPE_COLORS[entry.content_type] || '#6b7280';
     const statusColor = STATUS_COLORS[entry.status] || '#6b7280';
     const isSuggestion = entry.source === 'suggestion';
-    const topic = this._escape(entry.pub_title || entry.topic || '');
+    const baseTitle = entry.pub_title || entry.topic || '';
+    const topic = this._escape(entry.pub_id ? `#${entry.pub_id} ${baseTitle}`.trim() : baseTitle);
     const isShared = entry.pub_status === 'shared';
     const publishedClass = isShared ? ' cal-entry--published' : '';
     const storyDraftId = entry.story_draft_id || entry.pub_story_draft_id || null;
@@ -637,6 +673,15 @@ export class CommunityManagerCalendarPage {
         this.view = btn.dataset.view;
         if (this.view === 'month') this._loadMonth();
         else this._loadWeek();
+      });
+    });
+
+    // Brouillons
+    this.element.querySelectorAll('.cal-draft-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const draftId = parseInt(btn.dataset.draftId, 10);
+        if (!draftId) return;
+        this._openPublisher({ pubId: draftId, format: 'post' });
       });
     });
 

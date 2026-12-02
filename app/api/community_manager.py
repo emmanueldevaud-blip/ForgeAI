@@ -1698,12 +1698,14 @@ class MonthCalendarResponse(BaseModel):
     year: int
     month: int
     days: dict[str, list[dict]]
+    drafts: list[dict] = []
 
 
 class WeekCalendarResponse(BaseModel):
     monday: str
     sunday: str
     days: dict[str, list[dict]]
+    drafts: list[dict] = []
 
 
 class SuggestionGenerateResponse(BaseModel):
@@ -1836,7 +1838,30 @@ async def get_month_calendar(
             "story_draft_id": info.get("pub_story_draft_id"),
         })
 
-    return MonthCalendarResponse(year=year, month=month, days=days)
+    drafts_result = await service.db.execute(
+        select(SportPublication)
+        .where(
+            SportPublication.athlete_id == strategy.athlete_id,
+            SportPublication.status.in_(["draft", "validated", "failed"]),
+        )
+        .order_by(SportPublication.updated_at.desc())
+        .limit(40)
+    )
+    drafts = [
+        {
+            "id": p.id,
+            "title": p.title,
+            "status": p.status,
+            "visual_type": p.visual_type,
+            "content_type": p.content_type,
+            "photo_id": p.photo_id,
+            "activity_id": p.activity_id,
+            "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+        }
+        for p in drafts_result.scalars().all()
+    ]
+
+    return MonthCalendarResponse(year=year, month=month, days=days, drafts=drafts)
 
 
 @router.get("/calendar/week", response_model=WeekCalendarResponse)
@@ -1938,10 +1963,34 @@ async def get_week_calendar(
             "story_draft_id": info.get("pub_story_draft_id"),
         })
 
+    drafts_result = await service.db.execute(
+        select(SportPublication)
+        .where(
+            SportPublication.athlete_id == strategy.athlete_id,
+            SportPublication.status.in_(["draft", "validated", "failed"]),
+        )
+        .order_by(SportPublication.updated_at.desc())
+        .limit(40)
+    )
+    drafts = [
+        {
+            "id": p.id,
+            "title": p.title,
+            "status": p.status,
+            "visual_type": p.visual_type,
+            "content_type": p.content_type,
+            "photo_id": p.photo_id,
+            "activity_id": p.activity_id,
+            "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+        }
+        for p in drafts_result.scalars().all()
+    ]
+
     return WeekCalendarResponse(
         monday=monday_date.isoformat(),
         sunday=sunday_date.isoformat(),
         days=days,
+        drafts=drafts,
     )
 
 

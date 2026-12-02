@@ -860,6 +860,17 @@ class CommunityManagerStudioService:
 
         return pub
 
+    async def delete_draft(self, publication_id: int) -> bool:
+        """Supprime un brouillon non publié."""
+        pub = await self.pub_service.get_publication(publication_id)
+        if not pub:
+            return False
+        if pub.status in ("shared", "published"):
+            raise ValueError("Impossible de supprimer une publication déjà publiée.")
+        await self.db.delete(pub)
+        await self.db.commit()
+        return True
+
     async def update_draft(
         self, publication_id: int, data: PublicationDraftUpdate
     ) -> Optional[SportPublication]:

@@ -9687,18 +9687,13 @@
 }
 
 .cal-draft-item {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
+  display: flex;
+  align-items: stretch;
   gap: var(--spacing-2);
-  align-items: center;
   width: 100%;
-  padding: var(--spacing-3) var(--spacing-4);
-  border: 0;
+  padding: 0 var(--spacing-4) 0 0;
   border-bottom: 1px solid var(--color-border-light);
   background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
 .cal-draft-item:last-child {
@@ -9707,6 +9702,26 @@
 
 .cal-draft-item:hover {
   background: var(--color-surface-hover);
+}
+
+.cal-draft-open {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: var(--spacing-2);
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  padding: var(--spacing-3) 0 var(--spacing-3) var(--spacing-4);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cal-draft-item .cal-entry-btn--delete {
+  align-self: center;
+  flex-shrink: 0;
 }
 
 .cal-draft-id {

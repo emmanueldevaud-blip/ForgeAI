@@ -21,6 +21,7 @@ import {
   regeneratePublicationContent,
   createStoryDraft,
   getSuggestedPhotosForActivity,
+  deleteStudioDraft,
 } from '../services/sportApi.js?v=17';
 import { createStoryStudioPage } from './StoryStudioPage.js?v=3';
 import { createCommunityPublisherPage } from './CommunityPublisherPage.js?v=52';
@@ -269,6 +270,21 @@ export class CommunityManagerCalendarPage {
     }
   }
 
+
+
+  async _deleteDraft(draftId) {
+    if (!confirm(`Supprimer le brouillon #${draftId} ?`)) return;
+    try {
+      await deleteStudioDraft(draftId);
+      this.drafts = (this.drafts || []).filter((d) => d.id !== draftId);
+      if (this.view === 'month') await this._loadMonth();
+      else await this._loadWeek();
+    } catch (error) {
+      this.error = error?.data?.detail || error?.message || 'Erreur suppression du brouillon';
+      this.render();
+    }
+  }
+
   async _regenerateHashtags(entryId) {
     try {
       await regenerateCommunityManagerHashtags(entryId);
@@ -509,11 +525,14 @@ export class CommunityManagerCalendarPage {
       const type = this._escape(d.visual_type || d.content_type || '');
       const updated = d.updated_at ? this._escape(String(d.updated_at).replace('T', ' ').slice(0, 16)) : '';
       return `
-        <button type="button" class="cal-draft-item" data-draft-id="${d.id}" data-draft-visual-type="${this._escape(d.visual_type || 'photo')}">
-          <span class="cal-draft-id">#${d.id}</span>
-          <span class="cal-draft-title">${title}</span>
-          <span class="cal-draft-meta">${status}${type ? ` · ${type}` : ''}${updated ? ` · ${updated}` : ''}</span>
-        </button>
+        <div class="cal-draft-item" data-draft-id="${d.id}" data-draft-visual-type="${this._escape(d.visual_type || 'photo')}">
+          <button type="button" class="cal-draft-open" data-action="open-draft">
+            <span class="cal-draft-id">#${d.id}</span>
+            <span class="cal-draft-title">${title}</span>
+            <span class="cal-draft-meta">${status}${type ? ` · ${type}` : ''}${updated ? ` · ${updated}` : ''}</span>
+          </button>
+          <button type="button" class="cal-entry-btn cal-entry-btn--delete" data-action="delete-draft" data-draft-id="${d.id}" title="Supprimer ce brouillon">🗑</button>
+        </div>
       `;
     }).join('');
     return `
@@ -677,11 +696,20 @@ export class CommunityManagerCalendarPage {
     });
 
     // Brouillons
-    this.element.querySelectorAll('.cal-draft-item').forEach((btn) => {
+    this.element.querySelectorAll('.cal-draft-item [data-action="open-draft"]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const draftId = parseInt(btn.dataset.draftId, 10);
+        const item = btn.closest('.cal-draft-item');
+        const draftId = parseInt(item?.dataset?.draftId, 10);
         if (!draftId) return;
         this._openPublisher({ pubId: draftId, format: 'post' });
+      });
+    });
+    this.element.querySelectorAll('.cal-draft-item [data-action="delete-draft"]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const draftId = parseInt(btn.dataset.draftId, 10);
+        if (!draftId) return;
+        await this._deleteDraft(draftId);
       });
     });
 

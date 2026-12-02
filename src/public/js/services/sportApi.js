@@ -250,6 +250,11 @@ export async function updateStudioDraft(publicationId, data) {
   return cmApi.patch(`/community-manager/studio/draft/${encodeURIComponent(publicationId)}`, data);
 }
 
+// V2 : Supprimer un brouillon non publi?
+export async function deleteStudioDraft(publicationId) {
+  return cmApi.delete(`/community-manager/studio/draft/${encodeURIComponent(publicationId)}`);
+}
+
 // V2 : Générer des variantes de texte
 export async function generateStudioDraftVariants(publicationId, data) {
   return cmApi.post(`/community-manager/studio/draft/${encodeURIComponent(publicationId)}/variants`, data);

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Optional, List, Dict, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func
@@ -390,6 +390,21 @@ async def update_studio_draft(
     if not publication:
         raise HTTPException(status_code=404, detail="Brouillon introuvable")
     return PublicationDraftResponse.model_validate(publication)
+
+
+@router.delete("/studio/draft/{publication_id}", status_code=204)
+async def delete_studio_draft(
+    publication_id: int,
+    service: CommunityManagerStudioService = Depends(get_cm_studio_write_service),
+):
+    """Supprimer un brouillon non publié."""
+    try:
+        deleted = await service.delete_draft(publication_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Brouillon introuvable")
+    return Response(status_code=204)
 
 
 @router.get("/studio/draft/{publication_id}/music")

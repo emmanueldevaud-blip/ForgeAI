@@ -599,7 +599,27 @@ export class CommunityPublisherPage {
       canSwitchFormat,
       onFormatChange: (nextFormat) => this._switchFormat(nextFormat),
       onSelectionChange: (ids) => this._onMediaSelectionChange(ids),
-      onComplete: () => publisherStore.nextStep(),
+      onComplete: async () => {
+        if (this._linkingGarmin) return;
+        const state = publisherStore.getState();
+        const hasMedia = (state.draft.media?.length || 0) >= (FORMAT_CONFIG.post?.minMedia || 1);
+        const garminId = state.draft.garminActivityId;
+        if (this.format === 'post' && garminId && hasMedia) {
+          this._linkingGarmin = true;
+          try {
+            await publisherDraftService.linkGarminActivity(garminId, 'post');
+          } catch (error) {
+            console.error('[Publisher] Link Garmin activity failed:', error);
+            this._showError(`Impossible de lier l'activité Garmin : ${errorLabel(error)}`);
+            this._linkingGarmin = false;
+            return;
+          }
+          this._linkingGarmin = false;
+        }
+        if (publisherStore.getState().ui.currentStep === 'media') {
+          publisherStore.nextStep();
+        }
+      },
       onCancel: () => this._goBack(),
     });
     // Réinitialiser le flag de restauration à chaque remontée sur l'étape media
@@ -1296,6 +1316,7 @@ export class CommunityPublisherPage {
     if (this.format !== 'post') return;
     const hasMedia = (publisherStore.draft.media?.length || 0) >= (FORMAT_CONFIG.post?.minMedia || 1);
     if (!hasMedia) return;
+    this._linkingGarmin = true;
     try {
       await publisherDraftService.linkGarminActivity(activityId, 'post');
       if (publisherStore.getState().ui.currentStep === 'media') {
@@ -1304,6 +1325,8 @@ export class CommunityPublisherPage {
     } catch (error) {
       console.error('[Publisher] Link Garmin activity failed:', error);
       this._showError(`Impossible de lier l'activité Garmin : ${errorLabel(error)}`);
+    } finally {
+      this._linkingGarmin = false;
     }
   }
 

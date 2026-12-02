@@ -14,7 +14,7 @@ import { publisherStore } from '../stores/publisherStore.js';
 import { publisherDraftService } from '../services/publisherDraftService.js?v=10';
 import { getMetaSettings } from '../services/adminApi.js';
 import { getInstagramConnectionStatus, getSuggestedPhotosForActivity } from '../services/sportApi.js?v=20';
-import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=4';
+import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=5';
 import { createPublisherCaptionEditor } from '../components/PublisherCaptionEditor.js?v=2';
 import { createPublisherPreview } from '../components/PublisherPreview.js?v=7';
 import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=17';

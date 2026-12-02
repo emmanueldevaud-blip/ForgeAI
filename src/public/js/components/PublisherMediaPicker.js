@@ -6,14 +6,12 @@
  */
 
 import { publisherStore } from '../stores/publisherStore.js';
-import { listPhotos, uploadPhotos, listAlbums } from '../services/photosApi.js?v=9';
+import { listPhotos } from '../services/photosApi.js?v=9';
 import { listSportActivities, getSuggestedPhotos, getSuggestedPhotosForActivity } from '../services/sportApi.js?v=17';
 
 const VIEW_MODES = {
-  library: { label: 'Bibliothèque', short: 'Photos' },
-  albums: { label: 'Albums', short: 'Albums' },
+  library: { label: 'Bibliothèque', short: 'Sélectionner' },
   garmin: { label: 'Activités Garmin', short: 'Garmin' },
-  upload: { label: 'Importer', short: 'Importer' },
 };
 
 export class PublisherMediaPicker {
@@ -32,18 +30,16 @@ export class PublisherMediaPicker {
     this.canSwitchFormat = !!(options.formats && options.canSwitchFormat !== false);
     this.onFormatChange = options.onFormatChange || (() => {});
     this.element = null;
-    this.view = 'library'; // 'library' | 'albums' | 'garmin' | 'upload'
+    this.view = 'library'; // 'library' | 'garmin'
     this.photos = [];
     this.cursor = null;
     this.hasMore = true;
     this.loading = false;
-    this.currentAlbumId = null;
     this.searchQuery = '';
     this.garminActivities = [];
     this.selectedIds = new Set();
     this.previewMediaId = null;
     this.dragItem = null;
-    this.uploadQueue = [];
     this.notice = '';
     this._unsubscribeStore = null;
   }
@@ -102,7 +98,15 @@ export class PublisherMediaPicker {
     btn.setAttribute('aria-expanded', String(open));
   }
 
+  _availableViews() {
+    const views = ['library'];
+    if (this.format === 'post') views.push('garmin');
+    return views;
+  }
+
   _render() {
+    const available = this._availableViews();
+    if (!available.includes(this.view)) this.view = 'library';
     return `
       <div class="pmp-header">
         <button type="button" class="pmp-btn pmp-btn-back" data-action="cancel" aria-label="Retour">
@@ -119,14 +123,17 @@ export class PublisherMediaPicker {
         </button>
       </div>
 
+      ${available.length > 1 ? `
       <div class="pmp-tabs" role="tablist">
-        ${Object.entries(VIEW_MODES).map(([key, mode]) => `
+        ${available.map((key) => {
+          const mode = VIEW_MODES[key];
+          return `
           <button type="button" role="tab" class="pmp-tab ${key === this.view ? 'active' : ''}" data-view="${key}"
                   aria-selected="${key === this.view}" title="${mode.label}">
             ${mode.short}
-          </button>
-        `).join('')}
-      </div>
+          </button>`;
+        }).join('')}
+      </div>` : ''}
       <div class="pmp-notice" data-notice role="status" aria-live="polite" hidden></div>
 
       <div class="pmp-body">
@@ -154,30 +161,12 @@ export class PublisherMediaPicker {
             <div class="pmp-empty" data-empty hidden>Aucune photo trouvée</div>
           </div>
 
-          <!-- Albums -->
-          <div class="pmp-panel ${this.view === 'albums' ? 'active' : ''}" role="tabpanel" data-panel="albums">
-            <div class="pmp-albums" data-albums-list></div>
-          </div>
-
+          ${this.format === 'post' ? `
           <!-- Activités Garmin -->
           <div class="pmp-panel ${this.view === 'garmin' ? 'active' : ''}" role="tabpanel" data-panel="garmin">
             <div class="pmp-garmin-list" data-garmin-list></div>
             <div class="pmp-empty" data-garmin-empty hidden>Aucune activité Garmin</div>
-          </div>
-
-          <!-- Upload -->
-          <div class="pmp-panel ${this.view === 'upload' ? 'active' : ''}" role="tabpanel" data-panel="upload">
-            <div class="pmp-upload-dropzone" data-dropzone>
-              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
-              </svg>
-              <p>Glissez-déposez vos fichiers ici</p>
-              <p class="pmp-upload-hint">ou cliquez pour parcourir</p>
-              <input type="file" class="pmp-upload-input" multiple accept="image/*,video/*" data-upload-input hidden>
-              <button type="button" class="pmp-btn pmp-btn-secondary" data-action="browse">Parcourir</button>
-            </div>
-            <div class="pmp-upload-queue" data-upload-queue></div>
-          </div>
+          </div>` : ''}
         </div>
 
         <!-- Bande de sélection (ordre = ordre de publication) -->
@@ -273,28 +262,14 @@ export class PublisherMediaPicker {
     // Charger plus
     this.element.querySelector('[data-load-more]').addEventListener('click', () => this._loadLibrary());
 
-    // Garmin activités
-    this.element.querySelector('[data-garmin-list]').addEventListener('click', (e) => {
-      const act = e.target.closest('[data-activity-id]');
-      if (act) this._openGarminActivity(act.dataset.activityId);
-    });
-
-    // Upload
-    this.element.querySelector('[data-action="browse"]').addEventListener('click', () => {
-      this.element.querySelector('[data-upload-input]').click();
-    });
-    this.element.querySelector('[data-upload-input]').addEventListener('change', (e) => {
-      this._handleFiles(Array.from(e.target.files));
-      e.target.value = '';
-    });
-    const dropzone = this.element.querySelector('[data-dropzone]');
-    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('drag-over'); });
-    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag-over'));
-    dropzone.addEventListener('drop', (e) => {
-      e.preventDefault();
-      dropzone.classList.remove('drag-over');
-      this._handleFiles(Array.from(e.dataTransfer.files));
-    });
+    // Garmin activités (post uniquement)
+    const garminList = this.element.querySelector('[data-garmin-list]');
+    if (garminList) {
+      garminList.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-activity-id]');
+        if (act) this._openGarminActivity(act.dataset.activityId);
+      });
+    }
 
     // Actions sélection
     this.element.querySelector('[data-action="clear-selection"]').addEventListener('click', () => this._clearSelection());
@@ -351,11 +326,11 @@ export class PublisherMediaPicker {
   }
 
   _switchView(view) {
-    this.view = view;
+    const available = this._availableViews();
+    this.view = available.includes(view) ? view : 'library';
     this._syncTabs();
-    if (view === 'library') this._loadLibrary();
-    if (view === 'albums') this._loadAlbums();
-    if (view === 'garmin') this._loadGarmin();
+    if (this.view === 'library') this._loadLibrary();
+    if (this.view === 'garmin') this._loadGarmin();
   }
 
   _syncTabs() {
@@ -390,7 +365,6 @@ export class PublisherMediaPicker {
 
     try {
       const params = { page_size: 60 };
-      if (this.currentAlbumId) params.album_id = this.currentAlbumId;
       if (loadParams.album_id) params.album_id = loadParams.album_id;
       if (this.cursor) params.cursor = this.cursor;
       if (this.searchQuery) params.search = this.searchQuery;
@@ -433,38 +407,6 @@ export class PublisherMediaPicker {
     }).join('');
 
     this._updateGridSelection();
-  }
-
-  async _loadAlbums() {
-    const container = this.element.querySelector('[data-albums-list]');
-    if (!container) return;
-    container.innerHTML = '<div class="pmp-loading">Chargement des albums…</div>';
-    try {
-      const res = await listAlbums({ page_size: 50 });
-      const albums = res.items || [];
-      container.innerHTML = albums.length
-        ? albums.map(a => `
-          <button type="button" class="pmp-album-item" data-album-id="${a.id}">
-            <span class="pmp-album-cover">${a.cover_photo_id ? `<img src="/photos/${a.cover_photo_id}/file?size=small" alt="">` : '<span class="pmp-album-placeholder">📷</span>'}</span>
-            <span class="pmp-album-info"><strong>${this._esc(a.name)}</strong><span>${a.photo_count || 0} photo(s)</span></span>
-          </button>
-        `).join('')
-        : '<div class="pmp-empty">Aucun album pour le moment.</div>';
-      container.querySelectorAll('[data-album-id]').forEach(btn => {
-        btn.addEventListener('click', () => this._openAlbum(btn.dataset.albumId));
-      });
-    } catch (error) {
-      console.error('[MediaPicker] Erreur chargement albums:', error);
-      container.innerHTML = '<div class="pmp-empty">Erreur chargement des albums.</div>';
-    }
-  }
-
-  async _openAlbum(albumId) {
-    this.currentAlbumId = albumId;
-    this.view = 'library';
-    this.cursor = null;
-    this._syncTabs();
-    await this._loadLibrary({ album_id: albumId });
   }
 
   async _loadGarmin() {
@@ -524,6 +466,9 @@ export class PublisherMediaPicker {
       }
       if (toAdd.length > 0) publisherStore.addMedia(toAdd);
       this._notifyGarminSelection(activityId);
+      if ((publisherStore.draft.media?.length || 0) >= this.minSelection) {
+        this.onComplete();
+      }
     } catch (error) {
       const detail = error?.data?.detail || error?.message || String(error);
       console.error('[MediaPicker] Erreur photos Garmin:', detail);
@@ -537,76 +482,6 @@ export class PublisherMediaPicker {
       detail: { activityId },
       bubbles: true,
     }));
-  }
-
-  _handleFiles(files) {
-    const allFiles = Array.from(files || []);
-    if (!allFiles.length) return;
-
-    const validFiles = allFiles.filter(f => this._allowedFile(f));
-    if (validFiles.length === 0) {
-      const accepted = this.allowedTypes.includes('video') ? 'images ou vidéos' : 'images';
-      this._setNotice(`Seules les ${accepted} sont acceptées pour ce format.`);
-      return;
-    }
-
-    // La limite s'applique aussi à l'import direct (bypass du toggle).
-    const capacity = Math.max(0, this.maxSelection - (publisherStore.draft.media?.length || 0));
-    if (!capacity) {
-      this._setNotice(`Limite de ${this.maxSelection} médias atteinte pour ce format.`);
-      return;
-    }
-
-    const acceptedFiles = validFiles.slice(0, capacity);
-    const ignored = allFiles.length - acceptedFiles.length;
-    this._setNotice(ignored > 0
-      ? `${acceptedFiles.length} fichier(s) ajouté(s) · ${ignored} ignoré(s) (limite ${this.maxSelection}).`
-      : '');
-
-    this.uploadQueue.push(...acceptedFiles.map(f => ({ file: f, id: `upload_${Date.now()}_${Math.random()}`, progress: 0 })));
-    this._renderUploadQueue();
-    this._processUploadQueue();
-  }
-
-  async _processUploadQueue() {
-    for (const item of this.uploadQueue) {
-      if (item.progress > 0) continue; // Déjà en cours
-      try {
-        item.progress = 10;
-        this._renderUploadQueue();
-        const res = await uploadPhotos([item.file]);
-        item.progress = 100;
-        if (res.items?.[0]) {
-          // Ajouter à la sélection automatiquement
-          const photo = res.items[0];
-          publisherStore.addMedia([{
-            id: photo.id,
-            url: `/photos/${photo.id}/file`,
-            thumbnail_url: photo.thumbnail_url,
-            crop: { x: 0, y: 0, w: 1, h: 1 },
-            type: photo.mime_type?.startsWith('video/') ? 'video' : 'photo',
-            source: 'upload',
-          }]);
-        }
-      } catch (error) {
-        item.error = error?.message || 'Échec upload';
-        console.error('[MediaPicker] Upload failed:', error);
-      }
-      this._renderUploadQueue();
-    }
-  }
-
-  _renderUploadQueue() {
-    const queue = this.element.querySelector('[data-upload-queue]');
-    queue.innerHTML = this.uploadQueue.map(item => `
-      <div class="pmp-upload-item ${item.error ? 'error' : ''} ${item.progress === 100 ? 'done' : ''}">
-        <div class="pmp-upload-info">
-          <span class="pmp-upload-name">${this._esc(item.file.name)}</span>
-          <div class="pmp-upload-bar"><div class="pmp-upload-fill" style="width:${item.progress}%"></div></div>
-        </div>
-        ${item.error ? `<span class="pmp-upload-error">${this._esc(item.error)}</span>` : ''}
-      </div>
-    `).join('');
   }
 
   _toggleSelection(rawId, itemEl) {

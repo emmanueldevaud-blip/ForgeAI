@@ -466,9 +466,6 @@ export class PublisherMediaPicker {
       }
       if (toAdd.length > 0) publisherStore.addMedia(toAdd);
       this._notifyGarminSelection(activityId);
-      if ((publisherStore.draft.media?.length || 0) >= this.minSelection) {
-        this.onComplete();
-      }
     } catch (error) {
       const detail = error?.data?.detail || error?.message || String(error);
       console.error('[MediaPicker] Erreur photos Garmin:', detail);

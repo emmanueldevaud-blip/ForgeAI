@@ -11,7 +11,7 @@
  */
 
 import { publisherStore } from '../stores/publisherStore.js';
-import { publisherDraftService } from '../services/publisherDraftService.js?v=10';
+import { publisherDraftService } from '../services/publisherDraftService.js?v=11';
 import { getMetaSettings } from '../services/adminApi.js';
 import { getInstagramConnectionStatus, getSuggestedPhotosForActivity } from '../services/sportApi.js?v=20';
 import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=5';
@@ -1290,10 +1290,21 @@ export class CommunityPublisherPage {
     return res;
   }
 
-  _onGarminSelect(activityId) {
-    // Charger les photos de l'activité Garmin
+  async _onGarminSelect(activityId) {
     publisherStore.setGarmin(activityId, {}, []);
     this._showToast('Activité Garmin liée');
+    if (this.format !== 'post') return;
+    const hasMedia = (publisherStore.draft.media?.length || 0) >= (FORMAT_CONFIG.post?.minMedia || 1);
+    if (!hasMedia) return;
+    try {
+      await publisherDraftService.linkGarminActivity(activityId, 'post');
+      if (publisherStore.getState().ui.currentStep === 'media') {
+        publisherStore.nextStep();
+      }
+    } catch (error) {
+      console.error('[Publisher] Link Garmin activity failed:', error);
+      this._showError(`Impossible de lier l'activité Garmin : ${errorLabel(error)}`);
+    }
   }
 
   _goBack() {

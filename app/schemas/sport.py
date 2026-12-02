@@ -362,6 +362,7 @@ class PublicationDraftUpdate(BaseModel):
     title_locked: Optional[bool] = None
     content_locked: Optional[bool] = None
     photo_locked: Optional[bool] = None
+    activity_id: Optional[int] = Field(None, ge=1)
     # Parcours Garmin rapide : évite l'analyse IA optionnelle de la photo
     # avant la mise en file du rendu FFmpeg.
     quick_generation: bool = False

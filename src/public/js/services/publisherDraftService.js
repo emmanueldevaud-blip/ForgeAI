@@ -183,6 +183,21 @@ export class PublisherDraftService {
     return publisherStore.getState().draft;
   }
 
+  async linkGarminActivity(activityId, format = 'post') {
+    if (this.currentDraftType === 'story') return publisherStore.getState().draft;
+    if (!this.currentDraftId) {
+      await this.createStandaloneDraft(format);
+    }
+    const draft = publisherStore.draft || {};
+    const photoIds = (draft.media || [])
+      .map((m) => this._resolveServerPhotoId(m))
+      .filter((id) => Number.isFinite(id) && id > 0);
+    const updates = { activity_id: Number(activityId) };
+    if (photoIds.length) updates.photo_ids = photoIds;
+    await updateStudioDraft(this.currentDraftId, updates);
+    return this.load(this.currentDraftId);
+  }
+
   /**
    * Crée un brouillon vierge (sans entrée calendrier).
    * Lot 0 (A01) : création serveur du brouillon standalone pour les formats
@@ -280,6 +295,11 @@ export class PublisherDraftService {
       music: design.ig_audio
         ? { ...design.ig_audio, trackId: design.ig_audio.audio_id || design.ig_audio.trackId || null }
         : {},
+      garmin: {
+        activityId: pub.activity_id || null,
+        stats: publisherStore.draft?.garmin?.stats || {},
+        overlays: publisherStore.draft?.garmin?.overlays || [],
+      },
       caption: {
         title: pub.title || '',
         content: pub.content || '',

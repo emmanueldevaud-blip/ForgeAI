@@ -923,6 +923,11 @@ class CommunityManagerStudioService:
                     # quand la couverture change ; nettoyage si la photo est retirée.
                     if previous_photo_id != data.photo_id:
                         pub = await self._refresh_ig_music(pub)
+        if "activity_id" in data.model_fields_set:
+            pub.activity_id = data.activity_id
+            if _is_sport_publication(pub) and pub.activity_id:
+                pub = await self._ensure_sport_defaults(pub, persist_overlay=False)
+                pub = await self._apply_garmin_publication_defaults(pub, force=True)
         if data.visual_type is not None:
             if not pub.photo_locked:
                 pub.visual_type = data.visual_type

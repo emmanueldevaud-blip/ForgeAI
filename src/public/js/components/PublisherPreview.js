@@ -4,7 +4,7 @@
  */
 
 import { publisherStore } from '../stores/publisherStore.js';
-import { publisherDraftService } from '../services/publisherDraftService.js?v=10';
+import { publisherDraftService } from '../services/publisherDraftService.js?v=11';
 import { resolveDraftMusic } from './PublisherMusicStep.js?v=17';
 
 export class PublisherPreview {

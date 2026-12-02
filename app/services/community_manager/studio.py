@@ -926,7 +926,22 @@ class CommunityManagerStudioService:
                     if previous_photo_id != data.photo_id:
                         pub = await self._refresh_ig_music(pub)
         if "activity_id" in data.model_fields_set:
-            pub.activity_id = data.activity_id
+            new_activity_id = data.activity_id
+            if new_activity_id and new_activity_id != pub.activity_id:
+                existing = (
+                    await self.db.execute(
+                        select(SportPublication).where(
+                            SportPublication.activity_id == new_activity_id,
+                            SportPublication.id != pub.id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if existing:
+                    if existing.status in ("draft", "validated", "failed"):
+                        existing.activity_id = None
+                    else:
+                        raise ValueError("Cette activité Garmin est déjà liée à une publication publiée.")
+            pub.activity_id = new_activity_id
             if _is_sport_publication(pub) and pub.activity_id:
                 pub = await self._ensure_sport_defaults(pub, persist_overlay=False)
                 pub = await self._apply_garmin_publication_defaults(pub, force=True)

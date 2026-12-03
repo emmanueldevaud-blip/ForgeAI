@@ -147,8 +147,8 @@ export class CommunityPublisherPage {
     this.formatEditor = null; // Compositeur minimal (texte superposé)
     this.adjustEditor = null; // PublisherPostEditor (recadrage / réorganisation)
     this.musicStep = null; // Étape Musique (Story)
-    this.storyPlatforms = ['instagram']; // Destinations Story : Instagram, Facebook ou les deux
-    this.publishPlatforms = ['instagram']; // Destinations Publication/Reel : même sélecteur que la Story
+    this.storyPlatforms = ['instagram', 'facebook']; // Destinations Story : Instagram, Facebook ou les deux
+    this.publishPlatforms = ['instagram', 'facebook']; // Destinations Publication/Reel : même sélecteur que la Story
     this.currentStep = 'media';
     this.loading = false;
     this.error = null;
@@ -1150,10 +1150,14 @@ export class CommunityPublisherPage {
   }
 
   _selectedStoryPlatforms() {
-    const checked = [...(this.element?.querySelectorAll?.('[data-story-platforms] input:checked') || [])]
+    const inputs = [...(this.element?.querySelectorAll?.('[data-story-platforms] input[type="checkbox"]') || [])];
+    const checked = inputs
+      .filter((input) => input.checked)
       .map((input) => input.value)
       .filter((value) => value === 'instagram' || value === 'facebook');
-    return checked.length ? checked : (this.storyPlatforms || ['instagram']);
+    if (checked.length) return checked;
+    if (inputs.length === 0) return (this.storyPlatforms || ['instagram', 'facebook']);
+    return [];
   }
 
   /**
@@ -1163,12 +1167,17 @@ export class CommunityPublisherPage {
    * que la Story validée.
    */
   _selectedPublishPlatforms() {
-    const checked = [...(this.element?.querySelectorAll?.('[data-story-platforms] input:checked') || [])]
+    const inputs = [...(this.element?.querySelectorAll?.('[data-story-platforms] input[type="checkbox"]') || [])];
+    const checked = inputs
+      .filter((input) => input.checked)
       .map((input) => input.value)
       .filter((value) => value === 'instagram' || value === 'facebook');
     if (checked.length) return checked;
-    const fallback = this.storyPlatforms || this.publishPlatforms;
-    return Array.isArray(fallback) && fallback.length ? fallback : ['instagram'];
+    if (inputs.length === 0) {
+      const fallback = this.storyPlatforms || this.publishPlatforms;
+      return Array.isArray(fallback) && fallback.length ? fallback : ['instagram', 'facebook'];
+    }
+    return [];
   }
 
   async _publish() {
@@ -1200,6 +1209,9 @@ export class CommunityPublisherPage {
       const platforms = this.format === 'story'
         ? this._selectedStoryPlatforms()
         : this._selectedPublishPlatforms();
+      if (!platforms.length) {
+        throw new Error('Sélectionnez au moins une destination (Instagram ou Facebook).');
+      }
       this.storyPlatforms = platforms;
 
       // Préflight Meta : sans compte connecté, aucun job ne peut aboutir. On

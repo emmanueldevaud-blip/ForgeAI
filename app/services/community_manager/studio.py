@@ -1769,10 +1769,11 @@ class CommunityManagerStudioService:
         design = _ensure_garmin_publication_design(design, stats)
         # Musique auto entraînante
         try:
-            from app.services.community_manager.audio import select_track, normalize_audio_config
+            from app.services.community_manager.audio import get_recently_used_track_ids, normalize_audio_config, select_track
             current_audio = design.get("audio") if isinstance(design.get("audio"), dict) else {}
             if force or not current_audio.get("track_id"):
-                picked = select_track(activity=activity, tone="epique", existing=None, force=True)
+                exclude = await get_recently_used_track_ids(self.db, pub.athlete_id, days=15)
+                picked = select_track(activity=activity, tone="epique", existing=None, force=True, exclude_track_ids=exclude)
                 design["audio"] = normalize_audio_config(picked)
         except Exception:
             logger.exception("[CM-STUDIO] Auto-music Garmin failed for pub %s", pub.id)
@@ -1806,10 +1807,11 @@ class CommunityManagerStudioService:
             design = _ensure_garmin_publication_design(design, stats)
             # Musique auto entraînante si absente
             try:
-                from app.services.community_manager.audio import select_track, normalize_audio_config
+                from app.services.community_manager.audio import get_recently_used_track_ids, normalize_audio_config, select_track
                 current_audio = design.get("audio") if isinstance(design.get("audio"), dict) else {}
                 if not current_audio.get("track_id"):
-                    picked = select_track(activity=activity, tone="epique", existing=None, force=True)
+                    exclude = await get_recently_used_track_ids(self.db, pub.athlete_id, days=15)
+                    picked = select_track(activity=activity, tone="epique", existing=None, force=True, exclude_track_ids=exclude)
                     design["audio"] = normalize_audio_config(picked)
             except Exception:
                 logger.exception("[CM-STUDIO] Auto-music Garmin failed for pub %s", pub.id)

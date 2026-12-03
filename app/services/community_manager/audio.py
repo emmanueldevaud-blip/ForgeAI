@@ -16,7 +16,7 @@ import random
 import subprocess
 import shutil
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -239,11 +239,13 @@ def select_track(
     tone: str | None = None,
     existing: dict[str, Any] | None = None,
     force: bool = False,
+    exclude_track_ids: set[str] | list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """Sélectionne une piste (intelligente + aléatoire) et retourne une config enrichie.
 
     - Si une piste valide est déjà sélectionnée et force=False : conservée (persistée).
     - Si force=True : nouvelle sélection (régénération volontaire).
+    - exclude_track_ids : pistes à éviter (ex. utilisées récemment).
     """
     existing = existing or {}
     existing_id = existing.get("track_id") or existing.get("track")
@@ -256,10 +258,20 @@ def select_track(
     pool = _ENERGETIC_IDS if mood == "energetic" else _CALM_IDS
     pool = [tid for tid in pool if tid in _CATALOG]
     if not pool:
-        pool = _ALL_IDS
-    chosen_id = random.choice(pool)
+        pool = list(_ALL_IDS)
+
+    excluded = {str(t) for t in (exclude_track_ids or []) if str(t) in _CATALOG}
+    filtered = [tid for tid in pool if tid not in excluded]
+    if not filtered:
+        filtered = [tid for tid in _ALL_IDS if tid not in excluded]
+    if not filtered:
+        filtered = pool  # dernier recours : éviter l'échec si tout est exclu
+
+    chosen_id = random.choice(filtered)
     info = _CATALOG[chosen_id]
     selection_reason = f"{reason}; humeur={mood}; sélection aléatoire contrôlée"
+    if excluded:
+        selection_reason += "; exclusion récents"
     return _base_config(info, selection_reason)
 
 
@@ -329,15 +341,61 @@ def normalize_audio_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
+
+
+async def get_recently_used_track_ids(db, athlete_id: int, days: int = 15) -> set[str]:
+    """Retourne les track_id locaux utilisés dans les publications récentes (fenêtre glissante)."""
+    if not db or not athlete_id:
+        return set()
+    try:
+        from sqlalchemy import select
+        from app.models.sport import SportPublication
+    except Exception:
+        return set()
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=max(1, int(days)))
+    try:
+        result = await db.execute(
+            select(SportPublication.design, SportPublication.updated_at, SportPublication.created_at)
+            .where(SportPublication.athlete_id == athlete_id)
+            .order_by(SportPublication.updated_at.desc())
+            .limit(200)
+        )
+        rows = result.all()
+    except Exception:
+        return set()
+
+    used: set[str] = set()
+    for design, updated_at, created_at in rows:
+        ts = updated_at or created_at
+        if ts is None:
+            continue
+        if ts.tzinfo is None:
+            # comparer en naive UTC si nécessaire
+            if ts < cutoff.replace(tzinfo=None):
+                continue
+        else:
+            if ts < cutoff:
+                continue
+        if not isinstance(design, dict):
+            continue
+        audio = design.get("audio")
+        if not isinstance(audio, dict):
+            continue
+        track_id = audio.get("track_id") or audio.get("track")
+        if isinstance(track_id, str) and track_id in _CATALOG:
+            used.add(track_id)
+    return used
 def ensure_audio_config(
     design: dict[str, Any] | None,
     activity: Any = None,
     tone: str | None = None,
     force: bool = False,
+    exclude_track_ids: set[str] | list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """Retourne un design mis à jour avec une config audio valide/persistée."""
     design = dict(design or {})
     current = design.get("audio") if isinstance(design.get("audio"), dict) else {}
-    selected = select_track(activity=activity, tone=tone, existing=current, force=force)
+    selected = select_track(activity=activity, tone=tone, existing=current, force=force, exclude_track_ids=exclude_track_ids)
     design["audio"] = normalize_audio_config(selected)
     return design

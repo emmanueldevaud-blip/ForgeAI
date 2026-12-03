@@ -571,11 +571,20 @@ class StoryOrchestrator:
             logger.warning(f"Choix musique IG échoué: {exc}")
 
         # Fallback : piste locale (heuristique + aléatoire)
+        from app.services.community_manager.audio import get_recently_used_track_ids
+        exclude = set()
+        try:
+            athlete_id = getattr(activity, "athlete_id", None)
+            if athlete_id:
+                exclude = await get_recently_used_track_ids(self.db, athlete_id, days=15)
+        except Exception:
+            exclude = set()
         local_config = ensure_audio_config(
             design,
             activity=activity,
             tone="performance",
             force=True,
+            exclude_track_ids=exclude,
         )
         return {
             "source": "local",

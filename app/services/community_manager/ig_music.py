@@ -213,11 +213,13 @@ async def _analyze_photo(image_b64: str, title: Optional[str], hashtags: Optiona
         f"Titre de la publication : {title or '(sans titre)'}\n"
         f"Hashtags : {hashtags or '-'}\n\n"
         "Décris brièvement la scène et l'ambiance, puis propose une RECHERCHE "
-        "de musique Instagram (3 à 5 mots, en anglais) qui correspond à la photo, "
-        "au titre et à ses mots-clés. Privilégie une chanson avec paroles plutôt "
-        "qu'une musique instrumentale.\n"
+        "de musique Instagram (3 à 5 mots) qui correspond à la photo, au titre et "
+        "à ses mots-clés. Priorité aux chansons avec paroles françaises (variété, "
+        "pop, rap, électro FR) ; utilise des mots-clés ou noms d'artistes/titres "
+        "français quand c'est pertinent. Si aucun résultat FR probable, fallback "
+        "sur une chanson avec paroles en anglais.\n"
         'Réponds uniquement en JSON : {"scene": "...", "ambiance": "...", '
-        '"mots_cles": ["...", "..."], "recherche": "running motivation"}'
+        '"mots_cles": ["...", "..."], "recherche": "chanson française motivation course"}'
     )
     try:
         response = await ai_gateway.generate(
@@ -258,7 +260,8 @@ async def _pick_track(
     prompt = (
         f"Photo : {scene}\nAmbiance : {ambiance}\n\n"
         "Parmi ces musiques Instagram, choisis celle dont le thème / les paroles "
-        "collent le mieux à la photo et au titre :\n" + "\n".join(lines) +
+        "collent le mieux à la photo et au titre. Priorité aux chansons avec "
+        "paroles françaises quand elles correspondent à l'ambiance :\n" + "\n".join(lines) +
             '\nRéponds uniquement en JSON : {"index": <numéro>, "start_time_ms": <millisecondes>, "raison": "..."}. '
             "Choisis un passage compris dans la durée du morceau qui sert le mieux le titre et l'ambiance."
     )
@@ -328,6 +331,12 @@ async def pick_audio_for_photo(
             results = await search_ig_audio(db, fallback)
             if results:
                 query = fallback
+    if not results:
+        french_fallback = "chanson française sport motivation"
+        if french_fallback != query:
+            results = await search_ig_audio(db, french_fallback)
+            if results:
+                query = french_fallback
     if not results:
         logger.info("[IG-MUSIC] Aucune musique trouvée pour '%s'", query)
         return None
@@ -433,6 +442,18 @@ async def pick_audio_for_photos(
     }
     query = merged["recherche"].strip() or _fallback_query(title)
     results = await search_ig_audio(db, query)
+    if not results:
+        fallback = _fallback_query(title)
+        if fallback != query:
+            results = await search_ig_audio(db, fallback)
+            if results:
+                query = fallback
+    if not results:
+        french_fallback = "chanson française sport motivation"
+        if french_fallback != query:
+            results = await search_ig_audio(db, french_fallback)
+            if results:
+                query = french_fallback
     if not results:
         return None
     chosen = await _pick_track(results, merged, avoid_audio_id=avoid_audio_id)

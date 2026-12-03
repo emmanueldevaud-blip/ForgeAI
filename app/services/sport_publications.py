@@ -542,6 +542,37 @@ def _fallback_proposal_title(activity: Optional[SportActivity]) -> str:
     return f"[{' - '.join(parts)}]" if parts else "Publication"
 
 
+def _build_calendar_fallback_content(entry: EditorialCalendarEntry, activity: Optional[SportActivity]) -> str:
+    """Contenu déterministe de secours quand l'IA est indisponible."""
+    title = (getattr(entry, "topic", None) or _fallback_proposal_title(activity) or "Sortie sportive").strip()
+    lines = [title, ""]
+    stats: list[str] = []
+    if activity is not None:
+        distance_m = float(getattr(activity, "distance_m", None) or 0)
+        duration_s = int(getattr(activity, "duration_seconds", None) or 0)
+        elevation_m = float(getattr(activity, "elevation_gain_m", None) or 0)
+        if distance_m > 0:
+            stats.append(f"Distance : {distance_m / 1000:.1f} km")
+        if duration_s > 0:
+            hours = duration_s // 3600
+            minutes = (duration_s % 3600) // 60
+            if hours > 0:
+                stats.append(f"Durée : {hours}h{minutes:02d}")
+            else:
+                stats.append(f"Durée : {minutes} min")
+        if elevation_m > 0:
+            stats.append(f"D+ : {int(round(elevation_m))} m")
+    if stats:
+        lines.extend(stats)
+        lines.append("")
+    notes = (getattr(entry, "notes", None) or "").strip()
+    if notes and "Générée automatiquement" not in notes:
+        lines.append(notes)
+    else:
+        lines.append("Sortie partagée depuis ForgeAI.")
+    return "\n".join(lines).strip()
+
+
 def _previous_publications_context(db_publications: list[SportPublication]) -> str:
     if not db_publications:
         return "Aucune publication precedente."
@@ -998,15 +1029,35 @@ class SportPublicationService:
                 max_tokens=1800,
             )
         except AIGatewayError as exc:
-            logger.warning("[SPORT-PUB-V2] IA indisponible : %s", exc)
+            logger.warning("[SPORT-PUB-V2] IA indisponible, fallback déterministe : %s", exc)
             pub.styles = styles
             pub.custom_instructions = custom
             pub.tone_used = tone
             pub.visual_type = visual_type
             pub.photo_id = photo_id
+            fallback_title = entry.topic or _fallback_proposal_title(source_activity)
+            fallback_content = _build_calendar_fallback_content(entry, source_activity)
+            fallback_hashtags = clean_hashtags(entry.hashtags) or " ".join(
+                editorial_brief.get("hashtags", []) if isinstance(editorial_brief, dict) else []
+            ) or None
+            pub.title = fallback_title
+            pub.content = fallback_content
+            pub.hashtags = fallback_hashtags
+            pub.proposals = [{
+                "title": fallback_title,
+                "content": fallback_content,
+                "hashtags": fallback_hashtags,
+                "format": "photo",
+                "idee_visuelle": None,
+                "objectif": None,
+            }, {"title": None, "content": "", "hashtags": None, "format": "photo", "idee_visuelle": None, "objectif": None}, {"title": None, "content": "", "hashtags": None, "format": "photo", "idee_visuelle": None, "objectif": None}]
+            pub.selected_proposal = 0
+            pub.error_message = f"Génération IA indisponible : {exc}"
+            pub.generated_at = datetime.now(timezone.utc)
+            pub.status = "draft"
             await self.db.commit()
             await self.db.refresh(pub)
-            raise
+            return pub
 
         text = (response.text or "").strip()
         payload = None

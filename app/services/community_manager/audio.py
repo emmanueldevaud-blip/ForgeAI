@@ -54,6 +54,7 @@ class TrackInfo:
     attribution: str
     available: bool
     vocals: str = "unknown"  # confirmed | instrumental | unknown
+    language: str = "unknown"  # fr, en, instrumental, unknown
 
 
 # Catalogue statique (source de vérité = src/public/music + CREDITS.txt)
@@ -64,6 +65,7 @@ _CATALOG: dict[str, TrackInfo] = {
         duration=120.0, mood="calm", tags=("piano", "romance", "doux"),
         license=LICENSE_CC0, license_name=LICENSE_NAME, license_url=LICENSE_URL,
         source=LICENSE_SOURCE, attribution=LICENSE_ATTRIBUTION, available=True,
+        vocals="instrumental", language="instrumental",
     ),
     "calm-piano.mp3": TrackInfo(
         track_id="calm-piano.mp3", filename="calm-piano.mp3",
@@ -71,6 +73,7 @@ _CATALOG: dict[str, TrackInfo] = {
         duration=120.0, mood="calm", tags=("piano", "calme", "zoned"),
         license=LICENSE_CC0, license_name=LICENSE_NAME, license_url=LICENSE_URL,
         source=LICENSE_SOURCE, attribution=LICENSE_ATTRIBUTION, available=True,
+        vocals="instrumental", language="instrumental",
     ),
     "infinite-peace.mp3": TrackInfo(
         track_id="infinite-peace.mp3", filename="infinite-peace.mp3",
@@ -78,6 +81,7 @@ _CATALOG: dict[str, TrackInfo] = {
         duration=120.0, mood="calm", tags=("piano", "paisible"),
         license=LICENSE_CC0, license_name=LICENSE_NAME, license_url=LICENSE_URL,
         source=LICENSE_SOURCE, attribution=LICENSE_ATTRIBUTION, available=True,
+        vocals="instrumental", language="instrumental",
     ),
     "nostalgia-piano.mp3": TrackInfo(
         track_id="nostalgia-piano.mp3", filename="nostalgia-piano.mp3",
@@ -85,6 +89,7 @@ _CATALOG: dict[str, TrackInfo] = {
         duration=120.0, mood="calm", tags=("piano", "nostalgie", "romance"),
         license=LICENSE_CC0, license_name=LICENSE_NAME, license_url=LICENSE_URL,
         source=LICENSE_SOURCE, attribution=LICENSE_ATTRIBUTION, available=True,
+        vocals="instrumental", language="instrumental",
     ),
     "city-sunshine.mp3": TrackInfo(
         track_id="city-sunshine.mp3", filename="city-sunshine.mp3",
@@ -92,6 +97,7 @@ _CATALOG: dict[str, TrackInfo] = {
         duration=120.0, mood="energetic", tags=("upbeat", "été", "énergie"),
         license=LICENSE_CC0, license_name=LICENSE_NAME, license_url=LICENSE_URL,
         source=LICENSE_SOURCE, attribution=LICENSE_ATTRIBUTION, available=True,
+        vocals="instrumental", language="instrumental",
     ),
     "happy-ukulele.mp3": TrackInfo(
         track_id="happy-ukulele.mp3", filename="happy-ukulele.mp3",
@@ -99,6 +105,7 @@ _CATALOG: dict[str, TrackInfo] = {
         duration=120.0, mood="energetic", tags=("upbeat", "joyeux", "léger"),
         license=LICENSE_CC0, license_name=LICENSE_NAME, license_url=LICENSE_URL,
         source=LICENSE_SOURCE, attribution=LICENSE_ATTRIBUTION, available=True,
+        vocals="instrumental", language="instrumental",
     ),
     "nomadic-sunset.mp3": TrackInfo(
         track_id="nomadic-sunset.mp3", filename="nomadic-sunset.mp3",
@@ -106,6 +113,7 @@ _CATALOG: dict[str, TrackInfo] = {
         duration=128.0, mood="calm", tags=("world", "voyage", "aventure"),
         license=LICENSE_CC0, license_name=LICENSE_NAME, license_url=LICENSE_URL,
         source=LICENSE_SOURCE, attribution=LICENSE_ATTRIBUTION, available=True,
+        vocals="instrumental", language="instrumental",
     ),
     "space-ambience.mp3": TrackInfo(
         track_id="space-ambience.mp3", filename="space-ambience.mp3",
@@ -113,6 +121,7 @@ _CATALOG: dict[str, TrackInfo] = {
         duration=180.0, mood="calm", tags=("electronic", "ambiance", "espace"),
         license=LICENSE_CC0, license_name=LICENSE_NAME, license_url=LICENSE_URL,
         source=LICENSE_SOURCE, attribution=LICENSE_ATTRIBUTION, available=True,
+        vocals="instrumental", language="instrumental",
     ),
     "mysterious-lights.mp3": TrackInfo(
         track_id="mysterious-lights.mp3", filename="mysterious-lights.mp3",
@@ -120,6 +129,7 @@ _CATALOG: dict[str, TrackInfo] = {
         duration=120.0, mood="energetic", tags=("ambiance", "intense", "mystère"),
         license=LICENSE_CC0, license_name=LICENSE_NAME, license_url=LICENSE_URL,
         source=LICENSE_SOURCE, attribution=LICENSE_ATTRIBUTION, available=True,
+        vocals="instrumental", language="instrumental",
     ),
 }
 
@@ -182,6 +192,7 @@ def list_tracks() -> list[dict[str, Any]]:
             "url": f"{PUBLIC_MUSIC_URL_PREFIX}/{t.filename}",
             "available": available,
             "vocals": t.vocals,
+            "language": t.language,
         })
     return out
 
@@ -267,9 +278,22 @@ def select_track(
     if not filtered:
         filtered = pool  # dernier recours : éviter l'échec si tout est exclu
 
-    chosen_id = random.choice(filtered)
+    # Priorité aux musiques à paroles françaises (vocaux confirmés), en conservant
+    # l'humeur et l'exclusion des pistes récentes. Fallback transparent si aucune
+    # piste FR éligible n'est disponible dans le catalogue.
+    french_vocal = [
+        tid for tid in filtered
+        if _CATALOG[tid].language == "fr" and _CATALOG[tid].vocals == "confirmed"
+    ]
+    preferred_pool = french_vocal if french_vocal else filtered
+
+    chosen_id = random.choice(preferred_pool)
     info = _CATALOG[chosen_id]
     selection_reason = f"{reason}; humeur={mood}; sélection aléatoire contrôlée"
+    if french_vocal:
+        selection_reason += "; priorité paroles françaises"
+    elif any(_CATALOG[tid].language == "fr" and _CATALOG[tid].vocals == "confirmed" for tid in _CATALOG):
+        selection_reason += "; fallback catalogue (aucune FR éligible)"
     if excluded:
         selection_reason += "; exclusion récents"
     return _base_config(info, selection_reason)
@@ -301,6 +325,8 @@ def _base_config(info: TrackInfo, selection_reason: str) -> dict[str, Any]:
         "license_url": info.license_url,
         "attribution": info.attribution,
         "source_label": info.source,
+        "vocals": info.vocals,
+        "language": info.language,
         "selection_reason": selection_reason,
         "selected_at": now,
         "embedded": False,
@@ -332,6 +358,8 @@ def normalize_audio_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         out.setdefault("license_url", info.license_url)
         out.setdefault("attribution", info.attribution)
         out.setdefault("source_label", info.source)
+        out.setdefault("vocals", info.vocals)
+        out.setdefault("language", info.language)
     out.setdefault("enabled", True)
     out.setdefault("volume", 1.0)
     out.setdefault("fade_in", 0.0)

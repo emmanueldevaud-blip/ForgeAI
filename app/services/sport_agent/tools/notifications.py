@@ -14,7 +14,7 @@ from app.services.notification import NotificationService, is_notification_quiet
 from app.services.sport_agent.tool_registry import ToolContext, ToolSpec
 
 _NOTIFICATION_URL = "/sport"
-_COACH_TIP_URL = "/ai"
+_COACH_TIP_URL = "/ai?module=coach"
 
 
 async def _notification_suppression(ctx: ToolContext) -> str | None:

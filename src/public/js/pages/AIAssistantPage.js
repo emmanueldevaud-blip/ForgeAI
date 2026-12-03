@@ -104,10 +104,13 @@ export class AIAssistantPage {
 
   async initialize() {}
 
-  async loadData() {
+  async loadData(options = {}) {
     await this._loadConversations();
     await this._loadAIOptions();
     this._renderConversationList();
+    if (options.module === 'coach') {
+      await this._openCoachConversation();
+    }
     // La page peut être revenue en mode développement : si une tâche tourne
     // encore côté serveur, on reprend le suivi en direct.
     if (this.mode === 'development' && this.canDevelop) {
@@ -262,6 +265,16 @@ export class AIAssistantPage {
       }, 0);
     } catch (e) {
       console.error('Erreur chargement conversation:', e);
+    }
+  }
+
+  async _openCoachConversation() {
+    if (this.mode !== 'assistant') {
+      this._setMode('assistant');
+    }
+    const coachConversation = this.conversations.find((c) => c.module === 'coach');
+    if (coachConversation) {
+      await this._loadConversation(coachConversation.id);
     }
   }
 

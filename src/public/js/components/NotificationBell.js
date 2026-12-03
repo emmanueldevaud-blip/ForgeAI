@@ -153,8 +153,18 @@ export class NotificationBell {
     }
     this.close();
     await this.refresh();
-    const url = item.data?.url;
-    if (typeof url === 'string' && url.startsWith('/')) this.onNavigate(url);
+    let url = item.data?.url;
+    if (typeof url === 'string' && url.startsWith('/')) {
+      // Compat: anciennes notifications d'analyse sport/envoyées vers /sport
+      // doivent ouvrir le module IA Coach & Analyses.
+      if (item.category === 'sport_analysis' && url === '/sport') {
+        url = '/ai?module=coach';
+      }
+      if (item.category === 'coach_tip' && url === '/ai') {
+        url = '/ai?module=coach';
+      }
+      this.onNavigate(url);
+    }
   }
 
   _renderList() {

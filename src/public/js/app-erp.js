@@ -1120,10 +1120,12 @@ async function showAIAssistantPage(route) {
   appShell.showLoading();
 
   try {
+    const urlParams = new URLSearchParams(window.location.search);
+    const module = urlParams.get('module') || null;
     const page = await ensureAIAssistantPage();
     const content = page.render();
     appShell.showContent(content);
-    page.loadData();
+    page.loadData({ module });
   } catch (error) {
     console.error('Erreur affichage assistant IA:', error);
     appShell.showError(error);

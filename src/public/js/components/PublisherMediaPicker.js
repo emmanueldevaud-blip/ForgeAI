@@ -24,6 +24,7 @@ export class PublisherMediaPicker {
     this.minSelection = options.minSelection || 1;
     this.allowedTypes = options.allowedTypes || ['photo', 'video'];
     this.format = options.format || 'post';
+    this.showGarmin = options.showGarmin !== false;
     // Le type de publication se choisit AVANT les photos : il conditionne
     // le nombre maximal de médias et les types autorisés.
     this.formats = options.formats || null;
@@ -100,7 +101,7 @@ export class PublisherMediaPicker {
 
   _availableViews() {
     const views = ['library'];
-    if (this.format === 'post') views.push('garmin');
+    if (this.format === 'post' && this.showGarmin) views.push('garmin');
     return views;
   }
 

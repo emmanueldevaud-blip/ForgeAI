@@ -311,6 +311,7 @@ export class PublisherDraftService {
       createdAt: pub.created_at ? new Date(pub.created_at).getTime() : null,
       updatedAt: pub.updated_at ? new Date(pub.updated_at).getTime() : null,
     };
+    publisherStore.ui = { ...publisherStore.ui, currentStep: 'media' };
     publisherStore._notify();
   }
 
@@ -350,6 +351,7 @@ export class PublisherDraftService {
       createdAt: draft.created_at ? new Date(draft.created_at).getTime() : null,
       updatedAt: draft.updated_at ? new Date(draft.updated_at).getTime() : null,
     };
+    publisherStore.ui = { ...publisherStore.ui, currentStep: 'media' };
     publisherStore._notify();
   }
 

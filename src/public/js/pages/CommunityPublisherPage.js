@@ -597,6 +597,7 @@ export class CommunityPublisherPage {
       allowedTypes: config.allowedTypes,
       formats: FORMAT_CONFIG,
       canSwitchFormat,
+      showGarmin: !(publisherStore.draft?.garmin?.activityId || this.garminActivityId),
       onFormatChange: (nextFormat) => this._switchFormat(nextFormat),
       onSelectionChange: (ids) => this._onMediaSelectionChange(ids),
       onComplete: async () => {

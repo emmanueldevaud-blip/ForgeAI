@@ -85,6 +85,23 @@ def _caption_from_payload(payload: Any) -> str:
     return ""
 
 
+def _normalize_distance_units_in_text(text: str) -> str:
+    """Convertit les distances en metres vers km dans le contenu IA, sans toucher au denivele (m D+)."""
+    def repl(m):
+        raw = m.group(1).replace(',', '.')
+        try:
+            meters = float(raw)
+        except ValueError:
+            return m.group(0)
+        if meters < 1000:
+            return m.group(0)
+        km = meters / 1000
+        if km.is_integer():
+            return f"{int(km)} km"
+        return f"{km:.1f} km".replace('.', ',')
+    return re.sub(r"\b(\d+(?:[\.,]\d+)?)\s*m(?:etres|ètres)?\b(?!\s*[dD]\+)", repl, text)
+
+
 def clean_caption_text(value: Any) -> str:
     """Retourne le texte lisible d'une legende IA.
 
@@ -105,22 +122,22 @@ def clean_caption_text(value: Any) -> str:
                 text = text[4:]
         text = text.strip()
     if text[:1] not in ("{", "["):
-        return text
+        return _normalize_distance_units_in_text(text)
     try:
         payload = json.loads(text)
     except (json.JSONDecodeError, ValueError):
         payload = None
     found = _caption_from_payload(payload)
     if found:
-        return found
+        return _normalize_distance_units_in_text(found)
     candidates = _CAPTION_FIELD_RE.findall(text) or _JSON_STRING_RE.findall(text)
     if not candidates:
-        return text
+        return _normalize_distance_units_in_text(text)
     best = max(candidates, key=len).strip()
     try:
-        return json.loads(f'"{best}"').strip()
+        return _normalize_distance_units_in_text(json.loads(f'"{best}"').strip())
     except (json.JSONDecodeError, ValueError):
-        return best
+        return _normalize_distance_units_in_text(best)
 
 
 def clean_hashtags(value: Any) -> Optional[str]:
@@ -501,12 +518,28 @@ def _activity_stats(activity: SportActivity) -> dict[str, Any]:
 
 def _fallback_proposal_title(activity: Optional[SportActivity]) -> str:
     """Titre de repli lorsqu'aucune proposition IA exploitable n'a ete generee."""
-    name = (getattr(activity, "activity_name", None) or "").strip() if activity is not None else ""
+    if activity is None:
+        return "Publication"
+    name = (getattr(activity, "activity_name", None) or "").strip()
     if name:
         return name
-    distance_km = round((getattr(activity, "distance_m", None) or 0) / 1000, 1) if activity is not None else 0.0
-    duration_h = int((getattr(activity, "duration_seconds", None) or 0) // 3600) if activity is not None else 0
-    return f"[{distance_km} km - {duration_h} h]"
+    distance_m = float(getattr(activity, "distance_m", None) or 0)
+    duration_s = int(getattr(activity, "duration_seconds", None) or 0)
+    if distance_m <= 0 and duration_s <= 0:
+        return (getattr(activity, "sport_type", None) or "Publication").strip() or "Publication"
+    parts = []
+    if distance_m > 0:
+        parts.append(f"{distance_m / 1000:.1f} km")
+    if duration_s > 0:
+        hours = duration_s // 3600
+        minutes = (duration_s % 3600) // 60
+        if hours > 0 and minutes > 0:
+            parts.append(f"{hours}h{minutes:02d}")
+        elif hours > 0:
+            parts.append(f"{hours}h")
+        else:
+            parts.append(f"{minutes} min")
+    return f"[{' - '.join(parts)}]" if parts else "Publication"
 
 
 def _previous_publications_context(db_publications: list[SportPublication]) -> str:
@@ -831,6 +864,7 @@ class SportPublicationService:
             f"Pour chaque proposition retourne un objet avec : title, content, hashtags, format (Reel/carrousel/photo/story), "
             f"idee_visuelle, objectif (visibilité/partage/interaction/fidélisation). "
             f"Respecte impérativement le ton demandé et n'invente AUCUNE donnée. "
+            f"Formate les distances en km (ex: 12,3 km), jamais en mètres ; les durées de façon lisible ; le dénivelé en m D+. "
             f"Réponds uniquement en JSON avec la clé 'proposals'."
         )
         return prompt
@@ -1036,7 +1070,10 @@ class SportPublicationService:
             if editorial_brief:
                 proposals_raw[0]["hashtags"] = " ".join(editorial_brief["hashtags"])
         else:
-            pub.title = proposals_raw[0].get("title") or entry.topic or pub.title
+            title_candidate = proposals_raw[0].get("title")
+            if title_candidate == "Publication" and not source_activity:
+                title_candidate = None
+            pub.title = title_candidate or entry.topic or pub.title
         pub.content = proposals_raw[0].get("content")
         pub.hashtags = proposals_raw[0].get("hashtags")
         pub.provider = getattr(response, "provider_used", None)

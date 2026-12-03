@@ -1858,6 +1858,7 @@ async def get_month_calendar(
         .where(
             SportPublication.athlete_id == strategy.athlete_id,
             SportPublication.status.in_(["draft", "validated", "failed"]),
+            SportPublication.calendar_entry_id.is_(None),
         )
         .order_by(SportPublication.updated_at.desc())
         .limit(40)
@@ -1983,6 +1984,7 @@ async def get_week_calendar(
         .where(
             SportPublication.athlete_id == strategy.athlete_id,
             SportPublication.status.in_(["draft", "validated", "failed"]),
+            SportPublication.calendar_entry_id.is_(None),
         )
         .order_by(SportPublication.updated_at.desc())
         .limit(40)

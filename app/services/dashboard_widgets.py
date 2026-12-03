@@ -229,6 +229,93 @@ def _get_administrative_stats():
     return loader
 
 
+def _get_community_manager_stats():
+    async def loader(db):
+        from datetime import date, datetime, timedelta
+
+        from sqlalchemy import and_, exists, func, not_, or_, select
+        from app.models.sport import EditorialCalendarEntry, SportPublication, StoryDraft
+
+        now = datetime.utcnow()
+        today = date.today()
+        in_7_days = now + timedelta(days=7)
+        since_30_days = now - timedelta(days=30)
+        in_14_days = today + timedelta(days=14)
+
+        drafts = (await db.execute(
+            select(func.count(SportPublication.id)).where(SportPublication.status == "draft")
+        )).scalar_one()
+
+        validated_ready = (await db.execute(
+            select(func.count(SportPublication.id)).where(
+                SportPublication.status == "validated",
+                SportPublication.shared_at.is_(None),
+            )
+        )).scalar_one()
+        stories_to_validate = (await db.execute(
+            select(func.count(StoryDraft.id)).where(
+                StoryDraft.status.in_(["awaiting_validation", "ready"])
+            )
+        )).scalar_one()
+
+        scheduled_7d = (await db.execute(
+            select(func.count(SportPublication.id)).where(
+                SportPublication.scheduled_at.is_not(None),
+                SportPublication.scheduled_at >= now,
+                SportPublication.scheduled_at <= in_7_days,
+                SportPublication.status != "shared",
+            )
+        )).scalar_one()
+
+        published_publications_30d = (await db.execute(
+            select(func.count(SportPublication.id)).where(
+                SportPublication.status == "shared",
+                SportPublication.shared_at.is_not(None),
+                SportPublication.shared_at >= since_30_days,
+            )
+        )).scalar_one()
+        published_stories_30d = (await db.execute(
+            select(func.count(StoryDraft.id)).where(
+                StoryDraft.status == "published",
+                StoryDraft.published_at.is_not(None),
+                StoryDraft.published_at >= since_30_days,
+            )
+        )).scalar_one()
+
+        failed_publications = (await db.execute(
+            select(func.count(SportPublication.id)).where(
+                SportPublication.failed_at.is_not(None),
+                SportPublication.status != "shared",
+            )
+        )).scalar_one()
+        failed_stories = (await db.execute(
+            select(func.count(StoryDraft.id)).where(StoryDraft.status == "failed")
+        )).scalar_one()
+
+        linked_publication_exists = exists(
+            select(SportPublication.id).where(
+                SportPublication.calendar_entry_id == EditorialCalendarEntry.id
+            )
+        )
+        calendar_gaps = (await db.execute(
+            select(func.count(EditorialCalendarEntry.id)).where(
+                EditorialCalendarEntry.date >= today,
+                EditorialCalendarEntry.date <= in_14_days,
+                not_(linked_publication_exists),
+            )
+        )).scalar_one()
+
+        return {
+            "drafts": drafts,
+            "to_validate": validated_ready + stories_to_validate,
+            "scheduled_7d": scheduled_7d,
+            "published_30d": published_publications_30d + published_stories_30d,
+            "publish_failures": failed_publications + failed_stories,
+            "calendar_gaps": calendar_gaps,
+        }
+    return loader
+
+
 MODULE_WIDGETS = [
     # ---- Bâtiments ----
     WidgetDefinition(
@@ -496,7 +583,7 @@ MODULE_WIDGETS = [
         id="administrative.sessions",
         module="administratif",
         title="Sessions du mois",
-        description="Sessions programmées ce mois-ci",
+        description="Sessions programm?es ce mois-ci",
         permission="administration.programs.view",
         widget_type="counter",
         width="sm",
@@ -504,6 +591,86 @@ MODULE_WIDGETS = [
         data_loader=_get_administrative_stats(),
         link="/administratif",
         icon="clipboard",
+    ),
+
+    # ---- Community Manager ----
+    WidgetDefinition(
+        id="community_manager.drafts",
+        module="community_manager",
+        title="Brouillons CM",
+        description="Publications en brouillon ? pr?parer",
+        permission="community_manager.calendar_view",
+        widget_type="counter",
+        width="sm",
+        order=0,
+        data_loader=_get_community_manager_stats(),
+        link="/community-manager/calendar",
+        icon="megaphone",
+    ),
+    WidgetDefinition(
+        id="community_manager.to_validate",
+        module="community_manager",
+        title="? valider / publier",
+        description="Publications valid?es ou stories pr?tes ? valider",
+        permission="community_manager.calendar_view",
+        widget_type="alert",
+        width="sm",
+        order=1,
+        data_loader=_get_community_manager_stats(),
+        link="/community-manager/calendar",
+        icon="megaphone",
+    ),
+    WidgetDefinition(
+        id="community_manager.scheduled_7d",
+        module="community_manager",
+        title="Planifi?es (7 j)",
+        description="Publications planifi?es dans les 7 prochains jours",
+        permission="community_manager.calendar_view",
+        widget_type="counter",
+        width="sm",
+        order=2,
+        data_loader=_get_community_manager_stats(),
+        link="/community-manager/calendar",
+        icon="megaphone",
+    ),
+    WidgetDefinition(
+        id="community_manager.published_30d",
+        module="community_manager",
+        title="Publi?es (30 j)",
+        description="Publications et stories publi?es sur 30 jours",
+        permission="community_manager.calendar_view",
+        widget_type="counter",
+        width="sm",
+        order=3,
+        data_loader=_get_community_manager_stats(),
+        link="/community-manager/calendar",
+        icon="megaphone",
+    ),
+    WidgetDefinition(
+        id="community_manager.publish_failures",
+        module="community_manager",
+        title="?checs publication",
+        description="Publications ou stories en ?chec",
+        permission="community_manager.calendar_view",
+        widget_type="alert",
+        width="sm",
+        order=4,
+        data_loader=_get_community_manager_stats(),
+        link="/community-manager/calendar",
+        icon="megaphone",
+    ),
+    WidgetDefinition(
+        id="community_manager.calendar_gaps",
+        module="community_manager",
+        title="Calendrier ? compl?ter",
+        description="Entr?es calendrier ? venir sans brouillon li? (14 j)",
+        permission="community_manager.calendar_view",
+        widget_type="alert",
+        width="sm",
+        order=5,
+        data_loader=_get_community_manager_stats(),
+        link="/community-manager/calendar",
+        icon="megaphone",
     ),
 ]
 

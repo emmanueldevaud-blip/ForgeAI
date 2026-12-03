@@ -39,6 +39,7 @@ class ModuleResponse(BaseModel):
     settings: dict
     is_core: bool
     dependencies: list[str]
+    dashboard_enabled: bool
 
 
 class ModuleListResponse(BaseModel):
@@ -58,6 +59,10 @@ class ModuleConfigResponse(BaseModel):
 
 class ModuleEnableRequest(BaseModel):
     action: str
+
+
+class ModuleDashboardRequest(BaseModel):
+    enabled: bool
 
 
 async def require_module_access(
@@ -192,6 +197,20 @@ async def disable_module(
     if module_code in MODULE_PARENT_CHILDREN:
         message += " (avec ses sous-modules)"
     return {"message": message, "module": ModuleResponse.model_validate(module)}
+
+
+@router.post("/{module_code}/dashboard")
+async def set_module_dashboard(
+    module_code: str,
+    data: ModuleDashboardRequest,
+    current_user = Depends(require_permission("module_configure")),
+    db: AsyncSession = Depends(get_db),
+):
+    service = await get_module_service(db)
+    module = await service.set_dashboard_enabled(module_code, data.enabled)
+    if not module:
+        raise HTTPException(status_code=404, detail="Module non trouvé")
+    return {"message": "Affichage tableau de bord mis à jour", "module": ModuleResponse.model_validate(module)}
 
 
 @router.get("/{module_code}/config")

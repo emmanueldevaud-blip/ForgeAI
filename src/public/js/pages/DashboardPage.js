@@ -10,9 +10,10 @@ const MODULE_META = {
   sport: { label: 'Sport', icon: 'run', color: 'danger', route: '/sport' },
   volunteers: { label: 'Volontaires', icon: 'users', color: 'success', route: '/volunteers' },
   administratif: { label: 'Administratif', icon: 'clipboard', color: 'primary', route: '/administratif' },
+  community_manager: { label: 'Community Manager', icon: 'megaphone', color: 'info', route: '/community-manager/calendar' },
 };
 
-const MODULE_ORDER = ['housing', 'maintenance', 'agenda', 'equipment', 'buildings', 'sport', 'volunteers', 'administratif'];
+const MODULE_ORDER = ['housing', 'maintenance', 'agenda', 'equipment', 'buildings', 'sport', 'volunteers', 'administratif', 'community_manager'];
 
 const SECTION_EXCLUDED = {
   housing: ['housing.free'],
@@ -47,6 +48,12 @@ const VALUE_KEYS = {
   'volunteers.active': 'active',
   'sport.week': 'week_activities',
   'administrative.sessions': 'month_sessions',
+  'community_manager.drafts': 'drafts',
+  'community_manager.to_validate': 'to_validate',
+  'community_manager.scheduled_7d': 'scheduled_7d',
+  'community_manager.published_30d': 'published_30d',
+  'community_manager.publish_failures': 'publish_failures',
+  'community_manager.calendar_gaps': 'calendar_gaps',
 };
 
 const ALERT_RULES = [
@@ -56,6 +63,9 @@ const ALERT_RULES = [
   { id: 'housing.to_clean', severity: 'warning', text: (v) => `${v} ménage${v > 1 ? 's' : ''} à planifier`, link: '/housing/cleaning' },
   { id: 'maintenance.preventive_due', severity: 'info', text: (v) => `${v} entretien${v > 1 ? 's' : ''} préventif${v > 1 ? 's' : ''} à prévoir`, link: '/maintenance/preventive' },
   { id: 'agenda.meals', severity: 'info', text: (v) => `${v} repas${v > 1 ? 's' : ''} à prévoir aujourd’hui`, link: '/agenda' },
+  { id: 'community_manager.publish_failures', severity: 'danger', text: (v) => `${v} échec${v > 1 ? 's' : ''} de publication Community Manager`, link: '/community-manager/calendar' },
+  { id: 'community_manager.to_validate', severity: 'warning', text: (v) => `${v} contenu${v > 1 ? 's' : ''} Community Manager à valider/publier`, link: '/community-manager/calendar' },
+  { id: 'community_manager.calendar_gaps', severity: 'info', text: (v) => `${v} entrée${v > 1 ? 's' : ''} calendrier sans brouillon (14 j)`, link: '/community-manager/calendar' },
 ];
 
 function formatValue(value, widgetId) {
@@ -404,6 +414,7 @@ export class DashboardPage {
       'calendar-days': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line><circle cx="8" cy="14.5" r="0.75" fill="currentColor"></circle><circle cx="12" cy="14.5" r="0.75" fill="currentColor"></circle><circle cx="16" cy="14.5" r="0.75" fill="currentColor"></circle><circle cx="8" cy="18" r="0.75" fill="currentColor"></circle><circle cx="12" cy="18" r="0.75" fill="currentColor"></circle><circle cx="16" cy="18" r="0.75" fill="currentColor"></circle></svg>',
       clipboard: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>',
       run: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13" cy="4" r="2"></circle><path d="M6 21l3-7 4 2 2-5 4 4"></path><path d="M9 14l-3-4 4-3 3 3 3-1"></path></svg>',
+      megaphone: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l18-5v12L3 13v-2z"></path><path d="M11 6v12"></path><path d="M7 14v4a2 2 0 0 0 2 2h1"></path></svg>',
     };
     return icons[iconName] || icons.dashboard;
   }

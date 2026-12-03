@@ -58,6 +58,7 @@ class Module(Base):
     settings: Mapped[dict[str, Any]] = mapped_column(JSON, default=_empty_dict, nullable=False)
     is_core: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     dependencies: Mapped[list[str]] = mapped_column(JSON, default=_empty_list, nullable=False)
+    dashboard_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

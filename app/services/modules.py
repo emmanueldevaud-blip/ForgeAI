@@ -256,6 +256,28 @@ class ModuleService:
                 )
         return module
 
+    async def set_dashboard_enabled(self, code: str, enabled: bool) -> Module | None:
+        module = await self.get_module(code)
+        if not module:
+            return None
+        old_value = bool(module.dashboard_enabled)
+        module.dashboard_enabled = bool(enabled)
+        await self.db.commit()
+        await self.db.refresh(module)
+        if self.audit:
+            await self.audit.log(
+                action="module_dashboard_update",
+                module="modules",
+                user=self.current_user,
+                object_type="module",
+                object_id=str(module.id),
+                object_repr=module.code,
+                old_values={"dashboard_enabled": old_value},
+                new_values={"dashboard_enabled": module.dashboard_enabled},
+                status="success",
+            )
+        return module
+
     async def _apply_status(self, module: Module, target: ModuleStatus) -> None:
         module.status = target
         reg_module = module_registry.get(module.code)

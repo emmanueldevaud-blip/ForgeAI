@@ -52,6 +52,10 @@ export class ModulesPage {
     return authStore.hasPermission(permission);
   }
 
+  _canToggleDashboard() {
+    return authStore.hasPermission('module_configure');
+  }
+
   async handleToggle(module, checked) {
     const action = checked ? 'enable' : 'disable';
     const permission = checked ? 'module_enable' : 'module_disable';
@@ -68,6 +72,9 @@ export class ModulesPage {
     try {
       const response = await modulesApi.post(`/${module.code}/${action}`);
       module.status = response.module?.status || (checked ? 'active' : 'inactive');
+      if (response.module && typeof response.module.dashboard_enabled === 'boolean') {
+        module.dashboard_enabled = response.module.dashboard_enabled;
+      }
       this.showToast(response.message || `Module ${checked ? 'activé' : 'désactivé'}`, 'success');
       // Intendance pilote ses sous-modules (cascade) : recharger pour refléter leurs statuts.
       if (module.code === 'gestion_bureaux') {
@@ -77,6 +84,32 @@ export class ModulesPage {
     } catch (error) {
       console.error('Erreur bascule module:', error);
       this.showToast(error.message || 'Erreur lors de la modification du module', 'error');
+    } finally {
+      this.renderModules();
+    }
+  }
+
+  async handleDashboardToggle(module, checked) {
+    if (!this._canToggleDashboard()) {
+      this.showToast('Permissions insuffisantes', 'error');
+      this.renderModules();
+      return;
+    }
+
+    const input = this.element?.querySelector(`[data-module-dashboard-toggle="${module.code}"]`);
+    if (input) input.disabled = true;
+
+    try {
+      const response = await modulesApi.post(`/${module.code}/dashboard`, { enabled: checked });
+      if (response.module && typeof response.module.dashboard_enabled === 'boolean') {
+        module.dashboard_enabled = response.module.dashboard_enabled;
+      } else {
+        module.dashboard_enabled = checked;
+      }
+      this.showToast(response.message || 'Affichage tableau de bord mis à jour', 'success');
+    } catch (error) {
+      console.error('Erreur bascule dashboard module:', error);
+      this.showToast(error.message || 'Erreur lors de la modification du tableau de bord', 'error');
     } finally {
       this.renderModules();
     }
@@ -146,10 +179,13 @@ export class ModulesPage {
       return;
     }
 
+    const canToggleDashboard = this._canToggleDashboard();
+
     container.innerHTML = this.modules.map((module) => {
       const status = STATUS_META[module.status] || { label: module.status, className: 'status-badge' };
       const canToggle = this._canToggle(module);
       const isActive = module.status === 'active';
+      const dashboardEnabled = module.dashboard_enabled !== false;
 
       return `
         <div class="module-item" data-module-code="${this._escapeHtml(module.code)}">
@@ -162,16 +198,30 @@ export class ModulesPage {
             </div>
             ${module.description ? `<p class="module-item__description">${this._escapeHtml(module.description)}</p>` : ''}
           </div>
-          <label class="toggle-switch module-item__toggle" title="${isActive ? 'Désactiver' : 'Activer'} le module">
-            <input
-              type="checkbox"
-              data-module-toggle="${this._escapeHtml(module.code)}"
-              ${isActive ? 'checked' : ''}
-              ${canToggle ? '' : 'disabled'}
-              aria-label="${isActive ? 'Désactiver' : 'Activer'} le module ${this._escapeHtml(module.name)}"
-            >
-            <span class="toggle-slider"></span>
-          </label>
+          <div class="module-item__toggles" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+            <label class="toggle-switch module-item__toggle" title="${dashboardEnabled ? 'Masquer du tableau de bord' : 'Afficher sur le tableau de bord'}">
+              <span style="margin-right:8px;font-size:12px;color:var(--text-muted,#666);">Tableau de bord</span>
+              <input
+                type="checkbox"
+                data-module-dashboard-toggle="${this._escapeHtml(module.code)}"
+                ${dashboardEnabled ? 'checked' : ''}
+                ${canToggleDashboard ? '' : 'disabled'}
+                aria-label="${dashboardEnabled ? 'Masquer' : 'Afficher'} le module ${this._escapeHtml(module.name)} sur le tableau de bord"
+              >
+              <span class="toggle-slider"></span>
+            </label>
+            <label class="toggle-switch module-item__toggle" title="${isActive ? 'Désactiver' : 'Activer'} le module">
+              <span style="margin-right:8px;font-size:12px;color:var(--text-muted,#666);">Module</span>
+              <input
+                type="checkbox"
+                data-module-toggle="${this._escapeHtml(module.code)}"
+                ${isActive ? 'checked' : ''}
+                ${canToggle ? '' : 'disabled'}
+                aria-label="${isActive ? 'Désactiver' : 'Activer'} le module ${this._escapeHtml(module.name)}"
+              >
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
         </div>
       `;
     }).join('');
@@ -181,6 +231,13 @@ export class ModulesPage {
         const code = event.target.dataset.moduleToggle;
         const module = this.modules.find((m) => m.code === code);
         if (module) this.handleToggle(module, event.target.checked);
+      });
+    });
+    container.querySelectorAll('[data-module-dashboard-toggle]').forEach((input) => {
+      input.addEventListener('change', (event) => {
+        const code = event.target.dataset.moduleDashboardToggle;
+        const module = this.modules.find((m) => m.code === code);
+        if (module) this.handleDashboardToggle(module, event.target.checked);
       });
     });
   }

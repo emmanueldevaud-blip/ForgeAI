@@ -55,10 +55,10 @@ def test_select_track_prioritizes_french_confirmed_vocals(monkeypatch):
 
     assert selected["track_id"] == "fr.mp3"
     assert selected["language"] == "fr"
-    assert "priorité paroles françaises" in selected["selection_reason"]
+    assert "paroles françaises obligatoires" in selected["selection_reason"]
 
 
-def test_select_track_falls_back_when_no_french_eligible(monkeypatch):
+def test_select_track_returns_unavailable_when_no_french_eligible(monkeypatch):
     monkeypatch.setattr(audio, "_CATALOG", {
         "fr.mp3": _fake_track("fr.mp3", mood="energetic", vocals="confirmed", language="fr"),
         "inst.mp3": _fake_track("inst.mp3", mood="energetic", vocals="instrumental", language="instrumental"),
@@ -66,13 +66,13 @@ def test_select_track_falls_back_when_no_french_eligible(monkeypatch):
     monkeypatch.setattr(audio, "_ENERGETIC_IDS", ["fr.mp3", "inst.mp3"])
     monkeypatch.setattr(audio, "_CALM_IDS", [])
     monkeypatch.setattr(audio, "_ALL_IDS", ["fr.mp3", "inst.mp3"])
-    monkeypatch.setattr(audio.random, "choice", lambda pool: pool[0])
 
     selected = audio.select_track(activity=None, tone="epique", force=True, exclude_track_ids={"fr.mp3"})
 
-    assert selected["track_id"] == "inst.mp3"
-    assert "fallback catalogue (aucune FR éligible)" in selected["selection_reason"]
-    assert "exclusion récents" in selected["selection_reason"]
+    assert selected["enabled"] is False
+    assert selected["track_id"] is None
+    assert selected["audio_status"] == "unavailable"
+    assert "aucune musique à paroles françaises disponible" in selected["selection_reason"]
 
 
 def test_select_track_keeps_existing_when_not_forced(monkeypatch):

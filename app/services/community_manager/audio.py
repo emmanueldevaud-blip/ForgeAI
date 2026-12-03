@@ -278,22 +278,49 @@ def select_track(
     if not filtered:
         filtered = pool  # dernier recours : éviter l'échec si tout est exclu
 
-    # Priorité aux musiques à paroles françaises (vocaux confirmés), en conservant
-    # l'humeur et l'exclusion des pistes récentes. Fallback transparent si aucune
-    # piste FR éligible n'est disponible dans le catalogue.
+    # Paroles françaises OBLIGATOIRES : ne sélectionner qu'une piste francophone
+    # à vocaux confirmés. On conserve humeur puis on élargit si besoin, sans
+    # jamais retomber sur une piste non francophone.
     french_vocal = [
         tid for tid in filtered
         if _CATALOG[tid].language == "fr" and _CATALOG[tid].vocals == "confirmed"
     ]
-    preferred_pool = french_vocal if french_vocal else filtered
+    if not french_vocal:
+        french_vocal = [
+            tid for tid in _ALL_IDS
+            if tid not in excluded
+            and _CATALOG[tid].language == "fr"
+            and _CATALOG[tid].vocals == "confirmed"
+        ]
+    if not french_vocal:
+        return {
+            "source": "library_local",
+            "enabled": False,
+            "track_id": None,
+            "track": None,
+            "title": None,
+            "artist": None,
+            "url": None,
+            "duration": None,
+            "volume": 1.0,
+            "fade_in": 0.0,
+            "fade_out": 0.0,
+            "license": None,
+            "license_name": None,
+            "license_url": None,
+            "attribution": None,
+            "source_label": None,
+            "vocals": "confirmed",
+            "language": "fr",
+            "selection_reason": f"{reason}; aucune musique à paroles françaises disponible",
+            "selected_at": datetime.now(timezone.utc).isoformat(),
+            "embedded": False,
+            "audio_status": "unavailable",
+        }
 
-    chosen_id = random.choice(preferred_pool)
+    chosen_id = random.choice(french_vocal)
     info = _CATALOG[chosen_id]
-    selection_reason = f"{reason}; humeur={mood}; sélection aléatoire contrôlée"
-    if french_vocal:
-        selection_reason += "; priorité paroles françaises"
-    elif any(_CATALOG[tid].language == "fr" and _CATALOG[tid].vocals == "confirmed" for tid in _CATALOG):
-        selection_reason += "; fallback catalogue (aucune FR éligible)"
+    selection_reason = f"{reason}; humeur={mood}; sélection aléatoire contrôlée; paroles françaises obligatoires"
     if excluded:
         selection_reason += "; exclusion récents"
     return _base_config(info, selection_reason)

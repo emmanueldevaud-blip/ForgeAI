@@ -214,10 +214,9 @@ async def _analyze_photo(image_b64: str, title: Optional[str], hashtags: Optiona
         f"Hashtags : {hashtags or '-'}\n\n"
         "Décris brièvement la scène et l'ambiance, puis propose une RECHERCHE "
         "de musique Instagram (3 à 5 mots) qui correspond à la photo, au titre et "
-        "à ses mots-clés. Priorité aux chansons avec paroles françaises (variété, "
-        "pop, rap, électro FR) ; utilise des mots-clés ou noms d'artistes/titres "
-        "français quand c'est pertinent. Si aucun résultat FR probable, fallback "
-        "sur une chanson avec paroles en anglais.\n"
+        "à ses mots-clés. Les paroles françaises sont OBLIGATOIRES : utilise des "
+        "mots-clés, noms d'artistes ou titres français (variété, pop, rap, électro "
+        "FR) pour maximiser les chances de trouver une chanson francophone.\n"
         'Réponds uniquement en JSON : {"scene": "...", "ambiance": "...", '
         '"mots_cles": ["...", "..."], "recherche": "chanson française motivation course"}'
     )
@@ -248,8 +247,6 @@ async def _pick_track(
     """Choisit une piste parmi les résultats de recherche (IA texte, sinon la première)."""
     if not results:
         return None
-    if len(results) == 1:
-        return results[0]
 
     lines = [
         f"{i}. {r.get('title') or '?'} — {r.get('display_artist') or '?'}"
@@ -260,15 +257,17 @@ async def _pick_track(
     prompt = (
         f"Photo : {scene}\nAmbiance : {ambiance}\n\n"
         "Parmi ces musiques Instagram, choisis celle dont le thème / les paroles "
-        "collent le mieux à la photo et au titre. Priorité aux chansons avec "
-        "paroles françaises quand elles correspondent à l'ambiance :\n" + "\n".join(lines) +
-            '\nRéponds uniquement en JSON : {"index": <numéro>, "start_time_ms": <millisecondes>, "raison": "..."}. '
+        "collent le mieux à la photo et au titre. Les paroles françaises sont "
+        "OBLIGATOIRES : ne choisis qu'une chanson clairement francophone "
+        "(titre/artiste/paroles en français). Si aucune chanson avec paroles "
+        "françaises n'est disponible, réponds index 0.\n" + "\n".join(lines) +
+            '\nRéponds uniquement en JSON : {"index": <numéro ou 0>, "start_time_ms": <millisecondes>, "raison": "..."}. '
             "Choisis un passage compris dans la durée du morceau qui sert le mieux le titre et l'ambiance."
     )
     try:
         response = await ai_gateway.generate(
             prompt=prompt,
-            system_prompt="Tu choisis la musique Instagram la plus cohérente. Tu réponds uniquement en JSON valide.",
+            system_prompt="Tu choisis une musique Instagram francophone cohérente. Si aucune n'est clairement en français, renvoie index 0. Réponds uniquement en JSON valide.",
             task_type="fast",
             temperature=0.2,
             max_tokens=300,
@@ -276,6 +275,9 @@ async def _pick_track(
         data = _extract_json(response.text)
         if data:
             index = data.get("index")
+            if index == 0:
+                logger.info("[IG-MUSIC] Aucune musique francophone retenue par l'IA: %s", data.get("raison"))
+                return None
             if isinstance(index, int) and 1 <= index <= len(results):
                 chosen = results[index - 1]
                 if avoid_audio_id and str(chosen.get("audio_id")) == str(avoid_audio_id):
@@ -295,13 +297,8 @@ async def _pick_track(
                 return chosen
     except Exception as exc:
         logger.warning("[IG-MUSIC] Choix IA de la piste impossible: %s", exc)
-    # Repli : conserver la cohérence avec une nouvelle photo en évitant la
-    # piste précédente lorsque le catalogue fournit une alternative.
-    if avoid_audio_id:
-        for item in results:
-            if str(item.get("audio_id")) != str(avoid_audio_id):
-                return item
-    return results[0]
+    logger.info("[IG-MUSIC] Aucune sélection francophone confirmée — pas de fallback non francophone")
+    return None
 
 
 async def pick_audio_for_photo(

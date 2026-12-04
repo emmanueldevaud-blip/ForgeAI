@@ -2005,12 +2005,14 @@ class CommunityManagerStudioService:
         design = pub.design if isinstance(pub.design, dict) else {}
         audio_cfg = normalize_audio_config(design.get("audio") if isinstance(design.get("audio"), dict) else {})
         ig_audio = design.get("ig_audio") if isinstance(design.get("ig_audio"), dict) else {}
+        ig_audio_id = ig_audio.get("audio_id") or ig_audio.get("trackId") or ig_audio.get("track_id")
+        has_ig_audio = bool(ig_audio_id or ig_audio.get("download_url") or ig_audio.get("preview_url"))
         track_id = audio_cfg.get("track_id") or audio_cfg.get("track")
         # Une sélection Meta suffit pour générer la vidéo compagnon : son audio
         # sera attaché par Instagram, jamais téléchargé ni transmis à FFmpeg.
-        if not audio_cfg.get("enabled", True) and not ig_audio.get("audio_id"):
+        if not audio_cfg.get("enabled", True) and not has_ig_audio:
             return None
-        if not ig_audio.get("audio_id") and (not track_id or resolve_track_path(str(track_id)) is None):
+        if not has_ig_audio and (not track_id or resolve_track_path(str(track_id)) is None):
             return None
 
         # Idempotence : rendu déjà prêt et fichier présent
@@ -2058,7 +2060,7 @@ class CommunityManagerStudioService:
         if force:
             pub.companion_video_generated_at = None
         # Refléter l'état audio "en attente d'intégration"
-        design = {**design, "audio": {**audio_cfg, "embedded": False, "audio_status": "meta_attached" if ig_audio.get("audio_id") else "selected"}}
+        design = {**design, "audio": {**audio_cfg, "embedded": False, "audio_status": "meta_attached" if has_ig_audio else "selected"}}
         pub.design = design
 
         # Déclenchement immédiat best-effort en contexte HTTP (sinon boucle lifespan)
@@ -2084,10 +2086,13 @@ class CommunityManagerStudioService:
         """
         design = pub.design if isinstance(pub.design, dict) else {}
         ig_audio = design.get("ig_audio") if isinstance(design, dict) else None
-        if not isinstance(ig_audio, dict) or not ig_audio.get("audio_id"):
+        if not isinstance(ig_audio, dict):
+            return None
+        audio_id = ig_audio.get("audio_id") or ig_audio.get("trackId") or ig_audio.get("track_id")
+        if not audio_id:
             return None
         return {
-            "audio_id": str(ig_audio["audio_id"]),
+            "audio_id": str(audio_id),
             "audio_volume": 100,
             "video_volume": 1,
         }
@@ -2250,8 +2255,16 @@ class CommunityManagerStudioService:
                     f"La vidéo Reel n'a pas pu être générée : {pub.companion_video_error or 'erreur inconnue'}"
                 )
             if pub.companion_video_status not in ("pending", "running"):
-                await self.ensure_companion_video_job(pub, force=False)
+                job = await self.ensure_companion_video_job(pub, force=False)
                 await self.db.commit()
+                # Si aucun job n'a pu être planifié (pas de source audio exploitable),
+                # ne pas boucler jusqu'au timeout : signaler la cause réelle.
+                await self.db.refresh(pub)
+                if pub.companion_video_status not in ("pending", "running", "ready") and job is None:
+                    raise ValueError(
+                        "La vidéo Reel ne peut pas être générée : aucune musique sélectionnée "
+                        "(choisissez une piste locale/NAS ou une piste Instagram)."
+                    )
             try:
                 await run_pending_jobs_now()
             except Exception:

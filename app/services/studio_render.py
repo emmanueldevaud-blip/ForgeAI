@@ -1022,7 +1022,8 @@ class StudioRenderService:
         track_id = audio_cfg.get("track_id") or audio_cfg.get("track")
         # L'audio Meta est attaché côté Instagram et n'est pas un fichier local.
         # Le MP4 reçoit uniquement un silence AAC technique dans ce cas.
-        meta_audio = bool(ig_audio.get("audio_id"))
+        ig_audio_id = ig_audio.get("audio_id") or ig_audio.get("trackId") or ig_audio.get("track_id")
+        meta_audio = bool(ig_audio_id or ig_audio.get("download_url") or ig_audio.get("preview_url"))
         audio_path = None if meta_audio else resolve_track_path(str(track_id)) if track_id else None
         if not meta_audio and not audio_cfg.get("enabled", True):
             raise StudioRenderError("Audio désactivé sans musique Meta sélectionnée")
@@ -1047,7 +1048,7 @@ class StudioRenderService:
             # (qui surcharge fortement le VPS).
             "montage_style": "trail-fade-v1",
             "audio_match": (design.get("audio") or {}).get("audio_match") or {},
-            "ig_audio_id": ig_audio.get("audio_id"),
+            "ig_audio_id": ig_audio.get("audio_id") or ig_audio.get("trackId") or ig_audio.get("track_id"),
         }
 
         # Idempotence : rendu existant et valide (et entrée inchangée)

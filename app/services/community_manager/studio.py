@@ -1136,6 +1136,16 @@ class CommunityManagerStudioService:
         if not pub:
             raise ValueError("Publication introuvable")
 
+
+        # Publications Garmin/sport : format minimal convenu (pas de pavé IA long).
+        if (getattr(pub, "source", None) == "garmin") or _is_sport_publication(pub):
+            pub = await self._apply_garmin_publication_defaults(pub, force=True)
+            await self.db.commit()
+            await self.db.refresh(pub)
+            content = (pub.content or "").strip()
+            hashtags = (pub.hashtags or "").strip() or None
+            title = (pub.title or "").strip() or None
+            return [{"title": title, "content": content, "hashtags": hashtags, "format": pub.visual_type or "photo", "idee_visuelle": None, "objectif": None}]
         if not pub.calendar_entry_id:
             raise ValueError("Variantes uniquement disponibles pour publications V2 (depuis calendrier)")
 
@@ -1310,6 +1320,13 @@ class CommunityManagerStudioService:
         if pub.content_locked:
             raise ValueError("Le texte est verrouillé. Déverrouillez-le pour générer un nouveau texte.")
 
+
+        # Publications Garmin/sport : format minimal convenu (pas de pavé IA long).
+        if (getattr(pub, "source", None) == "garmin") or _is_sport_publication(pub):
+            pub = await self._apply_garmin_publication_defaults(pub, force=True)
+            await self.db.commit()
+            await self.db.refresh(pub)
+            return pub
         if not pub.calendar_entry_id:
             raise ValueError("Génération de texte uniquement disponible pour publications V2 (depuis calendrier)")
 

@@ -860,6 +860,12 @@ class CommunityManagerStudioService:
         cleaned_hashtags = clean_hashtags(pub.hashtags)
         if cleaned_hashtags and cleaned_hashtags != pub.hashtags:
             pub.hashtags = cleaned_hashtags
+        # Évite MissingGreenlet sur les colonnes serveur (updated_at/created_at)
+        # après les flush éventuels de _ensure_sport_defaults.
+        try:
+            await self.db.refresh(pub, attribute_names=["created_at", "updated_at"])
+        except Exception:
+            pass
 
         return pub
 

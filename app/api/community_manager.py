@@ -440,8 +440,35 @@ async def list_local_studio_music(
     publication = await service.get_draft(publication_id)
     if not publication:
         raise HTTPException(status_code=404, detail="Brouillon introuvable")
-    from app.services.community_manager.audio import list_tracks
-    return {"items": [track for track in list_tracks() if track.get("available")]}
+    from app.services.community_manager.audio import list_tracks, list_library_tracks
+    items = [track for track in list_tracks() if track.get("available")]
+    items.extend([track for track in list_library_tracks() if track.get("available")])
+    return {"items": items}
+
+
+@router.get("/music/library/{track_token}")
+async def stream_local_library_music(
+    track_token: str,
+    service: CommunityManagerStudioService = Depends(get_cm_studio_service),
+):
+    """Sert un fichier audio de la bibliothèque locale NAS (lecture seule)."""
+    from fastapi.responses import FileResponse
+    from app.services.community_manager.audio import token_to_track_id, resolve_library_track_path
+    track_id = token_to_track_id(track_token)
+    if not track_id:
+        raise HTTPException(status_code=404, detail="Piste introuvable")
+    path = resolve_library_track_path(track_id)
+    if not path:
+        raise HTTPException(status_code=404, detail="Piste introuvable")
+    media_type = {
+        ".mp3": "audio/mpeg",
+        ".m4a": "audio/mp4",
+        ".wav": "audio/wav",
+        ".flac": "audio/flac",
+        ".ogg": "audio/ogg",
+        ".aac": "audio/aac",
+    }.get(path.suffix.lower(), "application/octet-stream")
+    return FileResponse(str(path), media_type=media_type, filename=path.name)
 
 
 @router.get("/studio/draft/{publication_id}/audio-match")
@@ -556,6 +583,26 @@ async def suggest_local_studio_audio_proposals(
             ),
             "platform_preview_link": item.get("platform_preview_link"),
         })
+    if not items:
+        from app.services.community_manager.audio import list_library_tracks
+        lib = [t for t in list_library_tracks() if t.get("available")]
+        local = []
+        for t in lib[:10]:
+            local.append({
+                "audio_id": t.get("track_id"),
+                "title": t.get("title") or "",
+                "artist": t.get("artist") or "",
+                "duration_in_ms": int(float(t.get("duration") or 0) * 1000) if t.get("duration") else None,
+                "preview_link": t.get("url"),
+                "platform_preview_link": None,
+                "start_time_ms": 0,
+                "recommended": len(local) == 0,
+                "reason": "Bibliothèque locale NAS (fallback, aucun résultat Instagram)",
+                "source": "library_local_nas",
+                "status": "available_local",
+            })
+        if local:
+            return {"items": local, "eligible_count": len(local), "source": "library_local_nas", "local_render": False, "reason": "Fallback bibliothèque locale (NAS)"}
     return {"items": items[:10], "eligible_count": len(items[:10]), "source": "instagram", "local_render": False, "reason": "Catalogue Instagram Meta" if items else "Aucune réponse exploitable du catalogue Instagram Meta"}
 
 

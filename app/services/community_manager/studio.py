@@ -760,8 +760,11 @@ class CommunityManagerStudioService:
         if not entry:
             raise ValueError("Entrée de calendrier introuvable")
 
-        if entry.status not in ("planifié", "accepted"):
+        if entry.status not in ("planifié", "accepted", "brouillon"):
             raise ValueError("L'entrée doit être validée (statut 'planifié' ou 'accepted') pour créer une publication")
+        if entry.status == "brouillon":
+            entry.status = "planifié"
+            await self.db.flush()
 
         # Utiliser le service existant pour générer
         gen_request = type("GenRequest", (), {
@@ -1070,16 +1073,29 @@ class CommunityManagerStudioService:
                 "[CM-STUDIO] Choix musique IG impossible pour la publication %s", pub.id
             )
             return pub
-        
+
         if entry:
             design = dict(pub.design) if isinstance(pub.design, dict) else {}
             design["ig_audio"] = entry
             pub.design = design
         else:
-            # Ne jamais laisser croire que l'ancienne musique correspond encore
-            # à la nouvelle photo si l'analyse IA n'a pas abouti.
+            # Fallback local (NAS/bibliothèque propriétaire) quand IG Audio ne renvoie rien.
+            from app.services.community_manager.audio import get_recently_used_track_ids, select_track, normalize_audio_config
             design = dict(pub.design) if isinstance(pub.design, dict) else {}
             design.pop("ig_audio", None)
+            try:
+                exclude = await get_recently_used_track_ids(self.db, pub.athlete_id, days=15)
+            except Exception:
+                exclude = set()
+            try:
+                activity = await self._get_activity_for_publication(pub)
+            except Exception:
+                activity = None
+            fallback = select_track(activity=activity, tone="epique", existing=None, force=True, exclude_track_ids=exclude)
+            fallback = normalize_audio_config(fallback)
+            if fallback.get("enabled") and fallback.get("track_id"):
+                design["audio"] = fallback
+                design["music_fallback"] = {"source": "library_local_nas", "reason": "no_ig_audio_result"}
             pub.design = design
         return pub
 

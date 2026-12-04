@@ -167,36 +167,42 @@ export class CommunityPublisherPage {
   }
 
   async initialize() {
-    // Charger le brouillon existant ou en créer un nouveau
-    if (this.isExistingPublication || this.publicationId !== null) {
-      const id = positiveId(this.publicationId);
-      if (id === null) {
-        this._setLoadError('Identifiant de publication invalide.');
+    try {
+      // Charger le brouillon existant ou en créer un nouveau
+      if (this.isExistingPublication || this.publicationId !== null) {
+        const id = positiveId(this.publicationId);
+        if (id === null) {
+          this._setLoadError('Identifiant de publication invalide.');
+        } else {
+          await this._loadExistingPublication(id);
+        }
+      } else if (this.calendarEntryId !== null) {
+        await this._loadFromCalendarEntry();
+      } else if (this.garminActivityId) {
+        await this._loadFromGarmin();
+      } else if (this.freshDraft) {
+        await publisherDraftService.createBlank(this.format);
+        this._notifyServerDraftFallback('Création du brouillon');
       } else {
-        await this._loadExistingPublication(id);
+        await this._restoreOrResetDraft();
+        this._notifyServerDraftFallback('Création du brouillon');
       }
-    } else if (this.calendarEntryId !== null) {
-      await this._loadFromCalendarEntry();
-    } else if (this.garminActivityId) {
-      await this._loadFromGarmin();
-    } else if (this.freshDraft) {
-      await publisherDraftService.createBlank(this.format);
-      this._notifyServerDraftFallback('Création du brouillon');
-    } else {
-      await this._restoreOrResetDraft();
-      this._notifyServerDraftFallback('Création du brouillon');
-    }
 
-    // Appliquer les médias pré-sélectionnés
-    if (this.loadError) return;
-    if (this.preselectedMedia.length) {
-      publisherStore.draft.media = this.preselectedMedia.map((m, i) => ({
-        ...m,
-        id: String(m.id ?? `media_${Date.now()}_${i}`),
-        photoId: m.photoId ?? m.id,
-        order: i,
-      }));
-      publisherStore._notify();
+      // Appliquer les médias pré-sélectionnés
+      if (this.loadError) return;
+      if (this.preselectedMedia.length) {
+        publisherStore.draft.media = this.preselectedMedia.map((m, i) => ({
+          ...m,
+          id: String(m.id ?? `media_${Date.now()}_${i}`),
+          photoId: m.photoId ?? m.id,
+          order: i,
+        }));
+        publisherStore._notify();
+      }
+    } catch (error) {
+      if (!this.loadError) {
+        this._setLoadError(`Ouverture du Publisher impossible : ${errorLabel(error)}.`);
+      }
     }
   }
 
@@ -212,6 +218,7 @@ export class CommunityPublisherPage {
     this.error = message;
     this._pendingError = null;
     this.loadError = true;
+    if (this.element) this.render();
   }
 
   /** Erreur non bloquante : rendue dans l'alerte du Publisher. */

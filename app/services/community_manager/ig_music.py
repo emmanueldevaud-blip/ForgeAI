@@ -146,7 +146,7 @@ async def search_ig_audio(db, query: str, limit: int = IG_AUDIO_SEARCH_LIMIT) ->
     params = {
         "audio_type": "music",
         "search_query": query,
-        "ig_user_id": context.instagram_business_account_id,
+        "user_id": context.instagram_business_account_id,
         "access_token": token,
         "limit": str(limit),
     }
@@ -204,6 +204,46 @@ async def get_ig_audio_metadata(db, audio_id: str) -> Optional[dict]:
         )
         return None
     return normalize_audio_result(data)
+
+
+async def _search_ig_audio_with_fallbacks(
+    db, primary_query: str, title: Optional[str] = None, extra_queries: Optional[list[str]] = None
+) -> tuple[list[dict], str]:
+    """Tente plusieurs requêtes IG Audio jusqu'à obtenir des résultats.
+
+    Retourne (résultats, requête_retenue). Aucun token n'est journalisé.
+    """
+    queries: list[str] = []
+    seen: set[str] = set()
+
+    def _add(q: Optional[str]) -> None:
+        qn = re.sub(r"\s+", " ", str(q or "").strip())
+        key = qn.lower()
+        if qn and key not in seen:
+            seen.add(key)
+            queries.append(qn)
+
+    _add(primary_query)
+    for q in (extra_queries or []):
+        _add(q)
+    _add(_fallback_query(title))
+    # Fallbacks FR explicites : le catalogue Meta peut ne pas matcher un artiste précis.
+    for q in [
+        "variété française pop",
+        "chanson française pop",
+        "pop française entraînante",
+        "chanson française sport motivation",
+        "rap français énergique",
+    ]:
+        _add(q)
+
+    for q in queries:
+        results = await search_ig_audio(db, q)
+        if results:
+            logger.info("[IG-MUSIC] Recherche '%s' -> %s résultats", q, len(results))
+            return results, q
+        logger.info("[IG-MUSIC] Recherche '%s' -> 0 résultat", q)
+    return [], primary_query
 
 
 async def _analyze_photo(image_b64: str, title: Optional[str], hashtags: Optional[str]) -> Optional[dict]:
@@ -321,21 +361,9 @@ async def pick_audio_for_photo(
     analysis = await _analyze_photo(image_b64, title, hashtags)
     query = str((analysis or {}).get("recherche") or "").strip() or _fallback_query(title)
 
-    results = await search_ig_audio(db, query)
+    results, query = await _search_ig_audio_with_fallbacks(db, query, title=title)
     if not results:
-        fallback = _fallback_query(title)
-        if fallback != query:
-            results = await search_ig_audio(db, fallback)
-            if results:
-                query = fallback
-    if not results:
-        french_fallback = "chanson française sport motivation"
-        if french_fallback != query:
-            results = await search_ig_audio(db, french_fallback)
-            if results:
-                query = french_fallback
-    if not results:
-        logger.info("[IG-MUSIC] Aucune musique trouvée pour '%s'", query)
+        logger.info("[IG-MUSIC] Aucune musique trouvée après fallbacks")
         return None
 
     chosen = await _pick_track(results, analysis, avoid_audio_id=avoid_audio_id)
@@ -438,19 +466,7 @@ async def pick_audio_for_photos(
         "recherche": " ".join(str(item.get("recherche") or "") for item in analyses if item.get("recherche")),
     }
     query = merged["recherche"].strip() or _fallback_query(title)
-    results = await search_ig_audio(db, query)
-    if not results:
-        fallback = _fallback_query(title)
-        if fallback != query:
-            results = await search_ig_audio(db, fallback)
-            if results:
-                query = fallback
-    if not results:
-        french_fallback = "chanson française sport motivation"
-        if french_fallback != query:
-            results = await search_ig_audio(db, french_fallback)
-            if results:
-                query = french_fallback
+    results, query = await _search_ig_audio_with_fallbacks(db, query, title=title)
     if not results:
         return None
     chosen = await _pick_track(results, merged, avoid_audio_id=avoid_audio_id)

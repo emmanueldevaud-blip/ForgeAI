@@ -31,6 +31,183 @@ _MUSIC_DIR_CANDIDATES = [
     Path("/app/src/public/music"),
 ]
 
+_AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".flac", ".ogg", ".aac"}
+_LIBRARY_CACHE: dict[str, Any] = {"at": 0.0, "items": []}
+_LIBRARY_CACHE_TTL_SECONDS = 60.0
+
+
+def _music_library_root() -> Optional[Path]:
+    try:
+        from app.core.config import settings
+        raw = (getattr(settings, "MUSIC_LIBRARY_PATH", "") or "").strip()
+    except Exception:
+        raw = ""
+    if not raw:
+        return None
+    p = Path(raw)
+    try:
+        if p.is_dir():
+            return p
+    except Exception:
+        return None
+    return None
+
+
+def _library_excluded_dir(name: str) -> bool:
+    try:
+        from app.core.config import settings
+        prefixes = [x.strip().lower() for x in str(getattr(settings, "MUSIC_LIBRARY_EXCLUDE_PREFIXES", "_") or "_").split(",") if x.strip()]
+        exclude_numeric = bool(getattr(settings, "MUSIC_LIBRARY_EXCLUDE_NUMERIC_DIRS", True))
+    except Exception:
+        prefixes = ["_"]
+        exclude_numeric = True
+    low = name.lower()
+    if any(low.startswith(pref) for pref in prefixes):
+        return True
+    if exclude_numeric and name.isdigit():
+        return True
+    return False
+
+
+def _nas_track_id(rel_posix: str) -> str:
+    return "nas:" + rel_posix
+
+
+def _nas_rel_from_track_id(track_id: str) -> Optional[str]:
+    if not isinstance(track_id, str) or not track_id.startswith("nas:"):
+        return None
+    rel = track_id[4:].strip().lstrip("/")
+    if not rel:
+        return None
+    rel = rel.replace("\\", "/")
+    parts = [p for p in rel.split("/") if p not in ("", ".")]
+    if any(p == ".." for p in parts):
+        return None
+    return "/".join(parts)
+
+
+def list_library_tracks() -> list[dict[str, Any]]:
+    # Scan NAS/local music library (read-only). Returns public-safe metadata.
+    import time, os
+    now = time.time()
+    cached_at = float(_LIBRARY_CACHE.get("at") or 0.0)
+    if now - cached_at < _LIBRARY_CACHE_TTL_SECONDS and isinstance(_LIBRARY_CACHE.get("items"), list):
+        return list(_LIBRARY_CACHE["items"])
+    root = _music_library_root()
+    items: list[dict[str, Any]] = []
+    if not root:
+        _LIBRARY_CACHE.update({"at": now, "items": items})
+        return items
+    try:
+        root_resolved = root.resolve()
+    except Exception:
+        root_resolved = root
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not _library_excluded_dir(d)]
+        for fn in filenames:
+            ext = Path(fn).suffix.lower()
+            if ext not in _AUDIO_EXTS:
+                continue
+            full = Path(dirpath) / fn
+            try:
+                full_resolved = full.resolve()
+                rel = full_resolved.relative_to(root_resolved).as_posix()
+            except Exception:
+                continue
+            track_id = _nas_track_id(rel)
+            title = Path(fn).stem.replace("_", " ").replace("-", " ").strip() or fn
+            parent = Path(rel).parent.name
+            artist = parent if parent and parent not in (".", "") else "Bibliothèque locale"
+            items.append({
+                "track_id": track_id,
+                "title": title,
+                "artist": artist,
+                "duration": None,
+                "mood": "energetic",
+                "tags": ["local", "nas"],
+                "license": "owner-library",
+                "license_name": "Bibliothèque locale (propriétaire)",
+                "license_url": None,
+                "attribution": "Bibliothèque locale propriétaire",
+                "source": "library_local_nas",
+                "source_label": "Bibliothèque locale (NAS)",
+                "url": f"/community-manager/music/library/{track_id_to_token(track_id)}",
+                "available": True,
+                "vocals": "confirmed",
+                "language": "fr",
+            })
+    items.sort(key=lambda x: x.get("track_id") or "")
+    _LIBRARY_CACHE.update({"at": now, "items": items})
+    return list(items)
+
+
+def track_id_to_token(track_id: str) -> str:
+    import base64
+    raw = str(track_id).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def token_to_track_id(token: str) -> Optional[str]:
+    import base64
+    if not token or not isinstance(token, str):
+        return None
+    try:
+        pad = "=" * (-len(token) % 4)
+        raw = base64.urlsafe_b64decode((token + pad).encode("ascii"))
+        tid = raw.decode("utf-8")
+    except Exception:
+        return None
+    return tid if tid else None
+
+
+def resolve_library_track_path(track_id: str) -> Optional[Path]:
+    rel = _nas_rel_from_track_id(track_id)
+    if not rel:
+        return None
+    root = _music_library_root()
+    if not root:
+        return None
+    try:
+        root_resolved = root.resolve()
+        candidate = (root_resolved / rel).resolve()
+        if not str(candidate).startswith(str(root_resolved)):
+            return None
+        if candidate.is_file() and candidate.suffix.lower() in _AUDIO_EXTS:
+            return candidate
+    except Exception:
+        return None
+    return None
+
+
+def get_library_track(track_id: str) -> Optional[dict[str, Any]]:
+    rel = _nas_rel_from_track_id(track_id)
+    if not rel:
+        return None
+    path = resolve_library_track_path(track_id)
+    if not path:
+        return None
+    title = path.stem.replace("_", " ").replace("-", " ").strip() or path.name
+    parent = Path(rel).parent.name
+    artist = parent if parent and parent not in (".", "") else "Bibliothèque locale"
+    return {
+        "track_id": track_id,
+        "title": title,
+        "artist": artist,
+        "duration": _probe_duration_seconds(path),
+        "mood": "energetic",
+        "tags": ["local", "nas"],
+        "license": "owner-library",
+        "license_name": "Bibliothèque locale (propriétaire)",
+        "license_url": None,
+        "attribution": "Bibliothèque locale propriétaire",
+        "source": "library_local_nas",
+        "source_label": "Bibliothèque locale (NAS)",
+        "url": f"/community-manager/music/library/{track_id_to_token(track_id)}",
+        "available": True,
+        "vocals": "confirmed",
+        "language": "fr",
+    }
+
 LICENSE_CC0 = "CC0-1.0"
 LICENSE_NAME = "CC0 1.0 Universal (Public Domain)"
 LICENSE_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
@@ -149,7 +326,10 @@ def resolve_music_dir() -> Optional[Path]:
 
 
 def resolve_track_path(track_id: str) -> Optional[Path]:
-    """Résout le chemin interne d'une piste (usage serveur uniquement, ne pas exposer)."""
+    # Résout le chemin interne d'une piste (usage serveur uniquement, ne pas exposer).
+    nas_path = resolve_library_track_path(track_id)
+    if nas_path:
+        return nas_path
     info = _CATALOG.get(track_id)
     if not info:
         return None
@@ -165,10 +345,36 @@ def resolve_track_path(track_id: str) -> Optional[Path]:
     except Exception:
         return None
     return None
+    base = resolve_music_dir()
+    if not base:
+        return None
+    path = (base / info.filename).resolve()
+    try:
+        if not str(path).startswith(str(base.resolve())):
+            return None
+        if path.is_file():
+            return path
+    except Exception:
+        return None
+    return None
 
 
 def get_track(track_id: str) -> Optional[TrackInfo]:
-    return _CATALOG.get(track_id)
+    t = _CATALOG.get(track_id)
+    if t:
+        return t
+    nas = get_library_track(track_id)
+    if not nas:
+        return None
+    return TrackInfo(
+        track_id=nas["track_id"], filename=Path(str(nas["track_id"][4:])).name,
+        title=nas.get("title") or "Musique", artist=nas.get("artist") or "Bibliothèque locale",
+        duration=nas.get("duration"), mood=nas.get("mood") or "energetic", tags=tuple(nas.get("tags") or []),
+        license=nas.get("license") or "owner-library", license_name=nas.get("license_name") or "Bibliothèque locale",
+        license_url=nas.get("license_url"), source=nas.get("source_label") or "Bibliothèque locale (NAS)",
+        attribution=nas.get("attribution") or "Bibliothèque locale propriétaire", available=True,
+        vocals=nas.get("vocals") or "confirmed", language=nas.get("language") or "fr",
+    )
 
 
 def list_tracks() -> list[dict[str, Any]]:
@@ -264,6 +470,10 @@ def select_track(
         # Conserver la sélection existante en complétant les champs manquants
         info = _CATALOG[existing_id]
         return normalize_audio_config({**_base_config(info, "conservée (persistée)"), **existing, "track_id": info.track_id, "track": info.track_id})
+    if not force and existing_id and isinstance(existing_id, str) and existing_id.startswith("nas:"):
+        nas = get_library_track(existing_id)
+        if nas:
+            return normalize_audio_config({**nas, **existing, "track_id": nas["track_id"], "track": nas["track_id"], "enabled": existing.get("enabled", True)})
 
     mood, reason = _mood_for_context(activity, tone)
     pool = _ENERGETIC_IDS if mood == "energetic" else _CALM_IDS
@@ -278,9 +488,8 @@ def select_track(
     if not filtered:
         filtered = pool  # dernier recours : éviter l'échec si tout est exclu
 
-    # Paroles françaises OBLIGATOIRES : ne sélectionner qu'une piste francophone
-    # à vocaux confirmés. On conserve humeur puis on élargit si besoin, sans
-    # jamais retomber sur une piste non francophone.
+    # Paroles françaises OBLIGATOIRES : préférer piste francophone confirmée du catalogue embarqué.
+    # Sinon fallback sur bibliothèque locale NAS (owner-curated, validée propriétaire).
     french_vocal = [
         tid for tid in filtered
         if _CATALOG[tid].language == "fr" and _CATALOG[tid].vocals == "confirmed"
@@ -292,38 +501,75 @@ def select_track(
             and _CATALOG[tid].language == "fr"
             and _CATALOG[tid].vocals == "confirmed"
         ]
-    if not french_vocal:
-        return {
-            "source": "library_local",
-            "enabled": False,
-            "track_id": None,
-            "track": None,
-            "title": None,
-            "artist": None,
-            "url": None,
-            "duration": None,
-            "volume": 1.0,
-            "fade_in": 0.0,
-            "fade_out": 0.0,
-            "license": None,
-            "license_name": None,
-            "license_url": None,
-            "attribution": None,
-            "source_label": None,
-            "vocals": "confirmed",
-            "language": "fr",
-            "selection_reason": f"{reason}; aucune musique à paroles françaises disponible",
-            "selected_at": datetime.now(timezone.utc).isoformat(),
-            "embedded": False,
-            "audio_status": "unavailable",
-        }
+    if french_vocal:
+        chosen_id = random.choice(french_vocal)
+        info = _CATALOG[chosen_id]
+        selection_reason = f"{reason}; humeur={mood}; sélection aléatoire contrôlée; paroles françaises obligatoires"
+        if excluded:
+            selection_reason += "; exclusion récents"
+        return _base_config(info, selection_reason)
 
-    chosen_id = random.choice(french_vocal)
-    info = _CATALOG[chosen_id]
-    selection_reason = f"{reason}; humeur={mood}; sélection aléatoire contrôlée; paroles françaises obligatoires"
-    if excluded:
-        selection_reason += "; exclusion récents"
-    return _base_config(info, selection_reason)
+    library = list_library_tracks()
+    lib_ids = [t["track_id"] for t in library if t.get("track_id")]
+    lib_filtered = [tid for tid in lib_ids if tid not in excluded]
+    if not lib_filtered:
+        lib_filtered = lib_ids
+    if lib_filtered:
+        chosen_id = random.choice(lib_filtered)
+        chosen = next((t for t in library if t.get("track_id") == chosen_id), None)
+        if chosen:
+            selection_reason = f"{reason}; sélection aléatoire bibliothèque locale NAS (fallback owner-curated)"
+            if excluded:
+                selection_reason += "; exclusion récents"
+            return {
+                "source": "library_local_nas",
+                "track_id": chosen["track_id"],
+                "track": chosen["track_id"],
+                "title": chosen.get("title"),
+                "artist": chosen.get("artist"),
+                "url": chosen.get("url"),
+                "duration": chosen.get("duration"),
+                "volume": 1.0,
+                "fade_in": 0.0,
+                "fade_out": 0.0,
+                "enabled": True,
+                "license": chosen.get("license") or "owner-library",
+                "license_name": chosen.get("license_name") or "Bibliothèque locale (propriétaire)",
+                "license_url": chosen.get("license_url"),
+                "attribution": chosen.get("attribution") or "Bibliothèque locale propriétaire",
+                "source_label": chosen.get("source_label") or "Bibliothèque locale (NAS)",
+                "vocals": "confirmed",
+                "language": "fr",
+                "selection_reason": selection_reason,
+                "selected_at": datetime.now(timezone.utc).isoformat(),
+                "embedded": False,
+                "audio_status": "selected",
+            }
+
+    return {
+        "source": "library_local",
+        "enabled": False,
+        "track_id": None,
+        "track": None,
+        "title": None,
+        "artist": None,
+        "url": None,
+        "duration": None,
+        "volume": 1.0,
+        "fade_in": 0.0,
+        "fade_out": 0.0,
+        "license": None,
+        "license_name": None,
+        "license_url": None,
+        "attribution": None,
+        "source_label": None,
+        "vocals": "confirmed",
+        "language": "fr",
+        "selection_reason": f"{reason}; aucune musique locale disponible (catalogue/NAS)",
+        "selected_at": datetime.now(timezone.utc).isoformat(),
+        "embedded": False,
+        "audio_status": "unavailable",
+    }
 
 
 def _base_config(info: TrackInfo, selection_reason: str) -> dict[str, Any]:
@@ -387,6 +633,16 @@ def normalize_audio_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         out.setdefault("source_label", info.source)
         out.setdefault("vocals", info.vocals)
         out.setdefault("language", info.language)
+    elif tid and isinstance(tid, str) and tid.startswith("nas:"):
+        nas = get_library_track(tid)
+        if nas:
+            for k in ("source","track_id","track","title","artist","url","duration","license","license_name","license_url","attribution","source_label","vocals","language"):
+                if k == "track":
+                    out.setdefault("track", nas.get("track_id"))
+                else:
+                    out.setdefault(k, nas.get(k))
+        else:
+            out.setdefault("source", "library_local_nas")
     out.setdefault("enabled", True)
     out.setdefault("volume", 1.0)
     out.setdefault("fade_in", 0.0)
@@ -438,7 +694,7 @@ async def get_recently_used_track_ids(db, athlete_id: int, days: int = 15) -> se
         if not isinstance(audio, dict):
             continue
         track_id = audio.get("track_id") or audio.get("track")
-        if isinstance(track_id, str) and track_id in _CATALOG:
+        if isinstance(track_id, str) and (track_id in _CATALOG or track_id.startswith("nas:")):
             used.add(track_id)
     return used
 def ensure_audio_config(

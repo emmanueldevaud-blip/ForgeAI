@@ -185,6 +185,14 @@ class Settings(BaseSettings):
     # originaux, toujours accessible en écriture (le backend photo peut être un
     # NAS monté en lecture seule). Vide = répertoire temporaire du système.
     STORY_MUSIC_CACHE_DIR: str = ""
+
+    # Bibliothèque musicale locale (fallback quand l'IG Audio API ne renvoie rien).
+    # Chemin vers un dossier monté en lecture seule (ex. NAS /mnt/synology-medias/MUSIQUES).
+    MUSIC_LIBRARY_PATH: str = ""
+    # Sous-dossiers exclus lors du scan (préfixes, insensible à la casse).
+    MUSIC_LIBRARY_EXCLUDE_PREFIXES: str = "_"
+    # Exclure les dossiers dont le nom est purement numérique.
+    MUSIC_LIBRARY_EXCLUDE_NUMERIC_DIRS: bool = True
     # Vide = sous-dossier "thumbs" dans PHOTO_STORAGE_PATH.
     PHOTO_THUMBNAIL_PATH: str = ""
     PHOTO_MAX_UPLOAD_SIZE: int = 50 * 1024 * 1024  # octets

@@ -12,8 +12,10 @@ services:
       - IT_ARP_RESOLVER_HOST=192.168.100.253
       - IT_ARP_RESOLVER_COMMUNITY=design
       - AI_GATEWAY_ENABLED=false
+      - MUSIC_LIBRARY_PATH=/mnt/synology-medias/MUSIQUES
     volumes:
       - nas-photos:/mnt/synology-medias/PHOTOS
+      - nas-musiques:/mnt/synology-medias/MUSIQUES:ro
       - ./data:/app/data
 
 volumes:
@@ -23,5 +25,11 @@ volumes:
       type: nfs
       o: "addr=192.168.100.250,nfsvers=4,ro"
       device: ":/volume1/MEDIAS/PHOTOS"
+  nas-musiques:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: "addr=192.168.100.250,nfsvers=4,ro"
+      device: ":/volume1/MEDIAS/MUSIQUES"
 
 

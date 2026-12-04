@@ -949,16 +949,40 @@ async def get_publish_job(
 async def publish_draft_facebook(
     publication_id: int,
     data: PublicationPublishRequest,
+    background_tasks: BackgroundTasks,
     service: CommunityManagerStudioService = Depends(get_cm_studio_write_service),
 ):
-    """Publier une publication validée sur Facebook Page."""
+    """Mettre la publication Facebook en file (rendu et Meta hors requête)."""
     try:
-        publication = await service.publish_to_facebook_page(publication_id, data)
+        from app.services.photo.jobs import enqueue_job, run_pending_jobs_now
+        from app.models.photo import PhotoJob
+
+        publication = await service.pub_service.get_publication(publication_id)
         if not publication:
             raise HTTPException(status_code=404, detail="Publication introuvable")
+        service.assert_publishable_format(publication)
+        active = await service.db.execute(
+            select(PhotoJob).where(
+                PhotoJob.type == "community_publish",
+                PhotoJob.status.in_(("pending", "running")),
+            )
+        )
+        for job in active.scalars():
+            p = job.payload_json or {}
+            if p.get("publication_id") == publication_id and (p.get("target") or "instagram") == "facebook":
+                return {"publication_id": publication_id, "job_id": job.id, "status": job.status}
+        job = await enqueue_job(
+            service.db,
+            type="community_publish",
+            photo_id=None,
+            payload={"publication_id": publication_id, "user_id": service.current_user.id, "data": data.model_dump(), "target": "facebook"},
+        )
+        logger.info("[CM-DIAG] enqueue community_publish(facebook) pub=%s job=%s user=%s", publication_id, job.id, service.current_user.id)
+        background_tasks.add_task(run_pending_jobs_now)
         return PublicationPublishResponse(
             publication_id=publication.id,
-            status=publication.status,
+            status="queued",
+            job_id=job.id,
             instagram_media_id=getattr(publication, 'instagram_media_id', None),
             instagram_permalink=getattr(publication, 'instagram_permalink', None),
             facebook_media_id=getattr(publication, 'facebook_media_id', None),
@@ -972,21 +996,44 @@ async def publish_draft_facebook(
         logger.exception("[CM-STUDIO] Erreur publication Facebook")
         raise HTTPException(status_code=503, detail="Publication impossible") from exc
 
-
 @router.post("/studio/draft/{publication_id}/publish-both", response_model=PublicationPublishResponse)
 async def publish_draft_both(
     publication_id: int,
     data: PublicationPublishRequest,
+    background_tasks: BackgroundTasks,
     service: CommunityManagerStudioService = Depends(get_cm_studio_write_service),
 ):
-    """Publier une publication validée sur Instagram ET Facebook Page simultanément."""
+    """Mettre la publication multi-plateforme en file (rendu et Meta hors requête)."""
     try:
-        publication = await service.publish_to_both(publication_id, data)
+        from app.services.photo.jobs import enqueue_job, run_pending_jobs_now
+        from app.models.photo import PhotoJob
+
+        publication = await service.pub_service.get_publication(publication_id)
         if not publication:
             raise HTTPException(status_code=404, detail="Publication introuvable")
+        service.assert_publishable_format(publication)
+        active = await service.db.execute(
+            select(PhotoJob).where(
+                PhotoJob.type == "community_publish",
+                PhotoJob.status.in_(("pending", "running")),
+            )
+        )
+        for job in active.scalars():
+            p = job.payload_json or {}
+            if p.get("publication_id") == publication_id and (p.get("target") or "instagram") == "both":
+                return {"publication_id": publication_id, "job_id": job.id, "status": job.status}
+        job = await enqueue_job(
+            service.db,
+            type="community_publish",
+            photo_id=None,
+            payload={"publication_id": publication_id, "user_id": service.current_user.id, "data": data.model_dump(), "target": "both"},
+        )
+        logger.info("[CM-DIAG] enqueue community_publish(both) pub=%s job=%s user=%s", publication_id, job.id, service.current_user.id)
+        background_tasks.add_task(run_pending_jobs_now)
         return PublicationPublishResponse(
             publication_id=publication.id,
-            status=publication.status,
+            status="queued",
+            job_id=job.id,
             instagram_media_id=getattr(publication, 'instagram_media_id', None),
             instagram_permalink=getattr(publication, 'instagram_permalink', None),
             facebook_media_id=getattr(publication, 'facebook_media_id', None),
@@ -999,7 +1046,6 @@ async def publish_draft_both(
     except Exception as exc:
         logger.exception("[CM-STUDIO] Erreur publication multi-plateforme")
         raise HTTPException(status_code=503, detail="Publication impossible") from exc
-
 
 # ============================================================
 # STORY STUDIO — Nouvelle expérience Stories Instagram

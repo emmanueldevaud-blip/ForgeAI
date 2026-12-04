@@ -811,12 +811,18 @@ async def _community_publish(db: AsyncSession, photo: Photo | None, payload: dic
     # Publication classique (existante)
     data = PublicationPublishRequest.model_validate(payload.get("data") or {})
     pub_id = int(payload["publication_id"])
-    logger.info("[CM-DIAG] community_publish job start job=%s pub=%s user=%s", payload.get("job_id"), pub_id, payload.get("user_id"))
+    target = (payload.get("target") or "instagram").lower()
+    logger.info("[CM-DIAG] community_publish job start job=%s pub=%s user=%s target=%s", payload.get("job_id"), pub_id, payload.get("user_id"), target)
     try:
-        pub = await service.publish_to_instagram(pub_id, data)
-        logger.info("[CM-DIAG] community_publish job ok pub=%s status=%s ig_media=%s", pub_id, getattr(pub, "status", None), getattr(pub, "instagram_media_id", None))
+        if target == "facebook":
+            pub = await service.publish_to_facebook_page(pub_id, data)
+        elif target == "both":
+            pub = await service.publish_to_both(pub_id, data)
+        else:
+            pub = await service.publish_to_instagram(pub_id, data)
+        logger.info("[CM-DIAG] community_publish job ok pub=%s status=%s ig_media=%s fb_media=%s target=%s", pub_id, getattr(pub, "status", None), getattr(pub, "instagram_media_id", None), getattr(pub, "facebook_media_id", None), target)
     except Exception:
-        logger.exception("[CM-DIAG] community_publish job failed pub=%s", pub_id)
+        logger.exception("[CM-DIAG] community_publish job failed pub=%s target=%s", pub_id, target)
         raise
 
 

@@ -1013,9 +1013,10 @@ class StudioRenderService:
             await self.db.commit()
             await self.db.refresh(pub)
 
-        if not pub.photo_id:
-            raise StudioRenderError("Photo requise pour générer la vidéo musicale")
-
+        design = pub.design if isinstance(pub.design, dict) else {}
+        photos = _diaporama_photo_ids(design, pub.photo_id)
+        if not photos:
+            raise StudioRenderError("Photo requise pour g?n?rer la vid?o musicale")
         design = pub.design if isinstance(pub.design, dict) else {}
         audio_cfg = normalize_audio_config(design.get("audio") if isinstance(design.get("audio"), dict) else {})
         ig_audio = design.get("ig_audio") if isinstance(design.get("ig_audio"), dict) else {}
@@ -1034,7 +1035,6 @@ class StudioRenderService:
 
         # Diaporama (≥2 photos) ou photo unique, + signature d'entrée pour
         # détecter toute changement (photos, stats, titre) et re-rendre.
-        photos = _diaporama_photo_ids(design, pub.photo_id)
         stats: dict[str, str] = {}
         if _is_sport_publication(pub):
             activity = await studio._get_activity_for_publication(pub)

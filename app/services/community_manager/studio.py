@@ -276,10 +276,32 @@ def _ensure_garmin_hashtag(value: str | None) -> str:
     return text
 
 
+_GARMIN_HUMOR_LINES = [
+    "J’ai fini. Pas glorieux, mais fini.",
+    "Mon cardio était confiant. Mes jambes, non.",
+    "Sortie officielle. Dignité en option.",
+    "J’ai couru. Enfin, façon de parler.",
+    "Le corps a suivi. Le cerveau a posé un préavis.",
+    "À cette allure, même ma montre s’ennuyait.",
+    "Pas une performance, plutôt un malentendu sportif.",
+    "J’ai transpiré avec conviction, pas avec talent.",
+    "Objectif du jour : ne pas négocier avec un banc. Échec partiel.",
+    "Les chiffres sont là. La fierté, elle, est restée au lit.",
+]
+
+
+def _garmin_humor_line() -> str:
+    import random
+
+    return random.choice(_GARMIN_HUMOR_LINES)
+
+
 def _garmin_content_from_stats(stats: dict[str, str]) -> str:
     parts = [stats.get("distance"), stats.get("duree"), stats.get("denivele")]
     parts = [p for p in parts if p]
-    return " - ".join(parts)
+    base = " - ".join(parts)
+    joke = _garmin_humor_line()
+    return f"{base}\n{joke}" if base else joke
 
 
 def _ensure_garmin_publication_hashtags(value: str | None) -> str:
@@ -1237,7 +1259,10 @@ class CommunityManagerStudioService:
             f"Historique des publications précédentes (à éviter) :\n{prev_ctx}\n\n"
             f"Génère {count} variantes de texte distinctes pour ce même sujet. "
             f"Pour chaque variante retourne : title, content, hashtags, format, idee_visuelle, objectif. "
-            f"Respecte le ton et n'invente AUCUNE donnée. "
+            f"Ton obligatoire : autod?rision et humour (varie al?atoirement entre sec et absurde). "
+            f"Ne donne aucun conseil. Ne te vante pas, ne mets pas en avant de performance. "
+            f"Raconte simplement ce qui a ?t? fait avec du recul et de l'autod?rision. "
+            f"N'invente AUCUNE donn?e. "
             f"IMPORTANT : le texte (content + hashtags combinés) ne doit PAS dépasser {self.INSTAGRAM_CAPTION_MAX_LENGTH} caractères au total. "
             f"Réponds uniquement en JSON avec la clé 'proposals'."
         )
@@ -1431,7 +1456,10 @@ class CommunityManagerStudioService:
             f"{length_instruction}{title_instruction}\n\n"
             f"Génère UNE SEULE proposition de texte. "
             f"Pour chaque proposition retourne : title, content, hashtags. "
-            f"Respecte le ton et n'invente AUCUNE donnée. "
+            f"Ton obligatoire : autod?rision et humour (varie al?atoirement entre sec et absurde). "
+            f"Ne donne aucun conseil. Ne te vante pas, ne mets pas en avant de performance. "
+            f"Raconte simplement ce qui a ?t? fait avec du recul et de l'autod?rision. "
+            f"N'invente AUCUNE donn?e. "
             f"IMPORTANT : le texte (content + hashtags combinés) ne doit PAS dépasser {self.INSTAGRAM_CAPTION_MAX_LENGTH} caractères au total. "
             f"Réponds uniquement en JSON avec la clé 'proposal'."
         )

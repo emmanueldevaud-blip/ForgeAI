@@ -21,6 +21,10 @@ from app.models.user import User
 from app.services.photo.jobs import enqueue_job
 from app.services.photo.service import PhotoService
 from app.services.photo.storage import get_photo_storage
+from app.services.video_montage import build_photo_segment_command, build_scene_plans, get_preset
+from app.services.video_montage.service import build_montage_plan
+from app.services.video_montage.parallax import build_parallax_segment_command
+from app.services.video_montage.segmentation import extract_subject_mask
 from app.services.sport_publications import SportPublicationService
 
 
@@ -200,20 +204,15 @@ def diaporama_timing(photo_count: int) -> tuple[float, float]:
 
 
 def _diaporama_photo_ids(design: dict[str, Any] | None, photo_id: int | None) -> list[int]:
-    """Photos du diaporama : design["carousel"] (≥2) ou la photo unique."""
-    raw = (design or {}).get("carousel")
-    ids: list[int] = []
-    if isinstance(raw, list):
-        for value in raw:
-            try:
-                pid = int(value)
-            except (TypeError, ValueError):
-                continue
-            if pid not in ids:
-                ids.append(pid)
-    if len(ids) >= 2:
-        return ids
-    return [int(photo_id)] if photo_id else []
+    """R?cup?re les photo_ids (priorit?: montage.photos, puis diaporama.photo_ids, puis photo_id)."""
+    if design:
+        montage = design.get("montage")
+        if isinstance(montage, dict) and isinstance(montage.get("photos"), list) and montage["photos"]:
+            return [int(pid) for pid in montage["photos"] if pid]
+        dia = design.get("diaporama")
+        if isinstance(dia, dict) and isinstance(dia.get("photo_ids"), list) and dia["photo_ids"]:
+            return [int(pid) for pid in dia["photo_ids"] if pid]
+    return [photo_id] if photo_id else []
 
 
 class StudioRenderService:
@@ -972,6 +971,7 @@ class StudioRenderService:
 
     # ---------------------------------------------------------- vidéo compagnon sportive
 
+
     async def render_sport_companion_video(
         self,
         *,
@@ -1039,14 +1039,18 @@ class StudioRenderService:
         if _is_sport_publication(pub):
             activity = await studio._get_activity_for_publication(pub)
             stats = _sport_stats_from_activity(activity)
+        montage_style = str((design.get("editorial_engine") or {}).get("style") or "performance").lower()
+        preset = get_preset(montage_style)
         signature: dict[str, Any] = {
             "photos": photos,
             "stats": stats,
             "title": pub.title or "",
-            "style": (design.get("editorial_engine") or {}).get("style", "performance"),
-            # Style léger et déterministe : transitions visibles sans zoompan
-            # (qui surcharge fortement le VPS).
-            "montage_style": "trail-fade-v1",
+            "style": montage_style,
+            # Moteur montage unique (video_montage) : bump version si logique change.
+            "montage_engine": "video_montage_v1",
+            "montage_style": montage_style,
+            "transition": preset.transition,
+            "motions": list(preset.motions),
             "audio_match": (design.get("audio") or {}).get("audio_match") or {},
             "ig_audio_id": ig_audio.get("audio_id") or ig_audio.get("trackId") or ig_audio.get("track_id"),
         }
@@ -1085,61 +1089,78 @@ class StudioRenderService:
 
         ffmpeg = self._find_binary("ffmpeg") or "ffmpeg"
         # Qualité suffisante pour un Reel Instagram, avec un encodage nettement
-        # plus rapide et un fichier plus léger à transférer vers Meta.
-        width, height, fps = 1080, 1920, 30
-        montage_style = str((design.get("editorial_engine") or {}).get("style") or "performance").lower()
+        # Format de sortie (reel/story 9:16, paysage 16:9).
+        montage_cfg = (design.get("montage") or {}) if isinstance(design, dict) else {}
+        fmt = str(montage_cfg.get("format") or "reel_9_16")
+        if fmt == "landscape_16_9":
+            width, height = 1920, 1080
+        else:
+            width, height = 1080, 1920
+        fps = 30
+        seed = int(publication_id or 0)
         n_photos = len(photos)
         seg_dur = 0.0
         transition_dur = 0.0
+        scene_plans = []
+        # Charger les objets Photo pour analyse/narration (m?tadonn?es existantes).
+        photo_records = []
+        if photos:
+            from app.models.photo import Photo
+            res = await self.db.execute(select(Photo).where(Photo.id.in_(photos)))
+            by_id = {p.id: p for p in res.scalars().all()}
+            photo_records = [by_id[pid] for pid in photos if pid in by_id]
+        music_bpm = None
+        try:
+            music_bpm = float((montage_cfg.get("music") or {}).get("bpm") or montage_cfg.get("bpm") or 0) or None
+        except Exception:
+            music_bpm = None
         if n_photos >= 2:
             seg_dur, raw_target_dur = diaporama_timing(n_photos)
-            transition_dur = {"cinematique": 0.8, "humour": 0.35, "dynamique": 0.25, "performance": 0.5}.get(montage_style, 0.5)
-            transition_dur = min(transition_dur, max(0.1, seg_dur / 2))
+            cfg_dur = montage_cfg.get("duration_target_s")
+            if cfg_dur:
+                try:
+                    raw_target_dur = max(5.0, min(float(cfg_dur), 120.0))
+                    seg_dur = raw_target_dur / n_photos
+                except Exception:
+                    pass
+            transition_dur = min(float(preset.transition_dur), max(0.1, seg_dur / 2))
             target_dur = raw_target_dur - transition_dur * (n_photos - 1)
+            ordered_photos, scene_plans, analysis = build_montage_plan(
+                photos=photo_records,
+                photo_ids=photos,
+                seg_dur=seg_dur,
+                style=montage_style,
+                seed=seed,
+                respect_manual_order=True,
+                stats=stats,
+                title=pub.title,
+                music_bpm=music_bpm,
+            )
+            photos = ordered_photos or photos
+            n_photos = len(photos)
         else:
             target_dur = max(8.0, min(float(duration or 12.0), 20.0))
+            ordered_photos, scene_plans, analysis = build_montage_plan(
+                photos=photo_records,
+                photo_ids=photos,
+                seg_dur=target_dur,
+                style=montage_style,
+                seed=seed,
+                respect_manual_order=True,
+                stats=stats,
+                title=pub.title,
+                music_bpm=music_bpm,
+            )
+            photos = ordered_photos or photos
+            n_photos = len(photos)
         temp_dir = Path(tempfile.mkdtemp(prefix="forgeai-sport-video-"))
+        mask_cache_dir = get_photo_storage().root / "cache" / "montage_masks"
         try:
             photo_service = PhotoService(self.db, self.current_user)
 
             video_tmp = temp_dir / "video.mp4"
             audio_tmp = temp_dir / "audio.m4a"
             final_tmp = temp_dir / "final.mp4"
-
-            # Rendu rapide d'une image fixe en 9:16. L'ancien zoompan
-            # recalculait chaque frame en haute résolution et pouvait monopoliser
-            # plusieurs minutes de CPU sur le VPS.
-            def _segment_command(input_path: Path, seconds: float, out_path: Path) -> list[str]:
-                base_vf = (
-                    f"scale={width}:{height}:force_original_aspect_ratio=increase,"
-                    f"crop={width}:{height},"
-                    f"format=yuv420p"
-                )
-                # Effets Quick Reel déterministes, appliqués dans le renderer
-                # existant. Performance reste sobre ; les autres ambiances ont
-                # un mouvement visuel réel et vérifiable dans le MP4.
-                if montage_style == "cinematique":
-                    vf = f"{base_vf},zoompan=z='min(zoom+0.0015,1.12)':d={max(1, int(seconds * fps))}:s={width}x{height}:fps={fps}"
-                elif montage_style == "dynamique":
-                    vf = f"{base_vf},zoompan=z='min(zoom+0.004,1.18)':d={max(1, int(seconds * fps))}:s={width}x{height}:fps={fps}"
-                elif montage_style == "humour":
-                    vf = f"{base_vf},hflip"
-                else:
-                    vf = base_vf
-                return [
-                    ffmpeg, "-y",
-                    "-loop", "1",
-                    "-t", str(seconds),
-                    "-i", str(input_path),
-                    "-vf", vf,
-                    "-c:v", "libx264",
-                    "-preset", "ultrafast",
-                    "-tune", "stillimage",
-                    "-crf", "26",
-                    "-pix_fmt", "yuv420p",
-                    "-movflags", "+faststart",
-                    str(out_path),
-                ]
 
             if n_photos >= 2:
                 # Diaporama : overlay stats par photo (originaux) + segments + xfade.
@@ -1156,9 +1177,43 @@ class StudioRenderService:
                         if rendered and Path(rendered).is_file():
                             input_image = Path(rendered)
                     seg_out = temp_dir / f"seg_{idx}.mp4"
-                    await asyncio.to_thread(
-                        self._run_ffmpeg, _segment_command(input_image, seg_dur, seg_out)
-                    )
+                    scene = scene_plans[idx] if idx < len(scene_plans) else None
+                    motion = scene.motion if scene else "static"
+                    cmd = None
+                    if motion == "parallax":
+                        try:
+                            mask_path = temp_dir / f"mask_{idx}.png"
+                            mask = await asyncio.to_thread(extract_subject_mask, Path(str(input_image)), mask_path, mask_cache_dir)
+                            if mask and mask.exists():
+                                cmd = build_parallax_segment_command(
+                                    ffmpeg=ffmpeg,
+                                    input_path=input_image,
+                                    mask_path=mask,
+                                    output_path=seg_out,
+                                    duration_s=seg_dur,
+                                    width=width,
+                                    height=height,
+                                    fps=fps,
+                                    zoom_max=preset.zoom_max,
+                                )
+                        except Exception:
+                            cmd = None
+                    if cmd is None:
+                        cmd = build_photo_segment_command(
+                            ffmpeg=ffmpeg,
+                            input_path=input_image,
+                            output_path=seg_out,
+                            duration_s=seg_dur,
+                            width=width,
+                            height=height,
+                            fps=fps,
+                            motion=motion if motion != "parallax" else "zoom_in",
+                            zoom_rate=preset.zoom_rate,
+                            zoom_max=preset.zoom_max,
+                            color_profile=(scene.color_profile if scene else None),
+                            overlays=(scene.overlays if scene else None),
+                        )
+                    await asyncio.to_thread(self._run_ffmpeg, cmd)
                     seg_paths.append(seg_out)
                 cmd_c = [ffmpeg, "-y"]
                 for segment in seg_paths:
@@ -1166,10 +1221,11 @@ class StudioRenderService:
                 filters = []
                 current = "0:v"
                 cumulative_offset = seg_dur - transition_dur
+                xfade_transition = preset.transition or "fade"
                 for idx in range(1, len(seg_paths)):
                     output = f"xf{idx}"
                     filters.append(
-                        f"[{current}][{idx}:v]xfade=transition=fade:duration={transition_dur}:offset={cumulative_offset}[{output}]"
+                        f"[{current}][{idx}:v]xfade=transition={xfade_transition}:duration={transition_dur}:offset={cumulative_offset}[{output}]"
                     )
                     current = output
                     cumulative_offset += seg_dur - transition_dur
@@ -1195,10 +1251,43 @@ class StudioRenderService:
                     )
                     if rendered and Path(rendered).is_file():
                         input_image = Path(rendered)
-                await asyncio.to_thread(
-                    self._run_ffmpeg,
-                    _segment_command(input_image, target_dur, video_tmp),
-                )
+                scene = scene_plans[0] if scene_plans else None
+                motion = scene.motion if scene else "static"
+                cmd = None
+                if motion == "parallax":
+                    try:
+                        mask_path = temp_dir / "mask_0.png"
+                        mask = await asyncio.to_thread(extract_subject_mask, Path(str(input_image)), mask_path, mask_cache_dir)
+                        if mask and mask.exists():
+                            cmd = build_parallax_segment_command(
+                                ffmpeg=ffmpeg,
+                                input_path=input_image,
+                                mask_path=mask,
+                                output_path=video_tmp,
+                                duration_s=target_dur,
+                                width=width,
+                                height=height,
+                                fps=fps,
+                                zoom_max=preset.zoom_max,
+                            )
+                    except Exception:
+                        cmd = None
+                if cmd is None:
+                    cmd = build_photo_segment_command(
+                        ffmpeg=ffmpeg,
+                        input_path=input_image,
+                        output_path=video_tmp,
+                        duration_s=target_dur,
+                        width=width,
+                        height=height,
+                        fps=fps,
+                        motion=motion if motion != "parallax" else "zoom_in",
+                        zoom_rate=preset.zoom_rate,
+                        zoom_max=preset.zoom_max,
+                        color_profile=(scene.color_profile if scene else None),
+                        overlays=(scene.overlays if scene else None),
+                    )
+                await asyncio.to_thread(self._run_ffmpeg, cmd)
 
             # Audio : normalisation simple + fades in/out, pad/trim à la durée cible, AAC
             fade_in = float(audio_cfg.get("fade_in") or 0.4)
@@ -1248,10 +1337,37 @@ class StudioRenderService:
 
             audio_cfg["embedded"] = not meta_audio
             audio_cfg["audio_status"] = "meta_attached" if meta_audio else "integrated"
+            montage_state = {
+                "version": 1,
+                "status": "ready",
+                "engine": "video_montage_v1",
+                "format": fmt,
+                "width": width,
+                "height": height,
+                "fps": fps,
+                "style_preset": montage_style,
+                "seed": seed,
+                "photos": photos,
+                "scenes": [
+                    {
+                        "photo_id": sp.photo_id,
+                        "order": sp.index,
+                        "duration_s": sp.duration_s,
+                        "motion": sp.motion,
+                        "transition": sp.transition,
+                        "transition_dur": sp.transition_dur,
+                        "color_profile": sp.color_profile,
+                        "role": sp.role,
+                        "overlays": sp.overlays,
+                    }
+                    for sp in scene_plans
+                ],
+            }
             design = {
                 **(pub.design if isinstance(pub.design, dict) else {}),
                 "audio": audio_cfg,
                 "companion_input": signature,
+                "montage": montage_state,
             }
             pub.design = design
             pub.companion_video_status = "ready"

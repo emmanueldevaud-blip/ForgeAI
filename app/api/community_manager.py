@@ -774,6 +774,155 @@ async def get_companion_video(
     )
 
 
+@router.get("/studio/draft/{publication_id}/montage")
+async def get_montage_plan(
+    publication_id: int,
+    service: CommunityManagerStudioService = Depends(get_cm_studio_service),
+):
+    """Retourne l'?tat du montage cin?matique (plan, statut, rendu)."""
+    publication = await service.pub_service.get_publication(publication_id)
+    if not publication:
+        raise HTTPException(status_code=404, detail="Brouillon introuvable")
+    design = publication.design if isinstance(publication.design, dict) else {}
+    montage = design.get("montage") or {}
+    return {
+        "publication_id": publication.id,
+        "montage": montage,
+        "companion_video_status": publication.companion_video_status,
+        "companion_video_path": publication.companion_video_path,
+        "companion_video_error": publication.companion_video_error,
+        "companion_video_generated_at": publication.companion_video_generated_at,
+    }
+
+
+@router.post("/studio/draft/{publication_id}/montage/analyze")
+async def analyze_montage(
+    publication_id: int,
+    service: CommunityManagerStudioService = Depends(get_cm_studio_service),
+):
+    """Analyse les photos et propose un plan de montage (sans rendu)."""
+    from app.services.video_montage.service import build_montage_plan
+    from app.models.photo import Photo
+    from sqlalchemy import select
+
+    publication = await service.pub_service.get_publication(publication_id)
+    if not publication:
+        raise HTTPException(status_code=404, detail="Brouillon introuvable")
+    design = publication.design if isinstance(publication.design, dict) else {}
+    montage_cfg = design.get("montage") or {}
+    photo_ids = montage_cfg.get("photos") or ([publication.photo_id] if publication.photo_id else [])
+    if not photo_ids:
+        raise HTTPException(status_code=422, detail="Aucune photo s?lectionn?e")
+    res = await service.db.execute(select(Photo).where(Photo.id.in_(photo_ids)))
+    by_id = {p.id: p for p in res.scalars().all()}
+    photo_records = [by_id[pid] for pid in photo_ids if pid in by_id]
+    style = str(montage_cfg.get("style_preset") or (design.get("editorial_engine") or {}).get("style") or "performance")
+    fmt = str(montage_cfg.get("format") or "reel_9_16")
+    duration_target_s = float(montage_cfg.get("duration_target_s") or (max(8.0, min(4.0 * len(photo_ids), 60.0))))
+    seg_dur = duration_target_s / max(1, len(photo_ids))
+    music_bpm = None
+    try:
+        music_bpm = float((montage_cfg.get("music") or {}).get("bpm") or montage_cfg.get("bpm") or 0) or None
+    except Exception:
+        music_bpm = None
+    ordered_ids, plans, analysis = build_montage_plan(
+        photos=photo_records,
+        photo_ids=photo_ids,
+        seg_dur=seg_dur,
+        style=style,
+        seed=publication_id,
+        respect_manual_order=bool(montage_cfg.get("order_locked")),
+        stats=None,
+        title=publication.title,
+        music_bpm=music_bpm,
+    )
+    montage = {
+        **montage_cfg,
+        "version": 1,
+        "status": "planned",
+        "format": fmt,
+        "style_preset": style,
+        "duration_target_s": duration_target_s,
+        "photos": ordered_ids,
+        "analysis": analysis,
+        "scenes": [
+            {
+                "photo_id": sp.photo_id,
+                "order": sp.index,
+                "duration_s": sp.duration_s,
+                "motion": sp.motion,
+                "transition": sp.transition,
+                "transition_dur": sp.transition_dur,
+                "color_profile": sp.color_profile,
+                "role": sp.role,
+                "overlays": sp.overlays,
+            }
+            for sp in plans
+        ],
+    }
+    publication.design = {**design, "montage": montage}
+    await service.db.commit()
+    return {"publication_id": publication.id, "montage": montage}
+
+
+@router.put("/studio/draft/{publication_id}/montage")
+async def save_montage_plan(
+    publication_id: int,
+    payload: dict,
+    service: CommunityManagerStudioService = Depends(get_cm_studio_write_service),
+):
+    """Sauvegarde les choix de montage (ordre, style, dur?e, format, textes, musique)."""
+    publication = await service.pub_service.get_publication(publication_id)
+    if not publication:
+        raise HTTPException(status_code=404, detail="Brouillon introuvable")
+    design = publication.design if isinstance(publication.design, dict) else {}
+    existing = design.get("montage") or {}
+    allowed = {"format", "style_preset", "duration_target_s", "photos", "scenes", "music", "overlays", "order_locked", "title", "status", "seed", "bpm"}
+    merged = {**existing, **{k: v for k, v in (payload or {}).items() if k in allowed}}
+    merged["version"] = 1
+    merged.setdefault("status", "draft")
+    publication.design = {**design, "montage": merged}
+    await service.db.commit()
+    return {"publication_id": publication.id, "montage": merged}
+
+
+@router.post("/studio/draft/{publication_id}/montage/render")
+async def render_montage(
+    publication_id: int,
+    background_tasks: BackgroundTasks,
+    force: bool = Query(False),
+    service: CommunityManagerStudioService = Depends(get_cm_studio_write_service),
+):
+    """Lance le rendu vid?o cin?matique (asynchrone, job)."""
+    from app.services.photo.jobs import enqueue_job, run_pending_jobs_now
+
+    publication = await service.pub_service.get_publication(publication_id)
+    if not publication:
+        raise HTTPException(status_code=404, detail="Brouillon introuvable")
+    design = publication.design if isinstance(publication.design, dict) else {}
+    montage = design.get("montage") or {}
+    photo_ids = montage.get("photos") or ([publication.photo_id] if publication.photo_id else [])
+    if not photo_ids:
+        raise HTTPException(status_code=422, detail="Aucune photo s?lectionn?e pour le montage")
+    montage["status"] = "rendering"
+    publication.design = {**design, "montage": montage}
+    publication.companion_video_status = "pending"
+    publication.companion_video_error = None
+    await service.db.commit()
+
+    job = await enqueue_job(
+        service.db,
+        "studio_render",
+        photo_id=photo_ids[0],
+        requested_by_id=service.current_user.id,
+        payload={"kind": "cinematic_montage", "publication_id": publication_id, "force": force},
+    )
+    publication.companion_video_job_id = job.id
+    await service.db.commit()
+    background_tasks.add_task(run_pending_jobs_now)
+    return {"job_id": job.id, "publication_id": publication_id, "status": "pending"}
+
+
 @router.patch("/studio/draft/{publication_id}/lock/title", response_model=PublicationDraftResponse)
 async def toggle_title_lock(
     publication_id: int,

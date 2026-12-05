@@ -545,7 +545,9 @@ async def _studio_render(db: AsyncSession, photo: Photo | None, payload: dict) -
     service = StudioRenderService(db, user)
 
     # Rendu vidéo musical compagnon d'une publication sportive (image + audio intégré)
-    if payload.get("kind") == "sport_companion_video":
+    # Rendu vid?o compagnon (sport) ou montage cin?matique (m?me moteur, config design.montage).
+    kind = payload.get("kind")
+    if kind in ("sport_companion_video", "cinematic_montage"):
         publication_id = payload.get("publication_id")
         if not publication_id:
             raise PhotoJobError("publication_id requis pour le rendu compagnon")

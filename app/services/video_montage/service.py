@@ -1,0 +1,89 @@
+﻿"""Orchestration du montage (analyse -> narration -> plan)."""
+from __future__ import annotations
+
+from typing import Any
+
+from .analyzer import analyze_photos
+from .narrative import order_for_story
+from .planner import build_scene_plans
+
+
+def _snap_duration_to_beats(duration_s: float, bpm: float, min_s: float = 1.5, max_s: float = 8.0) -> float:
+    if not bpm or bpm <= 0:
+        return duration_s
+    beat = 60.0 / float(bpm)
+    # prefer 2 or 4 beats per scene, choose closest
+    candidates = [beat * n for n in (1, 2, 3, 4, 6, 8)]
+    candidates = [c for c in candidates if min_s <= c <= max_s]
+    if not candidates:
+        return duration_s
+    return min(candidates, key=lambda c: (abs(c - duration_s), c))
+
+
+def build_montage_plan(
+    *,
+    photos: list[Any],
+    photo_ids: list[int],
+    seg_dur: float,
+    style: str | None,
+    seed: int,
+    respect_manual_order: bool = False,
+    stats: dict[str, Any] | None = None,
+    title: str | None = None,
+    signature: str = "#Jepepagtrail",
+    base_color: str = "natural",
+    music_bpm: float | None = None,
+):
+    """Retourne (ordered_photo_ids, scene_plans, analysis_dicts)."""
+    # analyse (réutilise métadonnées Photo)
+    analyses = []
+    if photos:
+        analyses = analyze_photos(photos)
+        analyses = order_for_story(analyses, respect_manual=respect_manual)
+        ordered_ids = [a.photo_id for a in analyses]
+    else:
+        ordered_ids = list(photo_ids)
+    roles = [a.role for a in analyses] if analyses else ["action"] * len(ordered_ids)
+
+    overlays_by_index: dict[int, list[dict[str, Any]]] = {}
+    # Overlay final (bilan sportif) sur la dernière photo
+    if ordered_ids:
+        last = len(ordered_ids) - 1
+        lines: list[str] = []
+        if title:
+            lines.append(str(title))
+        if stats:
+            parts = []
+            if stats.get("distance_km") is not None:
+                parts.append(f"{stats.get('distance_km')} km")
+            if stats.get("duration_text"):
+                parts.append(str(stats.get("duration_text")))
+            if stats.get("dplus_m") is not None:
+                parts.append(f"D+ {stats.get('dplus_m')} m")
+            if parts:
+                lines.append(" • ".join(parts))
+            loc = stats.get("location_name")
+            if loc:
+                lines.append(str(loc))
+        lines.append(signature)
+        overlays_by_index[last] = [
+            {"text": line, "role": "title" if i == 0 else "body", "fontsize": 52 if i == 0 else 38}
+            for i, line in enumerate(lines) if line
+        ]
+    # Overlay intro léger (signature/titre)
+    if ordered_ids and title:
+        overlays_by_index.setdefault(0, [{"text": str(title), "role": "title", "fontsize": 54}])
+
+    # Beat-sync: quantize duration per scene to BPM grid when provided
+    snapped_seg_dur = _snap_duration_to_beats(seg_dur, music_bpm) if music_bpm else seg_dur
+
+    plans = build_scene_plans(
+        photo_ids=ordered_ids,
+        seg_dur=snapped_seg_dur,
+        style=style,
+        seed=seed,
+        roles=roles,
+        overlays_by_index=overlays_by_index,
+        base_color=base_color,
+    )
+    return ordered_ids, plans, [a.to_dict() for a in analyses]

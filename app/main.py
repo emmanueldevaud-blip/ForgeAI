@@ -184,10 +184,20 @@ async def _cm_publish_loop() -> None:
                         fresh.error_message = None
                         await db.commit()
 
-                        from app.services.photo.jobs import PhotoJobService
-                        job_service = PhotoJobService(db)
+                        from app.services.photo.jobs import enqueue_job
+                        from app.models.photo import PhotoJob
                         # idempotent: reuse active job if any
-                        existing = await job_service.get_active_community_publish_job(fresh.id)
+                        existing_q = await db.execute(
+                            select(PhotoJob).where(
+                                PhotoJob.type == "community_publish",
+                                PhotoJob.status.in_(["pending", "running"]),
+                            )
+                        )
+                        existing = None
+                        for j in existing_q.scalars():
+                            if (j.payload_json or {}).get("publication_id") == fresh.id:
+                                existing = j
+                                break
                         if existing is None:
                             targets = fresh.publish_targets or []
                             enabled = [t.get("platform") for t in targets if isinstance(t, dict) and t.get("enabled", True) and t.get("platform")]
@@ -196,12 +206,16 @@ async def _cm_publish_loop() -> None:
                                 target = "instagram"
                             elif enabled == ["facebook"]:
                                 target = "facebook"
-                            await job_service.enqueue_community_publish(
-                                publication_id=fresh.id,
-                                target=target,
-                                caption=fresh.content or "",
-                                render_manifest_json=None,
-                                user_id=user.id,
+                            await enqueue_job(
+                                db,
+                                type="community_publish",
+                                photo_id=None,
+                                payload={
+                                    "publication_id": fresh.id,
+                                    "user_id": user.id,
+                                    "target": target,
+                                    "data": {"caption_override": fresh.content or ""},
+                                },
                             )
                     except asyncio.CancelledError:
                         raise

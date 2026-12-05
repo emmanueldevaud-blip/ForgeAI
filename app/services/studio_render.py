@@ -1145,6 +1145,12 @@ class StudioRenderService:
                 target_dur = seg_dur * n_photos - transition_dur * (n_photos - 1)
         else:
             target_dur = max(8.0, min(float(duration or 12.0), 20.0))
+            cfg_dur = montage_cfg.get("duration_target_s")
+            if cfg_dur:
+                try:
+                    target_dur = max(5.0, min(float(cfg_dur), 120.0))
+                except Exception:
+                    pass
             ordered_photos, scene_plans, analysis = build_montage_plan(
                 photos=photo_records,
                 photo_ids=photos,

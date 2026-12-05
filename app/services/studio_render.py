@@ -52,6 +52,40 @@ def _ffmpeg_color(css: str | None) -> str:
     return f"0x{raw.lower()}"
 
 
+def _ensure_ffmpeg_image(path: Path, temp_dir: Path, ffmpeg: str) -> Path:
+    """Convertit les formats probl?matiques (HEIC/HEIF) en JPEG lisible par ffmpeg."""
+    suf = path.suffix.lower()
+    if suf not in {".heic", ".heif", ".avif"}:
+        return path
+    out = temp_dir / (path.stem + "_conv.jpg")
+    if out.exists() and out.stat().st_size > 0:
+        return out
+    # 1) ffmpeg direct
+    cmd = [ffmpeg, "-y", "-i", str(path), "-frames:v", "1", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", str(out)]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, text=True)
+        if out.exists() and out.stat().st_size > 0:
+            return out
+    except Exception:
+        pass
+    # 2) pillow (+ pillow-heif si dispo)
+    try:
+        try:
+            import pillow_heif  # type: ignore
+            pillow_heif.register_heif_opener()
+        except Exception:
+            pass
+        from PIL import Image  # type: ignore
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            im.save(out, format="JPEG", quality=92)
+        if out.exists() and out.stat().st_size > 0:
+            return out
+    except Exception:
+        pass
+    return path
+
+
 def cleanup_orphan_studio_temps(max_age_seconds: int | None = None) -> list[str]:
     """Supprime les répertoires ``forgeai-studio-*`` orphelins du system temp.
 
@@ -1199,6 +1233,7 @@ class StudioRenderService:
                         )
                         if rendered and Path(rendered).is_file():
                             input_image = Path(rendered)
+                    input_image = await asyncio.to_thread(_ensure_ffmpeg_image, input_image, temp_dir, ffmpeg)
                     seg_out = temp_dir / f"seg_{idx}.mp4"
                     scene = scene_plans[idx] if idx < len(scene_plans) else None
                     motion = scene.motion if scene else "static"
@@ -1266,7 +1301,10 @@ class StudioRenderService:
                 # Photo unique : _ensure_sport_defaults est appelé sans persister
                 # l'overlay pendant la génération vidéo. Il faut donc composer
                 # ici l'image réellement encodée, comme pour un diaporama.
-                photo_path, _fn, _mt = await photo_service.resolve_file(pub.photo_id, "original")
+                photo_id0 = pub.photo_id or (photos[0] if photos else None)
+                if not photo_id0:
+                    raise StudioRenderError("Photo requise pour g?n?rer la vid?o musicale")
+                photo_path, _fn, _mt = await photo_service.resolve_file(photo_id0, "original")
                 input_image = Path(str(photo_path))
                 if stats:
                     overlay_path = temp_dir / "overlay.jpg"
@@ -1276,6 +1314,7 @@ class StudioRenderService:
                     )
                     if rendered and Path(rendered).is_file():
                         input_image = Path(rendered)
+                input_image = await asyncio.to_thread(_ensure_ffmpeg_image, input_image, temp_dir, ffmpeg)
                 scene = scene_plans[0] if scene_plans else None
                 motion = scene.motion if scene else "static"
                 cmd = None

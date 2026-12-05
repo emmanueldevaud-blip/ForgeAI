@@ -265,14 +265,11 @@ export async function validateStudioDraft(publicationId, data) {
   return cmApi.post(`/community-manager/studio/draft/${encodeURIComponent(publicationId)}/validate`, data);
 }
 
-// V2 : Planifier une publication — DÉSACTIVÉ (Lot 1 / A04).
-// Aucun worker ne consomme le statut « scheduled » : l'export est conservé pour
-// documenter le futur scheduler, mais il échoue immédiatement avec un message
-// clair au lieu d'envoyer une requête qui donnerait l'illusion d'une publication.
+// V2 : Planifier une publication (A04)
 export async function scheduleStudioDraft(publicationId, scheduledAt) {
-  throw new Error(
-    'La programmation de publications est désactivée : aucun worker n\'exécute les publications planifiées. '
-    + 'Utilisez « Publier maintenant ».',
+  return cmApi.post(
+    /community-manager/studio/draft//schedule?scheduled_at=,
+    null,
   );
 }
 

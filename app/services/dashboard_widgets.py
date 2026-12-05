@@ -245,6 +245,9 @@ def _get_community_manager_stats():
         drafts = (await db.execute(
             select(func.count(SportPublication.id)).where(SportPublication.status == "draft")
         )).scalar_one()
+        ready_to_review = (await db.execute(
+            select(func.count(SportPublication.id)).where(SportPublication.status == "ready_to_review")
+        )).scalar_one()
 
         validated_ready = (await db.execute(
             select(func.count(SportPublication.id)).where(
@@ -307,7 +310,8 @@ def _get_community_manager_stats():
 
         return {
             "drafts": drafts,
-            "to_validate": validated_ready + stories_to_validate,
+            "ready_to_review": ready_to_review,
+            "to_validate": ready_to_review + validated_ready + stories_to_validate,
             "scheduled_7d": scheduled_7d,
             "published_30d": published_publications_30d + published_stories_30d,
             "publish_failures": failed_publications + failed_stories,

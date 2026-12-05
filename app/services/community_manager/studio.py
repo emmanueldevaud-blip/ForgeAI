@@ -1603,20 +1603,21 @@ class CommunityManagerStudioService:
     async def schedule_publication(
         self, publication_id: int, scheduled_at: datetime
     ) -> Optional[SportPublication]:
-        """Planifie une publication validée (Lot 1 / A04 : non exposé).
+        """Planifie une publication valid?e (A04).
 
-        Conservé comme proposition pour un futur scheduler idempotent ;
-        l'endpoint HTTP est désactivé tant qu'aucun worker ne consomme ce statut.
+        La publication reste alidated (gate humaine respect?e) avec scheduled_at.
+        Le scheduler _cm_publish_loop publie automatiquement ? l'?ch?ance.
         """
         pub = await self.pub_service.get_publication(publication_id)
         if not pub:
             return None
 
         if pub.status != "validated":
-            raise ValueError("Seules les publications validées peuvent être planifiées")
+            raise ValueError("Seules les publications valid?es peuvent ?tre planifi?es")
 
-        pub.status = "scheduled"
         pub.scheduled_at = scheduled_at
+        if pub.status != "validated":
+            pub.status = "validated"
         await self.db.commit()
         await self.db.refresh(pub)
         return pub

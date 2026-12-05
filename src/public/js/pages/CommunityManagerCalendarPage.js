@@ -17,6 +17,7 @@ import {
   createStudioDraftFromCalendar,
   getStudioDraft,
   publishStudioDraft,
+  validateStudioDraft,
   getPublishJobStatus,
   regeneratePublicationContent,
   createStoryDraft,
@@ -47,6 +48,7 @@ const STATUS_COLORS = {
   planifié: '#10b981', // vert
   publié: '#059669', // vert foncé
   draft: '#ef4444',
+  ready_to_review: '#f59e0b',
   validated: '#3b82f6',
   shared: '#059669',
 };
@@ -272,8 +274,20 @@ export class CommunityManagerCalendarPage {
 
 
 
+  async _validateDraft(draftId) {
+    try {
+      await validateStudioDraft(draftId, { channels: ['instagram', 'facebook'] });
+      this.success = Brouillon # valid?.;
+      await this._loadMonth();
+      if (this.view === 'week') await this._loadWeek();
+    } catch (error) {
+      this.error = error?.data?.detail || error?.message || 'Erreur validation du brouillon';
+      this.render();
+    }
+  }
+
   async _deleteDraft(draftId) {
-    if (!confirm(`Supprimer le brouillon #${draftId} ?`)) return;
+    if (!confirm(Supprimer le brouillon # ?)) return;
     try {
       await deleteStudioDraft(draftId);
       this.drafts = (this.drafts || []).filter((d) => d.id !== draftId);
@@ -518,12 +532,16 @@ export class CommunityManagerCalendarPage {
   _renderDrafts() {
     const drafts = Array.isArray(this.drafts) ? this.drafts : [];
     if (!drafts.length) return '';
-    const statusLabels = { draft: 'Brouillon', validated: 'Validé', failed: 'Échec' };
+    const statusLabels = { draft: 'Brouillon', ready_to_review: 'Prêt à valider', validated: 'Validé', failed: 'Échec', shared: 'Publié' };
     const rows = drafts.map((d) => {
       const title = this._escape(d.title || '(sans titre)');
       const status = this._escape(statusLabels[d.status] || d.status || '');
       const type = this._escape(d.visual_type || d.content_type || '');
       const updated = d.updated_at ? this._escape(String(d.updated_at).replace('T', ' ').slice(0, 16)) : '';
+      const canValidate = d.status === 'ready_to_review' || d.status === 'draft';
+      const validateBtn = canValidate
+        ? `<button type="button" class="cal-entry-btn cal-entry-btn--validate" data-action="validate-draft" data-draft-id="${d.id}" title="Valider ce brouillon">✓</button>`
+        : '';
       return `
         <div class="cal-draft-item" data-draft-id="${d.id}" data-draft-visual-type="${this._escape(d.visual_type || 'photo')}">
           <button type="button" class="cal-draft-open" data-action="open-draft">
@@ -531,6 +549,7 @@ export class CommunityManagerCalendarPage {
             <span class="cal-draft-title">${title}</span>
             <span class="cal-draft-meta">${status}${type ? ` · ${type}` : ''}${updated ? ` · ${updated}` : ''}</span>
           </button>
+          ${validateBtn}
           <button type="button" class="cal-entry-btn cal-entry-btn--delete" data-action="delete-draft" data-draft-id="${d.id}" title="Supprimer ce brouillon">🗑</button>
         </div>
       `;
@@ -710,6 +729,15 @@ export class CommunityManagerCalendarPage {
         const draftId = parseInt(btn.dataset.draftId, 10);
         if (!draftId) return;
         await this._deleteDraft(draftId);
+      });
+    });
+
+    this.element.querySelectorAll('.cal-draft-item [data-action="validate-draft"]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const draftId = parseInt(btn.dataset.draftId, 10);
+        if (!draftId) return;
+        await this._validateDraft(draftId);
       });
     });
 

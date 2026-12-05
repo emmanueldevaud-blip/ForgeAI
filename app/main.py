@@ -33,6 +33,7 @@ sport_analysis_task = None
 domotique_task = None
 photo_job_task = None
 meta_sync_task = None
+cm_publish_task = None
 
 # Register modules immediately at import time to ensure they are available
 # regardless of lifespan/startup handler execution
@@ -46,7 +47,7 @@ sys.stderr.flush()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global garmin_sync_task, ad_sync_task, domotique_task, sport_analysis_task, photo_job_task, meta_sync_task, surveillance_motion_task, monitoring_task
+    global garmin_sync_task, ad_sync_task, domotique_task, sport_analysis_task, photo_job_task, meta_sync_task, surveillance_motion_task, monitoring_task, cm_publish_task
     await init_db()
     # register_all_modules() called at import time above
     register_dashboard_widgets()
@@ -65,12 +66,19 @@ async def lifespan(app: FastAPI):
     surveillance_motion_task = asyncio.create_task(_surveillance_motion_loop())
     if settings.PHOTO_ENABLED:
         photo_job_task = asyncio.create_task(_photo_job_loop())
+    cm_publish_task = asyncio.create_task(_cm_publish_loop())
     monitoring_task = asyncio.create_task(_monitoring_loop())
     yield
     if photo_job_task:
         photo_job_task.cancel()
         try:
             await photo_job_task
+        except asyncio.CancelledError:
+            pass
+    if cm_publish_task:
+        cm_publish_task.cancel()
+        try:
+            await cm_publish_task
         except asyncio.CancelledError:
             pass
     if domotique_task:
@@ -134,6 +142,92 @@ async def _garmin_sync_loop() -> None:
             # Garmin outages must not affect application startup or other modules.
             pass
         await asyncio.sleep(900)
+
+
+async def _cm_publish_loop() -> None:
+    """A04: publie automatiquement les publications validées dont l'horaire est échu."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import select
+
+    from app.db.session import get_db
+    from app.models.sport import SportPublication
+    from app.models.user import User
+
+    while True:
+        try:
+            async for db in get_db():
+                now = datetime.utcnow()
+                res = await db.execute(
+                    select(SportPublication)
+                    .where(
+                        SportPublication.status.in_(["validated", "scheduled"]),
+                        SportPublication.scheduled_at.is_not(None),
+                        SportPublication.scheduled_at <= now,
+                        SportPublication.shared_at.is_(None),
+                    )
+                    .order_by(SportPublication.scheduled_at.asc())
+                    .limit(10)
+                )
+                due = list(res.scalars().all())
+                for pub in due:
+                    try:
+                        # claim atomique: ne traiter que si toujours validated
+                        fresh = await db.get(SportPublication, pub.id)
+                        if not fresh or fresh.status not in ("validated", "scheduled") or fresh.shared_at is not None:
+                            continue
+                        user = await db.get(User, fresh.created_by_id)
+                        if user is None:
+                            continue
+                        # marquer publishing pour éviter double prise
+                        fresh.status = "publishing"
+                        fresh.error_message = None
+                        await db.commit()
+
+                        from app.services.photo.jobs import PhotoJobService
+                        job_service = PhotoJobService(db)
+                        # idempotent: reuse active job if any
+                        existing = await job_service.get_active_community_publish_job(fresh.id)
+                        if existing is None:
+                            targets = fresh.publish_targets or []
+                            enabled = [t.get("platform") for t in targets if isinstance(t, dict) and t.get("enabled", True) and t.get("platform")]
+                            target = "both"
+                            if enabled == ["instagram"]:
+                                target = "instagram"
+                            elif enabled == ["facebook"]:
+                                target = "facebook"
+                            await job_service.enqueue_community_publish(
+                                publication_id=fresh.id,
+                                target=target,
+                                caption=fresh.content or "",
+                                render_manifest_json=None,
+                                user_id=user.id,
+                            )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        try:
+                            await db.rollback()
+                        except Exception:
+                            pass
+                        # remettre en validated pour retry au prochain tour (borné par l'heure/erreur)
+                        try:
+                            fresh = await db.get(SportPublication, pub.id)
+                            if fresh and fresh.status == "publishing":
+                                fresh.status = "validated"
+                                fresh.error_message = "Échec planification A04 (retry automatique)"
+                                await db.commit()
+                        except Exception:
+                            try:
+                                await db.rollback()
+                            except Exception:
+                                pass
+                break
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+        await asyncio.sleep(60)
 
 
 async def _ad_sync_loop() -> None:

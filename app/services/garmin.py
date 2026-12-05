@@ -407,6 +407,15 @@ class SportGarminConnectService:
                             # Update existing activity with latest data from Garmin
                             await self._update_activity(existing_activity, summary, client, include_details=not full_history)
                             updated += 1
+                            # Rafra?chir le brouillon li? (sans ?craser les champs verrouill?s)
+                            try:
+                                from app.models.user import User
+                                from app.services.community_manager.pipeline import CommunityManagerPipeline
+                                user = await self.db.get(User, athlete.user_id)
+                                if user is not None:
+                                    await CommunityManagerPipeline(self.db).refresh_after_activity_update(existing_activity.id, user)
+                            except Exception:
+                                logger.exception("[GARMIN] Refresh publication post-update ?chou? pour activit? %s", existing_activity.id)
                         else:
                             await self._import_summary(client, athlete, summary, include_details=not full_history)
                             imported += 1
@@ -422,32 +431,32 @@ class SportGarminConnectService:
             log.finished_at = datetime.now(timezone.utc)
             await self.db.commit()
 
-            # Créer les enregistrements de publication pour les nouvelles activités Garmin
+            # Cr?er les enregistrements de publication pour les nouvelles activit?s Garmin
             try:
                 created = await self._create_publication_records_for_new_activities(athlete)
                 if created:
                     logger.info(
-                        "[GARMIN] %s enregistrements de publication créés pour l'athlète %s",
+                        "[GARMIN] %s enregistrements de publication cr??s pour l'athl?te %s",
                         len(created), athlete.id,
                     )
-                    # Génération du contenu IA (séparée, ne bloque pas la sync)
+                    # Pr?paration auto jusqu'? "pr?t ? valider" (m?dia, contenu option 2, hashtags, musique).
                     from app.models.user import User
+                    from app.services.community_manager.pipeline import CommunityManagerPipeline
 
                     user = await self.db.get(User, athlete.user_id)
                     if user is not None:
+                        pipeline = CommunityManagerPipeline(self.db)
                         for activity, entry, pub in created:
                             try:
-                                await self._generate_content_for_publication(
-                                    pub, activity, user
-                                )
+                                await pipeline.prepare_garmin_publication(pub.id, user)
                             except Exception:
-                                # Une génération qui échoue ne bloque pas les autres
                                 logger.exception(
-                                    "[GARMIN] Génération IA échouée pour activité %s (reprise possible)",
+                                    "[GARMIN] Pipeline CM ?chou? pour activit? %s publication %s (reprise possible)",
                                     activity.id,
+                                    pub.id,
                                 )
             except Exception:
-                logger.exception("[GARMIN] Échec création enregistrements de publication (activités conservées)")
+                logger.exception("[GARMIN] ?chec cr?ation/pr?paration enregistrements de publication (activit?s conserv?es)")
 
             try:
                 await self._sync_health(client, athlete)

@@ -631,6 +631,30 @@ async def generate_text_variants(
         raise HTTPException(status_code=503, detail="Génération impossible") from exc
 
 
+@router.post("/studio/draft/{publication_id}/prepare", response_model=PublicationDraftResponse)
+async def prepare_draft(
+    publication_id: int,
+    service: CommunityManagerStudioService = Depends(get_cm_studio_write_service),
+):
+    """Pr?pare automatiquement un brouillon (m?dia/contenu/hashtags/musique) jusqu'? pr?t ? valider."""
+    try:
+        pub = await service.get_draft(publication_id)
+        if not pub:
+            raise HTTPException(status_code=404, detail="Brouillon introuvable")
+        from app.services.community_manager.pipeline import CommunityManagerPipeline
+        pipeline = CommunityManagerPipeline(service.db)
+        result = await pipeline.prepare_garmin_publication(publication_id, service.current_user)
+        if not result:
+            raise HTTPException(status_code=404, detail="Brouillon introuvable")
+        final = await service.get_draft(publication_id)
+        return final
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("[CM-STUDIO] Erreur pr?paration brouillon %s", publication_id)
+        raise HTTPException(status_code=500, detail="Pr?paration impossible") from exc
+
+
 @router.post("/studio/draft/{publication_id}/validate", response_model=PublicationValidateResponse)
 async def validate_draft_for_publication(
     publication_id: int,
@@ -657,16 +681,18 @@ async def schedule_draft(
     scheduled_at: datetime = Query(..., description="Date/heure de publication planifiée"),
     service: CommunityManagerStudioService = Depends(get_cm_studio_write_service),
 ):
-    """Désactivé (Lot 1 / A04) : aucune file n'exécute les publications planifiées.
-
-    Le service ``schedule_publication`` reste en place comme proposition
-    documentée pour un futur scheduler, mais cette route n'écrit plus de statut
-    « scheduled » et ne promet aucune publication à venir.
-    """
-    raise HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail=SCHEDULING_DISABLED_MESSAGE,
-    )
+    """Planifie une publication validée (A04). Elle sera publiée automatiquement à l'heure prévue."""
+    try:
+        publication = await service.schedule_publication(publication_id, scheduled_at)
+        if not publication:
+            raise HTTPException(status_code=404, detail="Brouillon introuvable")
+        return {
+            "publication_id": publication.id,
+            "status": publication.status,
+            "scheduled_at": publication.scheduled_at,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/studio/draft/{publication_id}/preview", response_model=PublicationPreviewResponse)

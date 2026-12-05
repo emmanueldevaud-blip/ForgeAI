@@ -293,7 +293,7 @@ export class CommunityManagerCalendarPage {
     const iso = new Date(value).toISOString();
     try {
       await scheduleStudioDraft(draftId, iso);
-      this.success = Brouillon # planifi? ( UTC).;
+      this.success = `Brouillon #${draftId} planifié (${iso.slice(0,16).replace('T',' ')} UTC).`;
       await this._loadMonth();
       if (this.view === 'week') await this._loadWeek();
     } catch (error) {

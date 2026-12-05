@@ -15,6 +15,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
 from app.models.photo import Photo, PhotoJob
@@ -1113,7 +1114,9 @@ class StudioRenderService:
         photo_records = []
         if photos:
             from app.models.photo import Photo
-            res = await self.db.execute(select(Photo).where(Photo.id.in_(photos)))
+            res = await self.db.execute(
+                select(Photo).where(Photo.id.in_(photos)).options(selectinload(Photo.faces))
+            )
             by_id = {p.id: p for p in res.scalars().all()}
             photo_records = [by_id[pid] for pid in photos if pid in by_id]
         music_bpm = None

@@ -23,7 +23,10 @@ def analyze_photos(photos: list[Any]) -> list[PhotoAnalysis]:
         has_gps = bool(getattr(p, "gps_latitude", None) and getattr(p, "gps_longitude", None))
         # face_count/quality: best-effort from already-loaded attrs if present
         face_count = 0
-        faces = getattr(p, "faces", None)
+        try:
+            faces = p.__dict__.get("faces")
+        except Exception:
+            faces = None
         if isinstance(faces, list):
             face_count = len(faces)
         # simple score: prefer sharp/landscape-ish, gps bonus, faces bonus

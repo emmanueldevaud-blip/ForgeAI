@@ -226,8 +226,20 @@ class CommunityManagerService:
             await self.db.commit()
             return CalendarGenerateResponse(calendar=response_entries)
 
+    @staticmethod
+    def _calendar_status_from_publication(pub_status: str | None) -> str:
+        """Statut calendrier unifi? d?riv? du statut publication (source de v?rit?)."""
+        if pub_status in ("shared", "published"):
+            return "publi?"
+        if pub_status == "failed":
+            return "failed"
+        if pub_status in ("validated", "scheduled", "publishing"):
+            return "planifi?"
+        # draft / ready_to_review / pending_validation / unknown
+        return "brouillon"
+
     async def get_calendar(self) -> list[EditorialCalendarEntryResponse]:
-        """Récupère le calendrier éditorial existant avec statut de publication associée."""
+        """R?cup?re le calendrier ?ditorial avec un statut unifi? (source: publication li?e)."""
         strategy = await self.get_strategy()
         if not strategy:
             return []
@@ -253,9 +265,12 @@ class CommunityManagerService:
         response_entries = []
         for e in entries:
             item = EditorialCalendarEntryResponse.model_validate(e)
-            if e.id in pub_by_entry:
-                item.publication_id = pub_by_entry[e.id].id
-                item.publication_status = pub_by_entry[e.id].status
+            pub = pub_by_entry.get(e.id)
+            if pub is not None:
+                item.publication_id = pub.id
+                item.publication_status = pub.status
+                # Source de v?rit? = statut publication (coh?rence calendrier/publication)
+                item.status = self._calendar_status_from_publication(pub.status)
             response_entries.append(item)
 
         return response_entries

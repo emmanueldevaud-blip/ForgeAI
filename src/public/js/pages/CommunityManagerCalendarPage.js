@@ -46,12 +46,28 @@ const STATUS_COLORS = {
   pending: '#f59e0b', // orange
   accepted: '#3b82f6', // bleu
   refused: '#9ca3af', // gris
-  planifié: '#10b981', // vert
-  publié: '#059669', // vert foncé
+  'planifi?': '#10b981', // vert
+  'publi?': '#059669', // vert fonc?
   draft: '#ef4444',
   ready_to_review: '#f59e0b',
   validated: '#3b82f6',
+  scheduled: '#10b981',
+  publishing: '#10b981',
   shared: '#059669',
+  published: '#059669',
+  failed: '#dc2626',
+};
+
+const CAL_ENTRY_STATUS_LABELS = {
+  brouillon: '? valider',
+  pending: '? valider',
+  accepted: 'Planifi?',
+  'planifi?': 'Planifi?',
+  'publi?': 'Publi?',
+  published: 'Publi?',
+  shared: 'Publi?',
+  refused: 'Refus?',
+  failed: '?chec',
 };
 
 export class CommunityManagerCalendarPage {
@@ -662,7 +678,7 @@ export class CommunityManagerCalendarPage {
           <div class="cal-entry-title">${topic}</div>
         </div>
         <div class="cal-entry-foot">
-          <span class="cal-entry-status">${entry.status}</span>
+          <span class="cal-entry-status">${CAL_ENTRY_STATUS_LABELS[entry.status] || entry.status}</span>
           ${isSuggestion ? `
             <div class="cal-entry-actions">
               <button class="cal-entry-btn cal-entry-btn--accept" data-action="accept-suggestion" data-entry-id="${entry.entry_id}" title="Accepter">✓</button>

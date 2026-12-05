@@ -228,18 +228,18 @@ class CommunityManagerService:
 
     @staticmethod
     def _calendar_status_from_publication(pub_status: str | None) -> str:
-        """Statut calendrier unifi? d?riv? du statut publication (source de v?rit?)."""
+        """Statut calendrier unifié dérivé du statut publication (source de vérité)."""
         if pub_status in ("shared", "published"):
-            return "publi?"
+            return "publié"
         if pub_status == "failed":
             return "failed"
         if pub_status in ("validated", "scheduled", "publishing"):
-            return "planifi?"
+            return "planifié"
         # draft / ready_to_review / pending_validation / unknown
         return "brouillon"
 
     async def get_calendar(self) -> list[EditorialCalendarEntryResponse]:
-        """R?cup?re le calendrier ?ditorial avec un statut unifi? (source: publication li?e)."""
+        """Récupère le calendrier éditorial avec un statut unifié (source: publication li?e)."""
         strategy = await self.get_strategy()
         if not strategy:
             return []

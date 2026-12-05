@@ -491,7 +491,7 @@ COMMUNITY_MANAGER_NETWORKS = [
 ]
 
 CALENDAR_ENTRY_STATUSES = [
-    "brouillon", "planifi?", "publi?", "refus?",
+    "brouillon", "planifié", "publié", "refusé",
     "pending", "accepted", "refused", "published",
     "failed",
 ]
@@ -553,7 +553,7 @@ class EditorialCalendarEntryBase(BaseModel):
     objective: Optional[str] = Field(None, max_length=100, pattern="^(engagement|visibility|brand_awareness|community_building|lead_generation)$")
     notes: Optional[str] = Field(None, max_length=2000)
     hashtags: Optional[str] = Field(None, max_length=500)
-    status: str = Field("brouillon", max_length=30, pattern="^(brouillon|planifi?|publi?|refus?|pending|accepted|refused|published|failed)$")
+    status: str = Field("brouillon", max_length=30, pattern="^(brouillon|planifié|publié|refusé|pending|accepted|refused|published|failed)$")
 
 
 class EditorialCalendarEntryCreate(EditorialCalendarEntryBase):
@@ -567,7 +567,7 @@ class EditorialCalendarEntryUpdate(BaseModel):
     objective: Optional[str] = Field(None, max_length=100, pattern="^(engagement|visibility|brand_awareness|community_building|lead_generation)$")
     notes: Optional[str] = Field(None, max_length=2000)
     hashtags: Optional[str] = Field(None, max_length=500)
-    status: Optional[str] = Field(None, max_length=30, pattern="^(brouillon|planifi?|publi?|refus?|pending|accepted|refused|published|failed)$")
+    status: Optional[str] = Field(None, max_length=30, pattern="^(brouillon|planifié|publié|refusé|pending|accepted|refused|published|failed)$")
 
 
 class EditorialCalendarEntryResponse(EditorialCalendarEntryBase):

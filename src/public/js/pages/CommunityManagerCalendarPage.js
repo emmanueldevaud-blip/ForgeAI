@@ -46,8 +46,8 @@ const STATUS_COLORS = {
   pending: '#f59e0b', // orange
   accepted: '#3b82f6', // bleu
   refused: '#9ca3af', // gris
-  'planifi?': '#10b981', // vert
-  'publi?': '#059669', // vert fonc?
+  'planifié': '#10b981', // vert
+  'publié': '#059669', // vert foncé
   draft: '#ef4444',
   ready_to_review: '#f59e0b',
   validated: '#3b82f6',
@@ -59,15 +59,15 @@ const STATUS_COLORS = {
 };
 
 const CAL_ENTRY_STATUS_LABELS = {
-  brouillon: '? valider',
-  pending: '? valider',
-  accepted: 'Planifi?',
-  'planifi?': 'Planifi?',
-  'publi?': 'Publi?',
-  published: 'Publi?',
-  shared: 'Publi?',
-  refused: 'Refus?',
-  failed: '?chec',
+  brouillon: 'À valider',
+  pending: 'À valider',
+  accepted: 'Planifié',
+  'planifié': 'Planifié',
+  'publié': 'Publié',
+  published: 'Publié',
+  shared: 'Publié',
+  refused: 'Refusé',
+  failed: 'Échec',
 };
 
 export class CommunityManagerCalendarPage {

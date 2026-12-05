@@ -1027,9 +1027,15 @@ class StudioRenderService:
         meta_audio = bool(ig_audio_id or ig_audio.get("download_url") or ig_audio.get("preview_url"))
         audio_path = None if meta_audio else resolve_track_path(str(track_id)) if track_id else None
         if not meta_audio and not audio_cfg.get("enabled", True):
-            raise StudioRenderError("Audio désactivé sans musique Meta sélectionnée")
+            # Fallback: rendu muet au lieu d'?chouer.
+            audio_path = None
+            meta_audio = True  # force la piste silence technique
+            audio_cfg["audio_status"] = "muted"
         if not meta_audio and (audio_path is None or not audio_path.is_file()):
-            raise StudioRenderError("Fichier audio local introuvable ou indisponible")
+            # Fallback: fichier audio indisponible => rendu muet.
+            audio_path = None
+            meta_audio = True
+            audio_cfg["audio_status"] = "muted"
         if not shutil.which("ffmpeg") and not self._find_binary("ffmpeg"):
             raise StudioRenderError("ffmpeg introuvable")
 

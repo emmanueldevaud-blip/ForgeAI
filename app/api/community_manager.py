@@ -368,6 +368,7 @@ async def create_standalone_draft(
     """
     try:
         publication = await service.create_standalone_draft(data)
+        publication = await service.get_draft(publication.id) or publication
         return PublicationDraftResponse.model_validate(publication)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -389,6 +390,8 @@ async def update_studio_draft(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not publication:
         raise HTTPException(status_code=404, detail="Brouillon introuvable")
+    # Recharger relations/attributs server-default pour ?viter MissingGreenlet en s?rialisation Pydantic.
+    publication = await service.get_draft(publication_id) or publication
     return PublicationDraftResponse.model_validate(publication)
 
 

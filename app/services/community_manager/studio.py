@@ -875,6 +875,12 @@ class CommunityManagerStudioService:
                 ).options(selectinload(EditorialCalendarEntry.strategy))
             )
             pub.calendar_entry = entry_result.scalar_one_or_none()
+            if pub.calendar_entry is not None:
+                # created_at/updated_at peuvent ?tre expir?s (server_default) => MissingGreenlet en Pydantic.
+                try:
+                    await self.db.refresh(pub.calendar_entry)
+                except Exception:
+                    pass
         # Charger l'activité liée pour les publications sportives (données Garmin pour sport_stats)
         if pub.activity_id:
             await self.db.refresh(pub, attribute_names=['activity'])

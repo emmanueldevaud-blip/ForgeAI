@@ -912,10 +912,9 @@ async def render_montage(
 
     job = await enqueue_job(
         service.db,
-        "studio_render",
+        type="studio_render",
         photo_id=photo_ids[0],
-        requested_by_id=service.current_user.id,
-        payload={"kind": "cinematic_montage", "publication_id": publication_id, "force": force},
+        payload={"kind": "cinematic_montage", "publication_id": publication_id, "force": force, "user_id": service.current_user.id},
     )
     publication.companion_video_job_id = job.id
     await service.db.commit()

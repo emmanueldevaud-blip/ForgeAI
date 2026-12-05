@@ -47,7 +47,7 @@ const FORMAT_CONFIG = {
     label: 'Publication',
     icon: '📸',
     steps: ['media', 'adjust', 'compose', 'music', 'caption', 'preview', 'publish'],
-    maxMedia: 1,
+    maxMedia: 10,
     minMedia: 1,
     allowedTypes: ['photo'],
   },
@@ -1022,17 +1022,28 @@ export class CommunityPublisherPage {
   /** Met à jour le libellé et l'état actif du sélecteur de format (header). */
   _autoSuggestFormatFromMedia() {
     if (this.format === 'story') return;
-    // Suggestion automatique sûre : appliquée seulement en mode embarqué (pas de navigation forcée).
-    if (!this.onBack) return;
     const draft = publisherStore.getState().draft;
     const media = draft?.media || [];
     const count = media.length;
     const hasVideo = media.some(m => (m?.media_type || m?.type || '').toLowerCase().includes('video'));
     const montageReady = (this.element?.querySelector('#montage-status')?.textContent || '').includes('Vidéo prête');
-    if (montageReady && this.format !== 'reel') { this._switchFormat('reel'); return; }
-    if (hasVideo && count === 1 && this.format === 'post') { this._switchFormat('reel'); return; }
-    if (count > 1 && this.format === 'post') { this._switchFormat('carousel'); return; }
-    if (count === 1 && this.format === 'carousel' && !hasVideo) { this._switchFormat('post'); return; }
+    let next = null;
+    if (montageReady && this.format !== 'reel') next = 'reel';
+    else if (hasVideo && count === 1 && this.format === 'post') next = 'reel';
+    else if (count > 1 && this.format === 'post') next = 'carousel';
+    else if (count === 1 && this.format === 'carousel' && !hasVideo) next = 'post';
+    if (!next || next === this.format) return;
+    if (this.onBack) { this._switchFormat(next); return; }
+    // Mode standalone: mise à jour locale sans navigation.
+    this._saveCompose();
+    publisherDraftService.prepareFormat(next);
+    publisherStore.draft.id = null;
+    publisherStore.draft.status = 'draft';
+    this._renderedStep = null;
+    publisherStore.setFormat(next);
+    this.format = next;
+    this._enforceFormatLimits();
+    this._updateFormatSelector();
   }
 
   _updateFormatSelector() {

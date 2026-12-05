@@ -160,6 +160,12 @@ class SportGarminConnectService:
         strategy = strategy_result.scalar_one_or_none()
 
         for activity in activities:
+            # Ne pas cr?er de brouillon auto pour les activit?s ant?rieures ? aujourd'hui (?vite doublons/masse).
+            try:
+                if activity.started_at and activity.started_at.date() < date.today():
+                    continue
+            except Exception:
+                pass
             # Idempotence : une publication existe déjà pour cette activité
             existing_pub = await self.db.execute(
                 select(SportPublication).where(SportPublication.activity_id == activity.id)

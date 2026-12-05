@@ -62,7 +62,7 @@ def build_scene_plans(
                 duration_s=seg_dur,
                 motion=pick_motion(preset, i, seed),
                 transition=preset.transition,
-                transition_dur=preset.transition_dur,
+                transition_dur=min(float(preset.transition_dur), max(0.1, seg_dur / 2)),
                 color_profile=profile_for_role(role, base=base_color),
                 role=role,
                 overlays=overlays_by_index.get(i, []),

@@ -49,12 +49,15 @@ def build_motion_vf(
 
 
 def _escape_drawtext(text: str) -> str:
-    # ffmpeg drawtext escaping
+    # ffmpeg drawtext escaping (filtergraph-safe)
     return (
         text.replace("\\", "\\\\")
         .replace(":", "\\:")
-        .replace("'", "\\'")
+        .replace("'", "'\\\\''")
         .replace("%", "\\%")
+        .replace(";", "\\;")
+        .replace("[", "\\[")
+        .replace("]", "\\]")
         .replace("\n", "\\n")
     )
 

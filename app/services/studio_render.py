@@ -1202,6 +1202,8 @@ class StudioRenderService:
                                     height=height,
                                     fps=fps,
                                     zoom_max=preset.zoom_max,
+                                    color_profile=(scene.color_profile if scene else None),
+                                    overlays=(scene.overlays if scene else None),
                                 )
                         except Exception:
                             cmd = None
@@ -1276,6 +1278,8 @@ class StudioRenderService:
                                 height=height,
                                 fps=fps,
                                 zoom_max=preset.zoom_max,
+                                color_profile=(scene.color_profile if scene else None),
+                                overlays=(scene.overlays if scene else None),
                             )
                     except Exception:
                         cmd = None

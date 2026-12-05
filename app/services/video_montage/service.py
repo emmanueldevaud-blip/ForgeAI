@@ -81,7 +81,7 @@ def build_montage_plan(
         overlays_by_index.setdefault(0, [{"text": str(title), "role": "title", "fontsize": 54}])
 
     # Beat-sync: quantize duration per scene to BPM grid when provided
-    snapped_seg_dur = _snap_duration_to_beats(seg_dur, music_bpm) if music_bpm else seg_dur
+    snapped_seg_dur = _snap_duration_to_beats(seg_dur, music_bpm) if (music_bpm and len(ordered_ids) > 1) else seg_dur
 
     plans = build_scene_plans(
         photo_ids=ordered_ids,

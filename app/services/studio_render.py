@@ -1138,6 +1138,11 @@ class StudioRenderService:
             )
             photos = ordered_photos or photos
             n_photos = len(photos)
+            # Si BPM a ajust? la dur?e sc?ne, r?aligner les offsets xfade.
+            if scene_plans and n_photos >= 2:
+                seg_dur = float(scene_plans[0].duration_s)
+                transition_dur = min(float(preset.transition_dur), max(0.1, seg_dur / 2))
+                target_dur = seg_dur * n_photos - transition_dur * (n_photos - 1)
         else:
             target_dur = max(8.0, min(float(duration or 12.0), 20.0))
             ordered_photos, scene_plans, analysis = build_montage_plan(
@@ -1153,6 +1158,8 @@ class StudioRenderService:
             )
             photos = ordered_photos or photos
             n_photos = len(photos)
+            if scene_plans:
+                target_dur = float(scene_plans[0].duration_s)
         temp_dir = Path(tempfile.mkdtemp(prefix="forgeai-sport-video-"))
         mask_cache_dir = get_photo_storage().root / "cache" / "montage_masks"
         try:

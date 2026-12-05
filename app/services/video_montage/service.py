@@ -35,14 +35,20 @@ def build_montage_plan(
     music_bpm: float | None = None,
 ):
     """Retourne (ordered_photo_ids, scene_plans, analysis_dicts)."""
-    # analyse (réutilise métadonnées Photo)
-    analyses = []
-    if photos:
-        analyses = analyze_photos(photos)
-        analyses = order_for_story(analyses, respect_manual=respect_manual)
-        ordered_ids = [a.photo_id for a in analyses]
-    else:
-        ordered_ids = list(photo_ids)
+    # analyse (r?utilise m?tadonn?es Photo) ; conserve tous les IDs demand?s.
+    from .models import PhotoAnalysis
+    analyses = analyze_photos(photos) if photos else []
+    analyses_by_id = {int(a.photo_id): a for a in analyses}
+    full: list[PhotoAnalysis] = []
+    for i, pid in enumerate(photo_ids):
+        a = analyses_by_id.get(int(pid))
+        if a is None:
+            a = PhotoAnalysis(photo_id=int(pid), index=i)
+        else:
+            a.index = i
+        full.append(a)
+    analyses = order_for_story(full, respect_manual=respect_manual) if full else []
+    ordered_ids = [a.photo_id for a in analyses] if analyses else list(photo_ids)
     roles = [a.role for a in analyses] if analyses else ["action"] * len(ordered_ids)
 
     overlays_by_index: dict[int, list[dict[str, Any]]] = {}
@@ -61,7 +67,7 @@ def build_montage_plan(
             if stats.get("dplus_m") is not None:
                 parts.append(f"D+ {stats.get('dplus_m')} m")
             if parts:
-                lines.append(" • ".join(parts))
+                lines.append(" ? ".join(parts))
             loc = stats.get("location_name")
             if loc:
                 lines.append(str(loc))

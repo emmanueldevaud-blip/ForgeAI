@@ -841,26 +841,26 @@ export class CommunityPublisherPage {
         </div>
         <div class="publisher-publish-actions">
           <button type="button" class="publisher-btn publisher-btn-secondary" data-action="back">Annuler</button>
-          ${draft.format !== 'story' ? `<button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-cinematic">Montage cin?matique</button>` : ''}
+          <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-cinematic">Montage cinématique</button>
           <button type="button" class="publisher-btn publisher-btn-success" data-action="publish-final" ${(storyStatus && !storyStatus.canPublish) ? 'disabled' : ''}>Publier maintenant</button>
         </div>
         <div id="publisher-montage-panel" class="publisher-montage-panel" style="display:none;margin-top:12px;padding:12px;border:1px solid #ddd;border-radius:8px;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
             <label>Style
-              <select id="montage-style"><option value="cinematique">Cin?matique</option><option value="trail_epique">Trail ?pique</option><option value="dynamique">Dynamique</option><option value="souvenir_calme">Souvenir calme</option><option value="performance">Performance</option></select>
+              <select id="montage-style"><option value="cinematique">Cinématique</option><option value="trail_epique">Trail épique</option><option value="dynamique">Dynamique</option><option value="souvenir_calme">Souvenir calme</option><option value="performance">Performance</option></select>
             </label>
             <label>Format
               <select id="montage-format"><option value="reel_9_16">Reel 9:16</option><option value="story_9_16">Story 9:16</option><option value="landscape_16_9">Paysage 16:9</option></select>
             </label>
-            <label>Dur?e (s)
+            <label>Durée (s)
               <input id="montage-duration" type="number" min="5" max="120" value="30" style="width:90px" />
             </label>
             <label>BPM musique (optionnel)
               <input id="montage-bpm" type="number" min="0" max="240" value="" placeholder="ex: 120" style="width:100px" />
             </label>
-            <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-use-selection">Utiliser la s?lection</button>
+            <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-use-selection">Utiliser la sélection</button>
             <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-analyze">Analyser</button>
-            <button type="button" class="publisher-btn publisher-btn-primary" data-action="montage-render">G?n?rer la vid?o</button>
+            <button type="button" class="publisher-btn publisher-btn-primary" data-action="montage-render">Générer la vidéo</button>
           </div>
           <div id="montage-status" style="margin-top:8px;font-size:12px;color:#555;"></div>
           <div id="montage-scenes" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"></div>
@@ -919,6 +919,8 @@ export class CommunityPublisherPage {
       }
       const nextBtn = this.element.querySelector('[data-action="next-step"]');
       this._navLock(async () => {
+        this._saveCompose();
+        this._autoSuggestFormatFromMedia();
         // Garde-fou: le backend refuse une publication Studio sans contenu.
         if (this.currentStep === 'caption') {
           const caption = publisherStore.draft?.caption || {};
@@ -1018,6 +1020,21 @@ export class CommunityPublisherPage {
   }
 
   /** Met à jour le libellé et l'état actif du sélecteur de format (header). */
+  _autoSuggestFormatFromMedia() {
+    if (this.format === 'story') return;
+    // Suggestion automatique sûre : appliquée seulement en mode embarqué (pas de navigation forcée).
+    if (!this.onBack) return;
+    const draft = publisherStore.getState().draft;
+    const media = draft?.media || [];
+    const count = media.length;
+    const hasVideo = media.some(m => (m?.media_type || m?.type || '').toLowerCase().includes('video'));
+    const montageReady = (this.element?.querySelector('#montage-status')?.textContent || '').includes('Vidéo prête');
+    if (montageReady && this.format !== 'reel') { this._switchFormat('reel'); return; }
+    if (hasVideo && count === 1 && this.format === 'post') { this._switchFormat('reel'); return; }
+    if (count > 1 && this.format === 'post') { this._switchFormat('carousel'); return; }
+    if (count === 1 && this.format === 'carousel' && !hasVideo) { this._switchFormat('post'); return; }
+  }
+
   _updateFormatSelector() {
     if (!this.element) return;
     const root = this.element.querySelector('.publisher-header [data-format-root]');
@@ -1227,7 +1244,7 @@ export class CommunityPublisherPage {
     for (const m of media) push(m?.photo_id ?? m?.photoId ?? m?.id);
     const slides = draft?.slides || [];
     for (const s of slides) push(s?.photo_id ?? s?.photoId ?? s?.id);
-    // s?lection DOM (fallback)
+    // sélection DOM (fallback)
     this.element?.querySelectorAll?.('[data-photo-id].selected, [data-media-id].selected, input[type="checkbox"][data-photo-id]:checked')?.forEach((el) => {
       push(el.dataset.photoId || el.dataset.mediaId || el.value);
     });
@@ -1283,25 +1300,56 @@ export class CommunityPublisherPage {
     const { style, format, duration, bpm } = this._montageGetConfigFromUI();
     await fetch(`/community-manager/studio/draft/${pubId}/montage`, {method:'PUT', headers:{'Content-Type':'application/json','Accept':'application/json'}, credentials:'include', body: JSON.stringify({photos, order_locked: true, style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, scenes: this._montageScenes})}).catch(() => {});
     const status = this.element?.querySelector('#montage-status');
-    if (status) status.textContent = 'Ordre des sc?nes enregistr?.';
+    if (status) status.textContent = 'Ordre des scènes enregistré.';
+  }
+
+  async _montageEnsurePublicationId() {
+    if (this.publicationId) return this.publicationId;
+    const status = this.element?.querySelector('#montage-status');
+    try {
+      const photos = this._montageCollectSelectedPhotoIds();
+      const body = {
+        title: this.draft?.caption?.title || this.draft?.title || 'Montage cinématique',
+        content: this.draft?.caption?.description || this.draft?.content || '',
+        photo_id: photos[0] || null,
+        visual_type: 'photo',
+        styles: []
+      };
+      if (status) status.textContent = 'Création du brouillon studio…';
+      const res = await fetch('/community-manager/studio/draft', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json','Accept':'application/json'},
+        credentials: 'include',
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.detail || 'Création du brouillon impossible');
+      const id = data?.id || data?.publication_id || data?.draft?.id;
+      if (!id) throw new Error('ID brouillon manquant');
+      this.publicationId = id;
+      return id;
+    } catch (e) {
+      if (status) status.textContent = `Erreur: ${e.message || e}`;
+      return null;
+    }
   }
 
   async _montageUseSelection() {
-    const pubId = this.publicationId;
+    const pubId = await this._montageEnsurePublicationId();
     const status = this.element?.querySelector('#montage-status');
-    if (!pubId) { if (status) status.textContent = 'Aucune publication (brouillon) associ?e.'; return; }
+    if (!pubId) { if (status) status.textContent = 'Aucune publication (brouillon) associée.'; return; }
     const photos = this._montageCollectSelectedPhotoIds();
-    if (!photos.length) { if (status) status.textContent = 'Aucune photo s?lectionn?e dans le brouillon.'; return; }
+    if (!photos.length) { if (status) status.textContent = 'Aucune photo sélectionnée dans le brouillon.'; return; }
     const { style, format, duration, bpm } = this._montageGetConfigFromUI();
     await fetch(`/community-manager/studio/draft/${pubId}/montage`, {method:'PUT', headers:{'Content-Type':'application/json','Accept':'application/json'}, credentials:'include', body: JSON.stringify({photos, style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, status:'draft'})});
-    if (status) status.textContent = `${photos.length} photo(s) synchronis?es depuis la s?lection.`;
+    if (status) status.textContent = `${photos.length} photo(s) synchronisées depuis la sélection.`;
   }
 
   async _montageAnalyze() {
-    const pubId = this.publicationId;
+    const pubId = await this._montageEnsurePublicationId();
     const status = this.element?.querySelector('#montage-status');
     const plan = this.element?.querySelector('#montage-plan');
-    if (!pubId) { if (status) status.textContent = 'Aucune publication (brouillon) associ?e.'; return; }
+    if (!pubId) { if (status) status.textContent = 'Aucune publication (brouillon) associée.'; return; }
     const { style, format, duration, bpm } = this._montageGetConfigFromUI();
     try {
       if (status) status.textContent = 'Analyse en cours?';
@@ -1312,15 +1360,15 @@ export class CommunityPublisherPage {
       if (!res.ok) throw new Error(data?.detail || 'Analyse impossible');
       this._montageScenes = data.montage?.scenes || [];
       this._montageRenderScenes(this._montageScenes);
-      if (status) status.textContent = `Plan propos? (${this._montageScenes.length} sc?nes). Glisse-d?pose pour r?ordonner.`;
+      if (status) status.textContent = `Plan proposé (${this._montageScenes.length} scènes). Glisse-dépose pour réordonner.`;
       if (plan) { plan.style.display='block'; plan.textContent = JSON.stringify(data.montage, null, 2); }
     } catch (e) { if (status) status.textContent = `Erreur: ${e.message || e}`; }
   }
 
   async _montageRender() {
-    const pubId = this.publicationId;
+    const pubId = await this._montageEnsurePublicationId();
     const status = this.element?.querySelector('#montage-status');
-    if (!pubId) { if (status) status.textContent = 'Aucune publication (brouillon) associ?e.'; return; }
+    if (!pubId) { if (status) status.textContent = 'Aucune publication (brouillon) associée.'; return; }
     const { style, format, duration, bpm } = this._montageGetConfigFromUI();
     try {
       if (status) status.textContent = 'Sauvegarde du plan?';
@@ -1343,7 +1391,7 @@ export class CommunityPublisherPage {
         const data = await res.json();
         const s = data?.companion_video_status || data?.montage?.status;
         if (status) status.textContent = `Statut montage: ${s || 'inconnu'}`;
-        if (s === 'ready') { if (status) status.textContent = 'Vid?o pr?te ?'; return; }
+        if (s === 'ready') { if (status) status.textContent = 'Vidéo prête ✅'; return; }
         if (s === 'failed' || s === 'error') { if (status) status.textContent = `?chec: ${data?.companion_video_error || 'erreur'}`; return; }
         setTimeout(tick, 4000);
       } catch (e) { if (status) status.textContent = `Erreur statut: ${e.message || e}`; }

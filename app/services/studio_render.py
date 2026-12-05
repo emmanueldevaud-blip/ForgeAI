@@ -1138,7 +1138,7 @@ class StudioRenderService:
             )
             photos = ordered_photos or photos
             n_photos = len(photos)
-            # Si BPM a ajust? la dur?e sc?ne, r?aligner les offsets xfade.
+            # Si BPM a ajusté la durée scène, réaligner les offsets xfade.
             if scene_plans and n_photos >= 2:
                 seg_dur = float(scene_plans[0].duration_s)
                 transition_dur = min(float(preset.transition_dur), max(0.1, seg_dur / 2))

@@ -111,7 +111,7 @@ def extract_subject_mask(image_path: Path, out_path: Path, cache_dir: Path | Non
     except Exception:
         pass
 
-        # Option 3: fallback simple (Pillow) pour activer 2.5D quand m?me
+        # Option 3: fallback simple (Pillow) pour activer 2.5D quand même
     res = _simple_center_mask(image_path, target)
     if res and target != out_path and target.exists():
         try:

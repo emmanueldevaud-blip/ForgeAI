@@ -35,7 +35,7 @@ def build_montage_plan(
     music_bpm: float | None = None,
 ):
     """Retourne (ordered_photo_ids, scene_plans, analysis_dicts)."""
-    # analyse (r?utilise m?tadonn?es Photo) ; conserve tous les IDs demand?s.
+    # analyse (réutilise métadonnées Photo) ; conserve tous les IDs demandés.
     from .models import PhotoAnalysis
     analyses = analyze_photos(photos) if photos else []
     analyses_by_id = {int(a.photo_id): a for a in analyses}

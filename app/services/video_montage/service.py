@@ -47,7 +47,7 @@ def build_montage_plan(
         else:
             a.index = i
         full.append(a)
-    analyses = order_for_story(full, respect_manual=respect_manual) if full else []
+    analyses = order_for_story(full, respect_manual=respect_manual_order) if full else []
     ordered_ids = [a.photo_id for a in analyses] if analyses else list(photo_ids)
     roles = [a.role for a in analyses] if analyses else ["action"] * len(ordered_ids)
 

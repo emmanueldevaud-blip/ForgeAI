@@ -278,7 +278,7 @@ export class CommunityManagerCalendarPage {
   async _validateDraft(draftId) {
     try {
       await validateStudioDraft(draftId, { channels: ['instagram', 'facebook'] });
-      this.success = Brouillon # valid?.;
+      this.success = `Brouillon #${draftId} validé.`;
       await this._loadMonth();
       if (this.view === 'week') await this._loadWeek();
     } catch (error) {

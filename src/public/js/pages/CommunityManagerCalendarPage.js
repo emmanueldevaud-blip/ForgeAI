@@ -277,7 +277,7 @@ export class CommunityManagerCalendarPage {
   async _validateDraft(draftId) {
     try {
       await validateStudioDraft(draftId, { channels: ['instagram', 'facebook'] });
-      this.success = Brouillon # valid?.;
+      this.success = `Brouillon #${draftId} validé.`;
       await this._loadMonth();
       if (this.view === 'week') await this._loadWeek();
     } catch (error) {
@@ -287,7 +287,7 @@ export class CommunityManagerCalendarPage {
   }
 
   async _deleteDraft(draftId) {
-    if (!confirm(Supprimer le brouillon # ?)) return;
+    if (!confirm(`Supprimer le brouillon #${draftId} ?`)) return;
     try {
       await deleteStudioDraft(draftId);
       this.drafts = (this.drafts || []).filter((d) => d.id !== draftId);

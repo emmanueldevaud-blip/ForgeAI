@@ -359,6 +359,9 @@ async function initializeApp() {
     .addRoute('/community-manager', async (route) => {
       await showCommunityManagerPage(route);
     }, { requiresAuth: true, permissions: ['community_manager.strategy_view'], module: 'community_manager' })
+    .addRoute('/community-manager/calendar', async (route) => {
+      await showCommunityManagerPage(route);
+    }, { requiresAuth: true, permissions: ['community_manager.strategy_view'], module: 'community_manager' })
     .addRoute('/community-manager/analytics', async (route) => {
       await showAnalyticsIntelligencePage(route);
     }, { requiresAuth: true, permissions: ['meta_analytics.view'], module: 'community_manager' })

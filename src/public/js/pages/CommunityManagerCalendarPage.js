@@ -548,17 +548,23 @@ export class CommunityManagerCalendarPage {
   _renderDrafts() {
     const drafts = Array.isArray(this.drafts) ? this.drafts : [];
     if (!drafts.length) return '';
-    const statusLabels = { draft: 'Brouillon', ready_to_review: 'Prêt à valider', validated: 'Validé', failed: 'Échec', shared: 'Publié' };
+    const statusLabel = (d) => {
+      if (d.status === 'shared' || d.status === 'published') return 'Publié';
+      if (d.status === 'failed') return 'Échec';
+      if ((d.status === 'validated' || d.status === 'scheduled') && d.scheduled_at) return 'Planifié';
+      if (d.status === 'publishing') return 'Planifié';
+      return 'À valider';
+    };
     const rows = drafts.map((d) => {
       const title = this._escape(d.title || '(sans titre)');
-      const status = this._escape(statusLabels[d.status] || d.status || '');
+      const status = this._escape(statusLabel(d));
       const type = this._escape(d.visual_type || d.content_type || '');
       const updated = d.updated_at ? this._escape(String(d.updated_at).replace('T', ' ').slice(0, 16)) : '';
       const canValidate = d.status === 'ready_to_review' || d.status === 'draft';
       const validateBtn = canValidate
         ? `<button type="button" class="cal-entry-btn cal-entry-btn--validate" data-action="validate-draft" data-draft-id="${d.id}" title="Valider ce brouillon">Valider</button>`
         : '';
-      const canSchedule = d.status === 'validated';
+      const canSchedule = d.status === 'validated' && !d.scheduled_at;
       const scheduleBtn = canSchedule
         ? `<button type="button" class="cal-entry-btn cal-entry-btn--schedule" data-action="schedule-draft" data-draft-id="${d.id}" title="Planifier la publication">Planifier</button>`
         : '';
@@ -578,7 +584,7 @@ export class CommunityManagerCalendarPage {
     return `
       <div class="cal-drafts">
         <div class="cal-drafts-header">
-          <h2>Brouillons</h2>
+          <h2>Publications</h2>
           <span class="cal-drafts-count">${drafts.length}</span>
         </div>
         <div class="cal-drafts-list">${rows}</div>

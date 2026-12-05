@@ -1,4 +1,4 @@
-import { getSportAthleteProfile, getSportDashboard, updateSportHeartRateConfig } from '../services/sportApi.js?v=6';
+import { getSportAthleteProfile, getSportDashboard, updateSportHeartRateConfig } from '../services/sportApi.js?v=21';
 
 const PERIODS = [
   { value: 7, label: '7 jours' },

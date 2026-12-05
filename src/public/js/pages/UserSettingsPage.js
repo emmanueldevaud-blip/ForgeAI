@@ -11,7 +11,7 @@ import {
   getInstagramConnectionStatus,
   getInstagramPreflight,
   disconnectInstagram,
-} from '../services/sportApi.js?v=3';
+} from '../services/sportApi.js?v=21';
 
 export class UserSettingsPage {
   constructor(router) {

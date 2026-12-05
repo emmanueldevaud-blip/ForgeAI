@@ -1,4 +1,4 @@
-import { createSportGoal, getSportGoalsAnalysis, listSportGoals } from '../services/sportApi.js?v=6';
+import { createSportGoal, getSportGoalsAnalysis, listSportGoals } from '../services/sportApi.js?v=21';
 
 const GOAL_TYPES = [
   { value: 'distance', label: 'Distance', unit: 'km' },

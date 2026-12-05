@@ -23,7 +23,7 @@ import {
   getMetaAiRecommendations,
   getMetaReport,
   postMetaRecommendationToCalendar,
-} from '../services/sportApi.js?v=1';
+} from '../services/sportApi.js?v=21';
 
 const TABS = [
   { code: 'overview', label: 'Vue d\u2019ensemble', icon: 'dashboard' },

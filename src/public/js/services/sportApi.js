@@ -268,7 +268,7 @@ export async function validateStudioDraft(publicationId, data) {
 // V2 : Planifier une publication (A04)
 export async function scheduleStudioDraft(publicationId, scheduledAt) {
   return cmApi.post(
-    /community-manager/studio/draft//schedule?scheduled_at=,
+    `/community-manager/studio/draft/${encodeURIComponent(publicationId)}/schedule?scheduled_at=${encodeURIComponent(scheduledAt)}`,
     null,
   );
 }

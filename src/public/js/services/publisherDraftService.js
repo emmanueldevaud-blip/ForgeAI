@@ -34,7 +34,7 @@ import {
   getMonthCalendar,
   getWeekCalendar,
   getPublishJobStatus as getPublishJobStatusApi,
-} from '../services/sportApi.js?v=20';
+} from '../services/sportApi.js?v=21';
 import {
   createStudioRender,
   getStudioRenderJob,

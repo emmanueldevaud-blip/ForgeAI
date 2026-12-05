@@ -1,4 +1,4 @@
-import { connectGarmin, disconnectGarmin, generateVapidKeys, getGarminConnection, getSportAthleteProfile, getSportDashboard, getSportNotificationConfig, syncGarmin, updateSportHeartRateConfig, updateSportNotificationConfig } from '../services/sportApi.js?v=6';
+import { connectGarmin, disconnectGarmin, generateVapidKeys, getGarminConnection, getSportAthleteProfile, getSportDashboard, getSportNotificationConfig, syncGarmin, updateSportHeartRateConfig, updateSportNotificationConfig } from '../services/sportApi.js?v=21';
 import { enablePhoneNotifications, isPushSupported, sendTestNotification } from '../services/notificationsApi.js?v=2';
 
 export class SportGarminPage {

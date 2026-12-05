@@ -13,7 +13,7 @@ import {
   updateCommunityManagerCalendarEntry,
   deleteCommunityManagerCalendarEntry,
   createStudioDraftFromCalendar,
-} from '../services/sportApi.js?v=12';
+} from '../services/sportApi.js?v=21';
 import { createCommunityManagerStudioPage } from './CommunityManagerStudioPage.js?v=13';
 
 export class CommunityManagerPage {

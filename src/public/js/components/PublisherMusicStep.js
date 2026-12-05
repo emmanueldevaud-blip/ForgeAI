@@ -1,5 +1,5 @@
 import { publisherStore } from '../stores/publisherStore.js';
-import { getStoryAudioForPhotos, getStoryAudioProposals, getStudioAudioProposals, searchInstagramMusic } from '../services/sportApi.js?v=20';
+import { getStoryAudioForPhotos, getStoryAudioProposals, getStudioAudioProposals, searchInstagramMusic } from '../services/sportApi.js?v=21';
 
 /**
  * URL d'aperçu AUDIO lisible par <audio>.

@@ -1,4 +1,4 @@
-import { getSportHealth } from '../services/sportApi.js?v=7';
+import { getSportHealth } from '../services/sportApi.js?v=21';
 
 const PERIODS = [
   { value: 7, label: '7 jours' },

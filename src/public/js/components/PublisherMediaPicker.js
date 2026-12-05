@@ -7,7 +7,7 @@
 
 import { publisherStore } from '../stores/publisherStore.js';
 import { listPhotos } from '../services/photosApi.js?v=9';
-import { listSportActivities, getSuggestedPhotos, getSuggestedPhotosForActivity } from '../services/sportApi.js?v=17';
+import { listSportActivities, getSuggestedPhotos, getSuggestedPhotosForActivity } from '../services/sportApi.js?v=21';
 
 const VIEW_MODES = {
   library: { label: 'Bibliothèque', short: 'Sélectionner' },

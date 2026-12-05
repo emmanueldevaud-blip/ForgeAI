@@ -24,7 +24,7 @@ import {
   createStoryDraft,
   getSuggestedPhotosForActivity,
   deleteStudioDraft,
-} from '../services/sportApi.js?v=17';
+} from '../services/sportApi.js?v=21';
 import { createStoryStudioPage } from './StoryStudioPage.js?v=3';
 import { createCommunityPublisherPage } from './CommunityPublisherPage.js?v=52';
 

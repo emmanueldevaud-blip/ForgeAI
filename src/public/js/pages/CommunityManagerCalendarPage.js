@@ -658,7 +658,7 @@ export class CommunityManagerCalendarPage {
     const isSuggestion = entry.source === 'suggestion';
     const baseTitle = entry.pub_title || entry.topic || '';
     const topic = this._escape(entry.pub_id ? `#${entry.pub_id} ${baseTitle}`.trim() : baseTitle);
-    const isShared = entry.pub_status === 'shared';
+    const isShared = entry.pub_status === 'shared' || entry.pub_status === 'published' || entry.status === 'publié' || entry.status === 'published';
     const publishedClass = isShared ? ' cal-entry--published' : '';
     const storyDraftId = entry.story_draft_id || entry.pub_story_draft_id || null;
     const sourceActivityId = entry.source_activity_id || null;

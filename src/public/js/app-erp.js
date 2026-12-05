@@ -23,7 +23,7 @@ import { createAIAssistantPage } from './pages/AIAssistantPage.js?v=31';
 import { createHousingPage } from './pages/HousingPage.js?v=1';
 import { createProfilePage } from './pages/ProfilePage.js?v=3';
 import { createSettingsPage } from './pages/UserSettingsPage.js?v=19';
-import { createCommunityManagerCalendarPage } from './pages/CommunityManagerCalendarPage.js?v=24';
+import { createCommunityManagerCalendarPage } from './pages/CommunityManagerCalendarPage.js?v=25';
 import { createAnalyticsIntelligencePage } from './pages/AnalyticsIntelligencePage.js?v=2';
 import { createCommunityPublisherPage } from './pages/CommunityPublisherPage.js?v=52';
 import { createCleaningVolunteersPage } from './pages/CleaningVolunteersPage.js?v=5';
@@ -357,9 +357,6 @@ async function initializeApp() {
       await showITAssetPage(route);
     }, { requiresAuth: true, permissions: ['it_asset.view'], module: 'it_asset' })
     .addRoute('/community-manager', async (route) => {
-      await showCommunityManagerPage(route);
-    }, { requiresAuth: true, permissions: ['community_manager.strategy_view'], module: 'community_manager' })
-    .addRoute('/community-manager/calendar', async (route) => {
       await showCommunityManagerPage(route);
     }, { requiresAuth: true, permissions: ['community_manager.strategy_view'], module: 'community_manager' })
     .addRoute('/community-manager/analytics', async (route) => {

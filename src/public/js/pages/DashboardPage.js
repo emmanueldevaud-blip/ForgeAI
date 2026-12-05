@@ -10,7 +10,7 @@ const MODULE_META = {
   sport: { label: 'Sport', icon: 'run', color: 'danger', route: '/sport' },
   volunteers: { label: 'Volontaires', icon: 'users', color: 'success', route: '/volunteers' },
   administratif: { label: 'Administratif', icon: 'clipboard', color: 'primary', route: '/administratif' },
-  community_manager: { label: 'Community Manager', icon: 'megaphone', color: 'info', route: '/community-manager/calendar' },
+  community_manager: { label: 'Community Manager', icon: 'megaphone', color: 'info', route: '/community-manager' },
 };
 
 const MODULE_ORDER = ['housing', 'maintenance', 'agenda', 'equipment', 'buildings', 'sport', 'volunteers', 'administratif', 'community_manager'];
@@ -63,9 +63,9 @@ const ALERT_RULES = [
   { id: 'housing.to_clean', severity: 'warning', text: (v) => `${v} ménage${v > 1 ? 's' : ''} à planifier`, link: '/housing/cleaning' },
   { id: 'maintenance.preventive_due', severity: 'info', text: (v) => `${v} entretien${v > 1 ? 's' : ''} préventif${v > 1 ? 's' : ''} à prévoir`, link: '/maintenance/preventive' },
   { id: 'agenda.meals', severity: 'info', text: (v) => `${v} repas${v > 1 ? 's' : ''} à prévoir aujourd’hui`, link: '/agenda' },
-  { id: 'community_manager.publish_failures', severity: 'danger', text: (v) => `${v} échec${v > 1 ? 's' : ''} de publication Community Manager`, link: '/community-manager/calendar' },
-  { id: 'community_manager.to_validate', severity: 'warning', text: (v) => `${v} contenu${v > 1 ? 's' : ''} Community Manager à valider/publier`, link: '/community-manager/calendar' },
-  { id: 'community_manager.calendar_gaps', severity: 'info', text: (v) => `${v} entrée${v > 1 ? 's' : ''} calendrier sans brouillon (14 j)`, link: '/community-manager/calendar' },
+  { id: 'community_manager.publish_failures', severity: 'danger', text: (v) => `${v} échec${v > 1 ? 's' : ''} de publication Community Manager`, link: '/community-manager' },
+  { id: 'community_manager.to_validate', severity: 'warning', text: (v) => `${v} contenu${v > 1 ? 's' : ''} Community Manager à valider/publier`, link: '/community-manager' },
+  { id: 'community_manager.calendar_gaps', severity: 'info', text: (v) => `${v} entrée${v > 1 ? 's' : ''} calendrier sans brouillon (14 j)`, link: '/community-manager' },
 ];
 
 function formatValue(value, widgetId) {

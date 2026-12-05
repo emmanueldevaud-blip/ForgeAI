@@ -608,7 +608,7 @@ MODULE_WIDGETS = [
         width="sm",
         order=0,
         data_loader=_get_community_manager_stats(),
-        link="/community-manager/calendar",
+        link="/community-manager",
         icon="megaphone",
     ),
     WidgetDefinition(
@@ -621,7 +621,7 @@ MODULE_WIDGETS = [
         width="sm",
         order=1,
         data_loader=_get_community_manager_stats(),
-        link="/community-manager/calendar",
+        link="/community-manager",
         icon="megaphone",
     ),
     WidgetDefinition(
@@ -634,7 +634,7 @@ MODULE_WIDGETS = [
         width="sm",
         order=2,
         data_loader=_get_community_manager_stats(),
-        link="/community-manager/calendar",
+        link="/community-manager",
         icon="megaphone",
     ),
     WidgetDefinition(
@@ -647,7 +647,7 @@ MODULE_WIDGETS = [
         width="sm",
         order=3,
         data_loader=_get_community_manager_stats(),
-        link="/community-manager/calendar",
+        link="/community-manager",
         icon="megaphone",
     ),
     WidgetDefinition(
@@ -660,7 +660,7 @@ MODULE_WIDGETS = [
         width="sm",
         order=4,
         data_loader=_get_community_manager_stats(),
-        link="/community-manager/calendar",
+        link="/community-manager",
         icon="megaphone",
     ),
     WidgetDefinition(
@@ -673,7 +673,7 @@ MODULE_WIDGETS = [
         width="sm",
         order=5,
         data_loader=_get_community_manager_stats(),
-        link="/community-manager/calendar",
+        link="/community-manager",
         icon="megaphone",
     ),
 ]

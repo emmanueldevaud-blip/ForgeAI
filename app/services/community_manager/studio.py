@@ -822,16 +822,24 @@ class CommunityManagerStudioService:
     async def create_standalone_draft(
         self, data: PublicationDraftCreateRequest
     ) -> SportPublication:
-        """Crée un brouillon standalone (sans entrée de calendrier, sans activité).
+        """Cr?e un brouillon standalone (manuel), dat? du jour et rattach? au calendrier."""
+        athlete, strategy = await self._get_athlete_and_strategy()
+        today = datetime.now(timezone.utc).date()
+        entry = EditorialCalendarEntry(
+            strategy_id=strategy.id,
+            date=today,
+            topic=(data.title or "Publication manuelle").strip() or "Publication manuelle",
+            status="brouillon",
+            content_type="publication_sportive",
+            source="manuel",
+            photo_id=data.photo_id,
+        )
+        self.db.add(entry)
+        await self.db.flush()
 
-        Lot 0 (A01) : permet à un utilisateur de créer une publication depuis
-        zéro (bibliothèque photos) et d'atteindre un état « sauvegardable » puis
-        « publishable » côté Studio/Publisher, sans passer par une entrée de
-        calendrier ou une activité Garmin.
-        """
-        athlete, _strategy = await self._get_athlete_and_strategy()
         publication = SportPublication(
             athlete_id=athlete.id,
+            calendar_entry_id=entry.id,
             status="draft",
             created_from="standalone",
             visual_type=data.visual_type or "photo",
@@ -840,18 +848,18 @@ class CommunityManagerStudioService:
             hashtags=data.hashtags,
             photo_id=data.photo_id,
             styles=data.styles or [],
+            scheduled_at=datetime.now(timezone.utc),
         )
         self.db.add(publication)
         await self.db.flush()
         await self.db.commit()
-        # `created_at`/`updated_at` ont un server_default SQL : après le flush,
-        # SQLAlchemy les laisse expirés pour les relire en base. La session étant
+        # `created_at`/`updated_at` ont un server_default SQL : apr?s le flush,
+        # SQLAlchemy les laisse expir?s pour les relire en base. La session ?tant
         # en `expire_on_commit=False`, un commit ne les recharge pas. Sans ce
-        # refresh, la validation Pydantic de PublicationDraftResponse accède à
-        # ces attributs en synchrone et déclenche MissingGreenlet (422).
+        # refresh, la validation Pydantic de PublicationDraftResponse acc?de ?
+        # ces attributs en synchrone et d?clenche MissingGreenlet (422).
         await self.db.refresh(publication)
         return publication
-
     async def get_draft(self, publication_id: int) -> Optional[SportPublication]:
         """Récupère un brouillon de publication (avec entrée de calendrier si V2)."""
         pub = await self.pub_service.get_publication(publication_id)

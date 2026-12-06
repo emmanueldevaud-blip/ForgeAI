@@ -60,15 +60,19 @@ def build_montage_plan(
             lines.append(str(title))
         if stats:
             parts = []
-            if stats.get("distance_km") is not None:
-                parts.append(f"{stats.get('distance_km')} km")
-            if stats.get("duration_text"):
-                parts.append(str(stats.get("duration_text")))
-            if stats.get("dplus_m") is not None:
-                parts.append(f"D+ {stats.get('dplus_m')} m")
+            # Accept both structured keys and preformatted keys from _sport_stats_from_activity
+            dist = stats.get("distance") or (f"{stats.get('distance_km')} km" if stats.get("distance_km") is not None else None)
+            dur = stats.get("duration_text") or stats.get("duree") or stats.get("duration")
+            dplus = stats.get("denivele") or (f"D+ {stats.get('dplus_m')} m" if stats.get("dplus_m") is not None else None)
+            if dist:
+                parts.append(str(dist))
+            if dur:
+                parts.append(str(dur))
+            if dplus:
+                parts.append(str(dplus))
             if parts:
                 lines.append(" ? ".join(parts))
-            loc = stats.get("location_name")
+            loc = stats.get("location_name") or stats.get("location")
             if loc:
                 lines.append(str(loc))
         lines.append(signature)

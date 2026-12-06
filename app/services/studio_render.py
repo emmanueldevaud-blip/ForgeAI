@@ -1081,6 +1081,23 @@ class StudioRenderService:
         if _is_sport_publication(pub):
             activity = await studio._get_activity_for_publication(pub)
             stats = _sport_stats_from_activity(activity)
+            if not stats:
+                # Fallback: extraire les stats du contenu texte (cas brouillon sans activit? li?e)
+                import re as _re
+                text = str(pub.content or "")
+                def _m(pat):
+                    m = _re.search(pat, text, _re.IGNORECASE)
+                    return m.group(1).strip() if m else None
+                dist = _m(r"Distance\*?\*?\s*[:\u202f ]+([0-9][0-9,\.\s]*\s*km)")
+                dur = _m(r"Dur[?e]e\*?\*?\s*[:\u202f ]+([^\n??]+)")
+                den = _m(r"D\+\*?\*?\s*[:\u202f ]+([0-9][0-9\s]*\s*m)")
+                if not dist:
+                    dist = _m(r"([0-9]+[,.]?[0-9]*)\s*km")
+                if not den:
+                    den = _m(r"([0-9]+)\s*m\s*D\+")
+                if dist: stats["distance"] = dist
+                if dur: stats["duree"] = dur.strip()
+                if den: stats["denivele"] = den if "D+" in den else f"{den} D+" 
         montage_style = str((design.get("editorial_engine") or {}).get("style") or "performance").lower()
         preset = get_preset(montage_style)
         signature: dict[str, Any] = {

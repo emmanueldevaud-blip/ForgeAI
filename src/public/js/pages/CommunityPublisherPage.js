@@ -858,9 +858,10 @@ export class CommunityPublisherPage {
             <label>BPM musique (optionnel)
               <input id="montage-bpm" type="number" min="0" max="240" value="" placeholder="ex: 120" style="width:100px" />
             </label>
-            <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-use-selection">Utiliser la sélection</button>
+            <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-use-selection">Utiliser la s?lection</button>
             <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-analyze">Analyser</button>
-            <button type="button" class="publisher-btn publisher-btn-primary" data-action="montage-render">Générer la vidéo</button>
+            <button type="button" class="publisher-btn publisher-btn-primary" data-action="montage-render">G?n?rer la vid?o</button>
+            <a id="montage-preview-link" class="publisher-btn publisher-btn-secondary" href="#" target="_blank" rel="noopener" style="display:none;">Aper?u vid?o</a>
           </div>
           <div id="montage-status" style="margin-top:8px;font-size:12px;color:#555;"></div>
           <div id="montage-scenes" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"></div>
@@ -879,7 +880,31 @@ export class CommunityPublisherPage {
     const montageBtn = host.querySelector('[data-action="montage-cinematic"]');
     const panel = host.querySelector('#publisher-montage-panel');
     if (montageBtn && panel) {
-      montageBtn.addEventListener('click', () => { panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; });
+      montageBtn.addEventListener('click', async () => {
+        const open = panel.style.display === 'none';
+        panel.style.display = open ? 'block' : 'none';
+        if (open) {
+          const pubId = publisherStore.getState().draft?.id;
+          if (pubId) {
+            try {
+              const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
+              const data = await res.json();
+              const s = data?.companion_video_status || data?.montage?.status;
+              const preview = this.element?.querySelector('#montage-preview-link');
+              const status = this.element?.querySelector('#montage-status');
+              if (s === 'ready') {
+                if (preview) { preview.style.display = 'inline-flex'; preview.href = `/community-manager/studio/draft/${pubId}/companion-video`; }
+                if (status) status.textContent = 'Vid?o pr?te ?';
+              } else if (s === 'failed' || s === 'error') {
+                if (status) status.textContent = `?chec: ${data?.companion_video_error || 'erreur'}`;
+              } else if (s) {
+                if (status) status.textContent = `Statut montage: ${s}`;
+                if (s === 'pending' || s === 'running' || s === 'rendering') this._pollMontageStatus(pubId);
+              }
+            } catch (_) {}
+          }
+        }
+      });
     }
     host.querySelector('[data-action="montage-analyze"]')?.addEventListener('click', () => this._montageAnalyze());
     host.querySelector('[data-action="montage-render"]')?.addEventListener('click', () => this._montageRender());
@@ -1395,15 +1420,24 @@ export class CommunityPublisherPage {
   }
 
   async _pollMontageStatus(pubId) {
+    if (this._montagePollPubId === pubId) return;
+    this._montagePollPubId = pubId;
     const status = this.element?.querySelector('#montage-status');
+    const preview = this.element?.querySelector('#montage-preview-link');
+    const setPreview = (ready) => {
+      if (!preview) return;
+      preview.style.display = ready ? 'inline-flex' : 'none';
+      preview.href = ready ? `/community-manager/studio/draft/${pubId}/companion-video` : '#';
+    };
     const tick = async () => {
       try {
         const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
         const data = await res.json();
         const s = data?.companion_video_status || data?.montage?.status;
         if (status) status.textContent = `Statut montage: ${s || 'inconnu'}`;
-        if (s === 'ready') { if (status) status.textContent = 'Vidéo prête ✅'; return; }
-        if (s === 'failed' || s === 'error') { if (status) status.textContent = `?chec: ${data?.companion_video_error || 'erreur'}`; return; }
+        if (s === 'ready') { this._montagePollPubId = null; if (status) status.textContent = 'Vid?o pr?te ?'; setPreview(true); return; }
+        if (s === 'failed' || s === 'error') { this._montagePollPubId = null; setPreview(false); if (status) status.textContent = `?chec: ${data?.companion_video_error || 'erreur'}`; return; }
+        setPreview(false);
         setTimeout(tick, 4000);
       } catch (e) { if (status) status.textContent = `Erreur statut: ${e.message || e}`; }
     };

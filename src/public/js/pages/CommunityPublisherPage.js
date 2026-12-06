@@ -856,26 +856,39 @@ export class CommunityPublisherPage {
             </div>
           ` : ''}
         </div>
-        <div class="publisher-publish-actions">
-          <button type="button" class="publisher-btn publisher-btn-secondary" data-action="back">Annuler</button>
-          <button type="button" class="publisher-btn publisher-btn-success" data-action="publish-final" ${(storyStatus && !storyStatus.canPublish) ? 'disabled' : ''}>Valider et publier</button>
+        <div class="publisher-publish-actions" style="gap:8px;flex-wrap:wrap;">
+          <button type="button" class="publisher-btn publisher-btn-secondary" data-action="edit-media">Modifier les m?dias</button>
+          <button type="button" class="publisher-btn publisher-btn-secondary" data-action="edit-caption">Modifier la l?gende</button>
+          <button type="button" class="publisher-btn publisher-btn-success" data-action="publish-final" >Valider et publier</button>
         </div>
         <div id="publisher-montage-panel" class="publisher-montage-panel" style="display:block;margin-top:12px;padding:12px;border:1px solid #ddd;border-radius:8px;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
             <div>
-              <strong>Montage vidéo (auto)</strong>
-              <div style="font-size:12px;color:#666;">Photos → vidéo 9:16, 3 s/photo, stats auto, fondu. Aperçu dès que c'est prêt.</div>
+              <strong>Montage vid?o</strong>
+              <div style="font-size:12px;color:#666;">Photos ? vid?o 9:16, 3 s/photo, stats auto, fondu. La vid?o se r?g?n?re automatiquement si vous changez les photos ou le texte.</div>
             </div>
-            <a id="montage-preview-link" class="publisher-btn publisher-btn-secondary" href="#" target="_blank" rel="noopener" style="display:none;">Aperçu vidéo</a>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <a id="montage-preview-link" class="publisher-btn publisher-btn-secondary" href="#" target="_blank" rel="noopener" style="display:none;">Aper?u vid?o</a>
+              <button type="button" id="montage-regenerate-btn" class="publisher-btn publisher-btn-secondary">R?g?n?rer la vid?o</button>
+            </div>
           </div>
-          <div id="montage-status" style="margin-top:8px;font-size:12px;color:#555;">Préparation automatique…</div>
+          <div id="montage-status" style="margin-top:8px;font-size:12px;color:#555;">Pr?paration automatique?</div>
+          <div style="margin-top:6px;font-size:11px;color:#777;">Pour modifier : changez les m?dias ou la l?gende, puis revenez ici (r?g?n?ration auto) ou cliquez sur ? R?g?n?rer la vid?o ?.</div>
           <div id="montage-scenes" style="margin-top:8px;display:none;gap:8px;flex-wrap:wrap;"></div>
           <pre id="montage-plan" style="margin-top:8px;max-height:220px;overflow:auto;font-size:11px;background:#f7f7f7;padding:8px;display:none;"></pre>
         </div>
       </div>
-    `;
-    host.querySelector('[data-action="back"]').addEventListener('click', () => publisherStore.prevStep());
+    ;
+    host.querySelector('[data-action="edit-media"]').addEventListener('click', () => publisherStore.setStep('media'));
+    host.querySelector('[data-action="edit-caption"]').addEventListener('click', () => publisherStore.setStep('caption'));
     host.querySelector('[data-action="publish-final"]').addEventListener('click', () => this._publish());
+    const regenBtn = host.querySelector('#montage-regenerate-btn');
+    if (regenBtn) regenBtn.addEventListener('click', async () => {
+      const status = this.element?.querySelector('#montage-status');
+      if (status) status.textContent = 'R?g?n?ration demand?e?';
+      this._montageAutoKey = null;
+      await this._montageRender(true);
+    });
     // Auto-montage: declenche automatiquement (pas d'action manuelle)
     this._autoMontageMaybe();
     host.querySelectorAll('[data-story-platforms] input').forEach((input) => {

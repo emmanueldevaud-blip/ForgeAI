@@ -878,7 +878,7 @@ export class CommunityPublisherPage {
           <pre id="montage-plan" style="margin-top:8px;max-height:220px;overflow:auto;font-size:11px;background:#f7f7f7;padding:8px;display:none;"></pre>
         </div>
       </div>
-    ;
+    `;
     host.querySelector('[data-action="edit-media"]').addEventListener('click', () => publisherStore.setStep('media'));
     host.querySelector('[data-action="edit-caption"]').addEventListener('click', () => publisherStore.setStep('caption'));
     host.querySelector('[data-action="publish-final"]').addEventListener('click', () => this._publish());

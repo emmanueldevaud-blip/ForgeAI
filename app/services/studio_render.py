@@ -1057,18 +1057,29 @@ class StudioRenderService:
         audio_cfg = normalize_audio_config(design.get("audio") if isinstance(design.get("audio"), dict) else {})
         ig_audio = design.get("ig_audio") if isinstance(design.get("ig_audio"), dict) else {}
         track_id = audio_cfg.get("track_id") or audio_cfg.get("track")
-        # L'audio Meta est attaché côté Instagram et n'est pas un fichier local.
-        # Le MP4 reçoit uniquement un silence AAC technique dans ce cas.
         ig_audio_id = ig_audio.get("audio_id") or ig_audio.get("trackId") or ig_audio.get("track_id")
-        meta_audio = bool(ig_audio_id or ig_audio.get("download_url") or ig_audio.get("preview_url"))
-        audio_path = None if meta_audio else resolve_track_path(str(track_id)) if track_id else None
-        if not meta_audio and not audio_cfg.get("enabled", True):
-            # Fallback: rendu muet au lieu d'?chouer.
-            audio_path = None
-            meta_audio = True  # force la piste silence technique
-            audio_cfg["audio_status"] = "muted"
-        if not meta_audio and (audio_path is None or not audio_path.is_file()):
-            # Fallback: fichier audio indisponible => rendu muet.
+        ig_download_url = ig_audio.get("download_url") or ig_audio.get("preview_url") or ig_audio.get("progressive_download_url")
+        # Priorit?: piste locale s?lectionn?e. Sinon: t?l?charger l'audio IG si URL dispo (pour l'embed montage).
+        audio_path = resolve_track_path(str(track_id)) if track_id else None
+        meta_audio = False
+        if (audio_path is None or not Path(audio_path).is_file()) and ig_download_url:
+            try:
+                import urllib.request
+                tmp_audio = Path(tempfile.mkstemp(prefix="forgeai-ig-audio-", suffix=".mp4")[1])
+                req = urllib.request.Request(str(ig_download_url), headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=30) as resp, open(tmp_audio, "wb") as out:
+                    out.write(resp.read())
+                if tmp_audio.exists() and tmp_audio.stat().st_size > 1024:
+                    audio_path = tmp_audio
+                    audio_cfg["audio_status"] = "ig_downloaded"
+                    audio_cfg["enabled"] = True
+                else:
+                    tmp_audio.unlink(missing_ok=True)
+                    audio_path = None
+            except Exception:
+                audio_path = None
+        if audio_path is None or not Path(audio_path).is_file():
+            # Pas de piste locale t?l?chargeable / pas d'URL IG: fallback muet
             audio_path = None
             meta_audio = True
             audio_cfg["audio_status"] = "muted"
@@ -1240,19 +1251,11 @@ class StudioRenderService:
             final_tmp = temp_dir / "final.mp4"
 
             if n_photos >= 2:
-                # Diaporama : overlay stats par photo (originaux) + segments + xfade.
+                # Diaporama : segments + xfade. Overlays stats via drawtext (plan montage) pour ?viter doublon encadr? noir.
                 seg_paths: list[Path] = []
                 for idx, pid in enumerate(photos):
                     src_path, _fn, _mt = await photo_service.resolve_file(pid, "original")
                     input_image = Path(str(src_path))
-                    if stats:
-                        ov_path = temp_dir / f"overlay_{idx}.jpg"
-                        rendered = render_sport_overlay_image(
-                            str(src_path), stats, str(ov_path), pub.title,
-                            (design.get("editorial_engine") or {}).get("style"),
-                        )
-                        if rendered and Path(rendered).is_file():
-                            input_image = Path(rendered)
                     input_image = await asyncio.to_thread(_ensure_ffmpeg_image, input_image, temp_dir, ffmpeg)
                     seg_out = temp_dir / f"seg_{idx}.mp4"
                     scene = scene_plans[idx] if idx < len(scene_plans) else None
@@ -1318,22 +1321,12 @@ class StudioRenderService:
                 ])
                 await asyncio.to_thread(self._run_ffmpeg, cmd_c)
             else:
-                # Photo unique : _ensure_sport_defaults est appelé sans persister
-                # l'overlay pendant la génération vidéo. Il faut donc composer
-                # ici l'image réellement encodée, comme pour un diaporama.
+                # Photo unique : overlays texte via plan montage (drawtext) pour ?viter doublon encadr? noir.
                 photo_id0 = pub.photo_id or (photos[0] if photos else None)
                 if not photo_id0:
                     raise StudioRenderError("Photo requise pour g?n?rer la vid?o musicale")
                 photo_path, _fn, _mt = await photo_service.resolve_file(photo_id0, "original")
                 input_image = Path(str(photo_path))
-                if stats:
-                    overlay_path = temp_dir / "overlay.jpg"
-                    rendered = render_sport_overlay_image(
-                        str(photo_path), stats, str(overlay_path), pub.title,
-                        (design.get("editorial_engine") or {}).get("style"),
-                    )
-                    if rendered and Path(rendered).is_file():
-                        input_image = Path(rendered)
                 input_image = await asyncio.to_thread(_ensure_ffmpeg_image, input_image, temp_dir, ffmpeg)
                 scene = scene_plans[0] if scene_plans else None
                 motion = scene.motion if scene else "static"

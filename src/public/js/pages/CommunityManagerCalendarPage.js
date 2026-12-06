@@ -59,15 +59,18 @@ const STATUS_COLORS = {
 };
 
 const CAL_ENTRY_STATUS_LABELS = {
-  brouillon: 'À valider',
-  pending: 'À valider',
-  accepted: 'Planifié',
-  'planifié': 'Planifié',
-  'publié': 'Publié',
-  published: 'Publié',
-  shared: 'Publié',
-  refused: 'Refusé',
-  failed: 'Échec',
+  pending: '\u00c0 valider',
+  'en_attente': '\u00c0 valider',
+  accepted: 'Planifi\u00e9',
+  'planifi\u00e9': 'Planifi\u00e9',
+  'planifie': 'Planifi\u00e9',
+  refused: 'Refus\u00e9e',
+  published: 'Publi\u00e9',
+  'publi\u00e9': 'Publi\u00e9',
+  failed: '\u00c9chec',
+  'echec': '\u00c9chec',
+  publishing: 'Publication en cours',
+  shared: 'Publi\u00e9',
 };
 
 export class CommunityManagerCalendarPage {
@@ -303,19 +306,83 @@ export class CommunityManagerCalendarPage {
     }
   }
 
-  async _scheduleDraft(draftId) {
-    const value = window.prompt('Date/heure de publication (format ISO, ex: 2026-12-06T18:30:00)', '');
-    if (!value) return;
-    const iso = new Date(value).toISOString();
-    try {
-      await scheduleStudioDraft(draftId, iso);
-      this.success = `Brouillon #${draftId} planifié (${iso.slice(0,16).replace('T',' ')} UTC).`;
-      await this._loadMonth();
-      if (this.view === 'week') await this._loadWeek();
-    } catch (error) {
-      this.error = error?.data?.detail || error?.message || 'Erreur planification du brouillon';
-      this.render();
+  _openScheduleModal(draftId) {
+    const existing = this.element?.querySelector('.cal-schedule-modal');
+    if (existing) existing.remove();
+
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    const min = now.toISOString().slice(0, 16);
+    const d = new Date(Date.now() + 3600_000);
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    const def = d.toISOString().slice(0, 16);
+
+    const modal = document.createElement('div');
+    modal.className = 'cal-schedule-modal';
+    modal.innerHTML = `
+      <div class="cal-schedule-modal__backdrop" data-schedule-cancel="1"></div>
+      <div class="cal-schedule-modal__card" role="dialog" aria-modal="true" aria-label="Planifier la publication">
+        <div class="cal-schedule-modal__title">Planifier la publication</div>
+        <p class="cal-schedule-modal__hint">Choisis la date et l'heure de publication (heure locale).</p>
+        <label class="cal-schedule-modal__label" for="cal-schedule-dt">Date et heure</label>
+        <input id="cal-schedule-dt" class="cal-schedule-modal__input" type="datetime-local" min="${min}" value="${def}" />
+        <div class="cal-schedule-modal__actions">
+          <button type="button" class="cal-entry-btn" data-schedule-cancel="1">Annuler</button>
+          <button type="button" class="cal-entry-btn cal-entry-btn--validate" data-schedule-confirm="1">Planifier</button>
+        </div>
+        <div class="cal-schedule-modal__error" aria-live="polite"></div>
+      </div>
+    `;
+    (this.element || document.body).appendChild(modal);
+
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const close = () => { document.removeEventListener('keydown', onKey); modal.remove(); };
+    document.addEventListener('keydown', onKey);
+    modal.querySelectorAll('[data-schedule-cancel]').forEach((el) => el.addEventListener('click', close));
+    modal.addEventListener('click', (e) => {
+      if (e.target?.dataset?.scheduleCancel) close();
+    });
+    const input = modal.querySelector('#cal-schedule-dt');
+    if (input) { input.focus(); input.showPicker?.(); }
+
+    modal.querySelector('[data-schedule-confirm]')?.addEventListener('click', async () => {
+      const err = modal.querySelector('.cal-schedule-modal__error');
+      const raw = input?.value;
+      if (!raw) {
+        if (err) err.textContent = 'Choisis une date et une heure.';
+        return;
+      }
+      const when = new Date(raw);
+      if (Number.isNaN(when.getTime())) {
+        if (err) err.textContent = 'Date invalide.';
+        return;
+      }
+      if (when.getTime() < Date.now() - 60_000) {
+        if (err) err.textContent = "La date doit \u00eatre dans le futur.";
+        return;
+      }
+      const btn = modal.querySelector('[data-schedule-confirm]');
+      if (btn) { btn.disabled = true; btn.textContent = 'Planification\u2026'; }
+      try {
+        await this._scheduleDraft(draftId, when.toISOString());
+        close();
+      } catch (error) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Planifier'; }
+        if (err) err.textContent = error?.data?.detail || error?.message || 'Erreur planification';
+      }
+    });
+  }
+
+  async _scheduleDraft(draftId, scheduledAtIso = null) {
+    if (!scheduledAtIso) {
+      this._openScheduleModal(draftId);
+      return;
     }
+    const iso = new Date(scheduledAtIso).toISOString();
+    await scheduleStudioDraft(draftId, iso);
+    this.success = `Brouillon #${draftId} planifi\u00e9 (${iso.slice(0, 16).replace('T', ' ')} UTC).`;
+    await this._loadMonth();
+    if (this.view === 'week') await this._loadWeek();
   }
 
   async _deleteDraft(draftId) {
@@ -427,8 +494,12 @@ export class CommunityManagerCalendarPage {
     }
 
     if (pubId) {
-      // Publication existante : Garmin ouvre le parcours Publication validé.
-      const format = 'post';
+      // Publication existante : ouvrir avec le format r\u00e9el.
+      const contentType = (entryEl.dataset.entryContentType || '').toLowerCase();
+      let format = 'post';
+      if (contentType.includes('carousel')) format = 'carousel';
+      else if (contentType.includes('reel') || contentType.includes('video')) format = 'reel';
+      else if (contentType.includes('story')) format = 'story';
       this._openPublisher({ pubId, format });
       return;
     }
@@ -565,34 +636,32 @@ export class CommunityManagerCalendarPage {
     const drafts = Array.isArray(this.drafts) ? this.drafts : [];
     if (!drafts.length) return '';
     const statusLabel = (d) => {
-      if (d.status === 'shared' || d.status === 'published') return 'Publié';
-      if (d.status === 'failed') return 'Échec';
-      if ((d.status === 'validated' || d.status === 'scheduled') && d.scheduled_at) return 'Planifié';
-      if (d.status === 'publishing') return 'Planifié';
-      return 'À valider';
+      if (d.status === 'shared' || d.status === 'published') return 'Publi\u00e9';
+      if (d.status === 'failed') return '\u00c9chec';
+      if ((d.status === 'validated' || d.status === 'scheduled') && d.scheduled_at) return 'Planifi\u00e9';
+      if (d.status === 'publishing') return 'Publication en cours';
+      return '\u00c0 valider';
+    };
+    const formatFromDraft = (d) => {
+      const raw = String(d.visual_type || d.content_type || d.format || '').toLowerCase();
+      if (raw.includes('carousel')) return 'carousel';
+      if (raw.includes('reel') || raw.includes('video')) return 'reel';
+      if (raw.includes('story')) return 'story';
+      return 'post';
     };
     const rows = drafts.map((d) => {
       const title = this._escape(d.title || '(sans titre)');
       const status = this._escape(statusLabel(d));
       const type = this._escape(d.visual_type || d.content_type || '');
       const updated = d.updated_at ? this._escape(String(d.updated_at).replace('T', ' ').slice(0, 16)) : '';
-      const canValidate = d.status === 'ready_to_review' || d.status === 'draft';
-      const validateBtn = canValidate
-        ? `<button type="button" class="cal-entry-btn cal-entry-btn--validate" data-action="validate-draft" data-draft-id="${d.id}" title="Valider ce brouillon">Valider</button>`
-        : '';
-      const canSchedule = d.status === 'validated' && !d.scheduled_at;
-      const scheduleBtn = canSchedule
-        ? `<button type="button" class="cal-entry-btn cal-entry-btn--schedule" data-action="schedule-draft" data-draft-id="${d.id}" title="Planifier la publication">Planifier</button>`
-        : '';
+      const draftFormat = formatFromDraft(d);
       return `
-        <div class="cal-draft-item" data-draft-id="${d.id}" data-draft-visual-type="${this._escape(d.visual_type || 'photo')}">
+        <div class="cal-draft-item" data-draft-id="${d.id}" data-draft-visual-type="${this._escape(d.visual_type || 'photo')}" data-draft-format="${this._escape(draftFormat)}">
           <button type="button" class="cal-draft-open" data-action="open-draft">
             <span class="cal-draft-id">#${d.id}</span>
             <span class="cal-draft-title">${title}</span>
-            <span class="cal-draft-meta">${status}${type ? ` · ${type}` : ''}${updated ? ` · ${updated}` : ''}</span>
+            <span class="cal-draft-meta">${status}${type ? ` \u00b7 ${type}` : ''}${updated ? ` \u00b7 ${updated}` : ''}</span>
           </button>
-          ${validateBtn}
-          ${scheduleBtn}
           <button type="button" class="cal-entry-btn cal-entry-btn--delete" data-action="delete-draft" data-draft-id="${d.id}" title="Supprimer ce brouillon">Suppr.</button>
         </div>
       `;
@@ -671,6 +740,7 @@ export class CommunityManagerCalendarPage {
            data-entry-source-activity-id="${sourceActivityId || ''}"
            data-entry-status="${this._escape(entry.status || '')}" data-entry-source="${this._escape(entry.source || 'manuel')}"
            data-entry-pub-status="${this._escape(entry.pub_status || '')}"
+           data-entry-content-type="${this._escape(entry.content_type || '')}"
            title="${topic}"
            style="--color: ${color}; --status-color: ${statusColor};">
         <div class="cal-entry-head">
@@ -763,7 +833,8 @@ export class CommunityManagerCalendarPage {
         const item = btn.closest('.cal-draft-item');
         const draftId = parseInt(item?.dataset?.draftId, 10);
         if (!draftId) return;
-        this._openPublisher({ pubId: draftId, format: 'post' });
+        const format = item?.dataset?.draftFormat || 'post';
+        this._openPublisher({ pubId: draftId, format });
       });
     });
     this.element.querySelectorAll('.cal-draft-item [data-action="delete-draft"]').forEach((btn) => {

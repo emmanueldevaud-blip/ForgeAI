@@ -11647,3 +11647,15 @@
   .garmin-output-actions { display:grid; grid-template-columns:1fr; }
   .garmin-output-actions .btn { width:100%; min-height:44px; }
 }
+
+
+/* Schedule modal (calendar) */
+.cal-schedule-modal{position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;padding:16px;}
+.cal-schedule-modal__backdrop{position:absolute;inset:0;background:rgba(0,0,0,.45);}
+.cal-schedule-modal__card{position:relative;background:var(--bg-primary,#1a1a2e);color:var(--text-primary,#f5f5f5);border:1px solid var(--border-color,#333);border-radius:12px;padding:20px;min-width:min(420px,100%);max-width:480px;box-shadow:0 12px 40px rgba(0,0,0,.35);}
+.cal-schedule-modal__title{font-size:1.1rem;font-weight:700;margin-bottom:6px;}
+.cal-schedule-modal__hint{font-size:.9rem;opacity:.8;margin:0 0 14px;}
+.cal-schedule-modal__label{display:block;font-size:.85rem;margin-bottom:6px;opacity:.9;}
+.cal-schedule-modal__input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border-color,#444);background:var(--bg-secondary,#111);color:inherit;font:inherit;}
+.cal-schedule-modal__actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;}
+.cal-schedule-modal__error{min-height:1.2em;margin-top:10px;color:#f87171;font-size:.9rem;}

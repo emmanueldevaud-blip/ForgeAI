@@ -949,9 +949,12 @@ export class CommunityPublisherPage {
           nextBtn.disabled = true;
           nextBtn.textContent = 'Enregistrement…';
           await this._persistDraft({ silent: true, throwOnError: false });
+          if (publisherDraftService.serverDraftError || (!publisherDraftService.currentDraftId && publisherDraftService.currentDraftType !== 'story')) {
+            this._showToast('Brouillon conservé localement (sauvegarde serveur en attente)');
+          }
         } catch (error) {
           console.warn('[Publisher] Autosave on next failed:', error);
-          this._showToast('Sauvegarde automatique indisponible, contenu conservé localement');
+          this._showToast('Brouillon conservé localement (sauvegarde serveur indisponible)');
         } finally {
           nextBtn.textContent = 'Suivant';
           nextBtn.disabled = false;
@@ -1511,7 +1514,15 @@ export class CommunityPublisherPage {
     const photoKey = this._montageCollectSelectedPhotoIds().join(',') || photos.map(p=>p.id||p.photo_id).join(',');
     const titleKey = (draft?.caption?.title || draft?.title || '').trim();
     const bodyKey = (draft?.caption?.content || draft?.content || '').trim().slice(0, 120);
-    const montageKey = pubId + ':' + photoKey + ':' + titleKey + ':' + bodyKey;
+    const music = draft?.music || {};
+    const musicKey = [
+      music.trackId || music.track_id || music.audio_id || '',
+      music.url || music.download_url || music.preview_url || '',
+      music.source || music.provider || '',
+      music.mode || '',
+      music.title || music.track_name || ''
+    ].join('|');
+    const montageKey = pubId + ':' + photoKey + ':' + titleKey + ':' + bodyKey + ':' + musicKey;
 
     try {
       const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});

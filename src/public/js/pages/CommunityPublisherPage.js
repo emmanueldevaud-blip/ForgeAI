@@ -341,6 +341,21 @@ export class CommunityPublisherPage {
     }
   }
 
+  _jumpToPublishIfReady() {
+    try {
+      const draft = publisherStore.getState?.().draft || publisherStore.draft || {};
+      const design = draft.design || draft.design_json || {};
+      const montage = design.montage || {};
+      const cvStatus = draft.companion_video_status || design?.companion_video?.status || montage?.status;
+      const hasMontage = !!(cvStatus === 'ready' || montage?.status === 'ready' || (montage?.photos || []).length >= 2 || (montage?.scenes || []).length >= 2);
+      if (hasMontage) {
+        const steps = this._config().steps;
+        const last = steps[steps.length - 1] || 'publish';
+        publisherStore.setStep(last);
+      }
+    } catch (_) {}
+  }
+
   async _loadExistingPublication(publicationId) {
     try {
       if (this.format === 'story') {
@@ -352,7 +367,9 @@ export class CommunityPublisherPage {
         );
       }
       // Le service met à jour le store
-      // Rafraîchir le media picker si on est sur l'étape media
+      // Si un montage/vid?o est d?j? pr?t, ouvrir directement sur la derni?re page
+      this._jumpToPublishIfReady();
+      // Rafra?chir le media picker si on est sur l'?tape media
       if (this.currentStep === 'media' && this.mediaPicker) {
         this.mediaPicker._updateSelectionUI();
         this.mediaPicker._updateCounter();
@@ -1451,30 +1468,37 @@ export class CommunityPublisherPage {
     }
 
     const pubId = await this._montageEnsurePublicationId();
-    if (!pubId) { if (status) status.textContent = 'Impossible de préparer le brouillon automatiquement.'; return; }
-    if (this._montageAutoKey === pubId + ':' + (this._montageCollectSelectedPhotoIds().join(',') || photos.map(p=>p.id||p.photo_id).join(','))) {
-      return;
-    }
-    this._montageAutoKey = pubId + ':' + (this._montageCollectSelectedPhotoIds().join(',') || photos.map(p=>p.id||p.photo_id).join(','));
+    if (!pubId) { if (status) status.textContent = 'Impossible de pr?parer le brouillon automatiquement.'; return; }
+
+    const photoKey = this._montageCollectSelectedPhotoIds().join(',') || photos.map(p=>p.id||p.photo_id).join(',');
+    const titleKey = (draft?.caption?.title || draft?.title || '').trim();
+    const bodyKey = (draft?.caption?.content || draft?.content || '').trim().slice(0, 120);
+    const montageKey = pubId + ':' + photoKey + ':' + titleKey + ':' + bodyKey;
 
     try {
       const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
       const data = await res.json();
       const s = data?.companion_video_status || data?.montage?.status;
-      if (s === 'ready') {
+      const sameKey = this._montageAutoKey === montageKey;
+      const firstOpen = typeof this._montageAutoKey === 'undefined';
+
+      if (s === 'ready' && (sameKey || firstOpen)) {
+        this._montageAutoKey = montageKey;
         if (preview) { preview.style.display = 'inline-flex'; preview.href = `/community-manager/studio/draft/${pubId}/companion-video`; }
-        if (status) status.textContent = 'Vidéo prête ?';
+        if (status) status.textContent = 'Vid?o pr?te ?';
         return;
       }
-      if (s === 'pending' || s === 'running' || s === 'rendering') {
+      if ((s === 'pending' || s === 'running' || s === 'rendering') && (sameKey || firstOpen)) {
+        this._montageAutoKey = montageKey;
         if (status) status.textContent = `Montage en cours (${s})?`;
         this._pollMontageStatus(pubId);
         return;
       }
-      // failed/none/missing => auto render
+      // Images/textes modifi?s ou pas encore rendu -> r?g?n?rer automatiquement
+      this._montageAutoKey = montageKey;
       await this._montageRender(true);
     } catch (e) {
-      // tenter un rendu direct
+      this._montageAutoKey = montageKey;
       await this._montageRender(true);
     }
   }

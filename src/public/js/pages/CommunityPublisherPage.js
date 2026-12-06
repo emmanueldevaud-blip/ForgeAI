@@ -944,18 +944,17 @@ export class CommunityPublisherPage {
             throw error; // bloquer la transition
           }
         }
-        // Sauvegarde automatique du brouillon \u00e0 chaque clic sur Suivant
+        // Sauvegarde automatique du brouillon à chaque clic sur Suivant (best effort, ne bloque pas la navigation)
         try {
           nextBtn.disabled = true;
-          nextBtn.textContent = 'Enregistrement\u2026';
-          await this._persistDraft({ silent: true, throwOnError: true });
-          nextBtn.textContent = 'Suivant';
-          nextBtn.disabled = false;
+          nextBtn.textContent = 'Enregistrement…';
+          await this._persistDraft({ silent: true, throwOnError: false });
         } catch (error) {
+          console.warn('[Publisher] Autosave on next failed:', error);
+          this._showToast('Sauvegarde automatique indisponible, contenu conservé localement');
+        } finally {
           nextBtn.textContent = 'Suivant';
           nextBtn.disabled = false;
-          this._showError(`Sauvegarde impossible : ${error.message || error}`);
-          throw error;
         }
         publisherStore.nextStep();
       }).catch(() => {

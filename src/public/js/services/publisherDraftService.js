@@ -311,7 +311,8 @@ export class PublisherDraftService {
       createdAt: pub.created_at ? new Date(pub.created_at).getTime() : null,
       updatedAt: pub.updated_at ? new Date(pub.updated_at).getTime() : null,
     };
-    const keepStep = (FORMAT_CONFIG[format] || FORMAT_CONFIG.post).steps.includes(publisherStore.ui?.currentStep)
+    const resolvedFormat = ['post', 'carousel', 'reel', 'story'].includes(formatOverride) ? formatOverride : detectedFormat;
+    const keepStep = (FORMAT_CONFIG[resolvedFormat] || FORMAT_CONFIG.post).steps.includes(publisherStore.ui?.currentStep)
       ? publisherStore.ui.currentStep
       : 'media';
     publisherStore.ui = { ...publisherStore.ui, currentStep: keepStep };
@@ -429,10 +430,14 @@ export class PublisherDraftService {
 
     if (this.currentDraftType === 'story') {
       await updateStoryDraft(this.currentDraftId, updates);
-      return this.loadStory(this.currentDraftId);
+      publisherStore.draft.updatedAt = Date.now();
+      publisherStore._notify();
+      return publisherStore.getState().draft;
     } else {
       await updateStudioDraft(this.currentDraftId, updates);
-      return this.load(this.currentDraftId);
+      publisherStore.draft.updatedAt = Date.now();
+      publisherStore._notify();
+      return publisherStore.getState().draft;
     }
   }
 

@@ -973,8 +973,9 @@ export class CommunityPublisherPage {
           nextBtn.disabled = false;
         }
         publisherStore.nextStep();
-      }).catch(() => {
-        // Erreur d\u00e9j\u00e0 affich\u00e9e par le bloc ci-dessus, on reste sur l'\u00e9tape courante
+      }).catch((err) => {
+        console.error('[Publisher] Next step failed:', err);
+        this._showError(err?.message || "Impossible de passer \u00e0 l'\u00e9tape suivante.");
       });
     });
 

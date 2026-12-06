@@ -2462,9 +2462,17 @@ class CommunityManagerStudioService:
                 f"Raccourcissez le texte ou les hashtags avant de publier."
             )
 
-        # Vérifier qu'il y a un visuel
+                # V?rifier qu'il y a un visuel (montage ready => fallback premi?re photo)
         if not pub.photo_id and not pub.visual_generation_prompt:
-            raise ValueError("Un visuel est requis pour la publication Instagram")
+            des = pub.design if isinstance(pub.design, dict) else {}
+            montage = des.get("montage") if isinstance(des.get("montage"), dict) else {}
+            mphotos = montage.get("photos") or des.get("media_ids") or []
+            if mphotos:
+                pub.photo_id = int(mphotos[0])
+            elif montage.get("status") == "ready":
+                pass  # visuel montage pr?t
+            else:
+                raise ValueError("Un visuel est requis pour la publication Instagram")
 
         # Récupérer l'athlète associé à l'utilisateur
         athlete = await self.pub_service.get_or_create_athlete()
@@ -2732,9 +2740,17 @@ class CommunityManagerStudioService:
                 f"Raccourcissez le texte ou les hashtags avant de publier."
             )
 
-        # Vérifier qu'il y a un visuel
+                # V?rifier qu'il y a un visuel (montage ready => fallback premi?re photo)
         if not pub.photo_id and not pub.visual_generation_prompt:
-            raise ValueError("Un visuel est requis pour la publication Facebook")
+            des = pub.design if isinstance(pub.design, dict) else {}
+            montage = des.get("montage") if isinstance(des.get("montage"), dict) else {}
+            mphotos = montage.get("photos") or des.get("media_ids") or []
+            if mphotos:
+                pub.photo_id = int(mphotos[0])
+            elif montage.get("status") == "ready":
+                pass  # visuel montage pr?t
+            else:
+                raise ValueError("Un visuel est requis pour la publication Facebook")
 
         # Récupérer l'athlète associé à l'utilisateur
         athlete = await self.pub_service.get_or_create_athlete()
@@ -2971,9 +2987,17 @@ class CommunityManagerStudioService:
                 f"(actuellement {caption_length}). Raccourcissez le texte."
             )
 
-        # Vérifier visuel
+                # V?rifier visuel (montage ready => fallback premi?re photo)
         if not pub.photo_id and not pub.visual_generation_prompt:
-            raise ValueError("Un visuel est requis pour la publication")
+            des = pub.design if isinstance(pub.design, dict) else {}
+            montage = des.get("montage") if isinstance(des.get("montage"), dict) else {}
+            mphotos = montage.get("photos") or des.get("media_ids") or []
+            if mphotos:
+                pub.photo_id = int(mphotos[0])
+            elif montage.get("status") == "ready":
+                pass  # visuel montage pr?t
+            else:
+                raise ValueError("Un visuel est requis pour la publication")
 
         # Récupérer l'athlète
         athlete = await self.pub_service.get_or_create_athlete()

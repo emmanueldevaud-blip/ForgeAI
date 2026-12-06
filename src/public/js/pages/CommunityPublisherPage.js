@@ -484,6 +484,9 @@ export class CommunityPublisherPage {
         <div class="publisher-footer-left">
           <button type="button" class="publisher-btn publisher-btn-ghost" data-action="prev-step" disabled>Précédent</button>
         </div>
+        <div class="publisher-footer-center">
+          <span class="publisher-save-status" data-save-status aria-live="polite"></span>
+        </div>
         <div class="publisher-footer-right">
           <button type="button" class="publisher-btn publisher-btn-primary" data-action="next-step" disabled>Suivant</button>
         </div>
@@ -949,12 +952,20 @@ export class CommunityPublisherPage {
           nextBtn.disabled = true;
           nextBtn.textContent = 'Enregistrement…';
           await this._persistDraft({ silent: true, throwOnError: false });
-          if (publisherDraftService.serverDraftError || (!publisherDraftService.currentDraftId && publisherDraftService.currentDraftType !== 'story')) {
-            this._showToast('Brouillon conservé localement (sauvegarde serveur en attente)');
+          const srvErr = publisherDraftService.serverDraftError;
+          const noServerId = !publisherDraftService.currentDraftId && publisherDraftService.currentDraftType !== 'story';
+          if (srvErr || noServerId) {
+            const detail = (srvErr && (srvErr.detail || srvErr.message)) ? String(srvErr.detail || srvErr.message).slice(0, 140) : '';
+            this._setSaveStatus('Sauvegardé localement', 'warn');
+            this._showToast(detail
+              ? `Brouillon local uniquement : ${detail}`
+              : 'Brouillon conservé localement (sauvegarde serveur en attente)');
           }
         } catch (error) {
           console.warn('[Publisher] Autosave on next failed:', error);
-          this._showToast('Brouillon conservé localement (sauvegarde serveur indisponible)');
+          const detail = String(error?.message || error || '').slice(0, 140);
+          this._setSaveStatus('Sauvegardé localement', 'warn');
+          this._showToast(detail ? `Brouillon local uniquement : ${detail}` : 'Brouillon conservé localement (sauvegarde serveur indisponible)');
         } finally {
           nextBtn.textContent = 'Suivant';
           nextBtn.disabled = false;
@@ -1144,11 +1155,20 @@ export class CommunityPublisherPage {
     }
   }
 
+  _setSaveStatus(text, kind = 'info') {
+    const el = this.element?.querySelector('[data-save-status]');
+    if (!el) return;
+    el.textContent = text || '';
+    el.dataset.kind = kind;
+  }
+
   async _persistDraft({ silent = false, throwOnError = false } = {}) {
     this._saveCompose();
+    this._setSaveStatus('Enregistrement…', 'pending');
     const draft = publisherStore.draft;
     if (!publisherDraftService.currentDraftId && publisherDraftService.currentDraftType === 'story') {
       // Brouillon local : Story standalone pas encore creee cote serveur.
+      this._setSaveStatus('Sauvegard\u00e9 localement', 'warn');
       if (!silent) this._showToast('Brouillon sauvegard\u00e9 localement');
       return publisherStore.getState().draft;
     }
@@ -1164,7 +1184,8 @@ export class CommunityPublisherPage {
         'Sauvegarde serveur indisponible',
       );
       this._queueError(msg);
-      if (!silent) this._showToast('Brouillon conserv\u00e9 localement \u2014 sauvegarde serveur indisponible');
+      this._setSaveStatus('Sauvegard\u00e9 localement', 'warn');
+      if (!silent) this._showToast(`Brouillon conserv\u00e9 localement : ${msg}`);
       if (throwOnError) {
         // Ne pas bloquer si c'est seulement un fallback local (contenu conserve localement).
         // On bloque uniquement quand il n'y a aucun brouillon serveur exploitable.
@@ -1172,6 +1193,7 @@ export class CommunityPublisherPage {
       }
       return publisherStore.getState().draft;
     }
+    this._setSaveStatus('Sauvegard\u00e9', 'ok');
     if (!silent) this._showToast('Brouillon sauvegard\u00e9');
     return publisherStore.getState().draft;
   }

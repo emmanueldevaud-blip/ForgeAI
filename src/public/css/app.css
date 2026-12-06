@@ -11659,3 +11659,12 @@
 .cal-schedule-modal__input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border-color,#444);background:var(--bg-secondary,#111);color:inherit;font:inherit;}
 .cal-schedule-modal__actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;}
 .cal-schedule-modal__error{min-height:1.2em;margin-top:10px;color:#f87171;font-size:.9rem;}
+
+
+/* Publisher save status */
+.publisher-footer{align-items:center;gap:12px;}
+.publisher-footer-center{flex:1;text-align:center;min-width:0;}
+.publisher-save-status{font-size:.82rem;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-block;max-width:100%;}
+.publisher-save-status[data-kind="ok"]{color:#34d399;}
+.publisher-save-status[data-kind="warn"]{color:#fbbf24;}
+.publisher-save-status[data-kind="pending"]{color:#93c5fd;}

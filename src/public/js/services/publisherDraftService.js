@@ -3,7 +3,7 @@
  * Abstraction sur SportPublication (post/reel) et StoryDraft
  */
 
-import { publisherStore } from '../stores/publisherStore.js';
+import { publisherStore, FORMAT_CONFIG } from '../stores/publisherStore.js';
 import {
   // Studio V2 (post/reel)
   createStudioDraftFromCalendar,
@@ -311,7 +311,10 @@ export class PublisherDraftService {
       createdAt: pub.created_at ? new Date(pub.created_at).getTime() : null,
       updatedAt: pub.updated_at ? new Date(pub.updated_at).getTime() : null,
     };
-    publisherStore.ui = { ...publisherStore.ui, currentStep: 'media' };
+    const keepStep = (FORMAT_CONFIG[format] || FORMAT_CONFIG.post).steps.includes(publisherStore.ui?.currentStep)
+      ? publisherStore.ui.currentStep
+      : 'media';
+    publisherStore.ui = { ...publisherStore.ui, currentStep: keepStep };
     publisherStore._notify();
   }
 
@@ -351,7 +354,10 @@ export class PublisherDraftService {
       createdAt: draft.created_at ? new Date(draft.created_at).getTime() : null,
       updatedAt: draft.updated_at ? new Date(draft.updated_at).getTime() : null,
     };
-    publisherStore.ui = { ...publisherStore.ui, currentStep: 'media' };
+    const keepStep = (FORMAT_CONFIG['story'] || FORMAT_CONFIG.post).steps.includes(publisherStore.ui?.currentStep)
+      ? publisherStore.ui.currentStep
+      : 'media';
+    publisherStore.ui = { ...publisherStore.ui, currentStep: keepStep };
     publisherStore._notify();
   }
 

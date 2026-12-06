@@ -846,12 +846,12 @@ export class CommunityPublisherPage {
         <div id="publisher-montage-panel" class="publisher-montage-panel" style="display:block;margin-top:12px;padding:12px;border:1px solid #ddd;border-radius:8px;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
             <div>
-              <strong>Montage vid?o (auto)</strong>
-              <div style="font-size:12px;color:#666;">Photos ? vid?o 9:16, 3 s/photo, stats auto, fondu. Aper?u d?s que c'est pr?t.</div>
+              <strong>Montage vidéo (auto)</strong>
+              <div style="font-size:12px;color:#666;">Photos → vidéo 9:16, 3 s/photo, stats auto, fondu. Aperçu dès que c'est prêt.</div>
             </div>
-            <a id="montage-preview-link" class="publisher-btn publisher-btn-secondary" href="#" target="_blank" rel="noopener" style="display:none;">Aper?u vid?o</a>
+            <a id="montage-preview-link" class="publisher-btn publisher-btn-secondary" href="#" target="_blank" rel="noopener" style="display:none;">Aperçu vidéo</a>
           </div>
-          <div id="montage-status" style="margin-top:8px;font-size:12px;color:#555;">Pr?paration automatique?</div>
+          <div id="montage-status" style="margin-top:8px;font-size:12px;color:#555;">Préparation automatique…</div>
           <div id="montage-scenes" style="margin-top:8px;display:none;gap:8px;flex-wrap:wrap;"></div>
           <pre id="montage-plan" style="margin-top:8px;max-height:220px;overflow:auto;font-size:11px;background:#f7f7f7;padding:8px;display:none;"></pre>
         </div>
@@ -1389,9 +1389,9 @@ export class CommunityPublisherPage {
     const set = (msg) => { if (status) status.textContent = msg; if (btn) btn.textContent = msg; };
 
     const pubId = await this._montageEnsurePublicationId();
-    if (!pubId) throw new Error('Impossible de pr?parer la publication automatiquement.');
+    if (!pubId) throw new Error('Impossible de préparer la publication automatiquement.');
 
-    // D?clencher rendu si n?cessaire
+    // D?clencher rendu si nécessaire
     let data = null;
     try {
       const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
@@ -1399,7 +1399,7 @@ export class CommunityPublisherPage {
     } catch (_) {}
     let s = data?.companion_video_status || data?.montage?.status;
     if (s === 'failed' || s === 'error' || !s || s === 'none' || s === 'draft') {
-      set('Pr?paration de la vid?o?');
+      set('Préparation de la vidéo…');
       await this._montageRender(true);
       s = 'rendering';
     }
@@ -1414,20 +1414,20 @@ export class CommunityPublisherPage {
         if (st === 'ready') {
           const preview = this.element?.querySelector('#montage-preview-link');
           if (preview) { preview.style.display = 'inline-flex'; preview.href = `/community-manager/studio/draft/${pubId}/companion-video`; }
-          if (status) status.textContent = 'Vid?o pr?te ?';
+          if (status) status.textContent = 'Vidéo prête ?';
           if (btn) btn.textContent = 'Valider et publier';
           return;
         }
         if (st === 'failed' || st === 'error') {
-          throw new Error(data2?.companion_video_error || 'Le montage vid?o a ?chou?.');
+          throw new Error(data2?.companion_video_error || 'Le montage vidéo a échoué.');
         }
-        set('Montage en cours?');
+        set('Montage en cours…');
       } catch (e) {
-        if (String(e?.message || '').includes('montage vid?o a ?chou?')) throw e;
+        if (String(e?.message || '').includes('montage vidéo a échoué')) throw e;
       }
       await new Promise(r => setTimeout(r, 3000));
     }
-    throw new Error('Le montage prend trop de temps. R?essaie dans un instant.');
+    throw new Error('Le montage prend trop de temps. Réessaie dans un instant.');
   }
 
   async _autoMontageMaybe() {
@@ -1439,19 +1439,19 @@ export class CommunityPublisherPage {
     const photos = media.filter(m => (m?.media_type || m?.type || '').toLowerCase() !== 'video');
     const hasVideo = media.some(m => (m?.media_type || m?.type || '').toLowerCase().includes('video'));
 
-    // Pas de montage si une seule photo/image et pas de vid?o
+    // Pas de montage si une seule photo/image et pas de vidéo
     if (photos.length < 2 && !hasVideo) {
-      if (status) status.textContent = 'Aucun montage n?cessaire (1 m?dia).';
+      if (status) status.textContent = 'Aucun montage nécessaire (1 média).';
       if (preview) preview.style.display = 'none';
       return;
     }
     if (hasVideo && photos.length < 1) {
-      if (status) status.textContent = 'Vid?o s?lectionn?e (montage auto non requis).';
+      if (status) status.textContent = 'Vidéo sélectionnée (montage auto non requis).';
       return;
     }
 
     const pubId = await this._montageEnsurePublicationId();
-    if (!pubId) { if (status) status.textContent = 'Impossible de pr?parer le brouillon automatiquement.'; return; }
+    if (!pubId) { if (status) status.textContent = 'Impossible de préparer le brouillon automatiquement.'; return; }
     if (this._montageAutoKey === pubId + ':' + (this._montageCollectSelectedPhotoIds().join(',') || photos.map(p=>p.id||p.photo_id).join(','))) {
       return;
     }
@@ -1463,7 +1463,7 @@ export class CommunityPublisherPage {
       const s = data?.companion_video_status || data?.montage?.status;
       if (s === 'ready') {
         if (preview) { preview.style.display = 'inline-flex'; preview.href = `/community-manager/studio/draft/${pubId}/companion-video`; }
-        if (status) status.textContent = 'Vid?o pr?te ?';
+        if (status) status.textContent = 'Vidéo prête ?';
         return;
       }
       if (s === 'pending' || s === 'running' || s === 'rendering') {
@@ -1507,7 +1507,7 @@ export class CommunityPublisherPage {
   async _publish() {
     const button = () => this.element?.querySelector?.('[data-action="publish-final"]');
     try {
-      // Auto: s'assurer que le montage est pr?t avant publication (si plusieurs photos)
+      // Auto: s'assurer que le montage est prêt avant publication (si plusieurs photos)
       await this._ensureMontageReadyBeforePublish();
       // Des jobs déjà enfilement peuvent encore être en cours : reprendre le
       // polling au lieu de publier une deuxième fois.

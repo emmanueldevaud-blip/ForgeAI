@@ -1572,6 +1572,21 @@ class CommunityManagerStudioService:
         )
 
     @classmethod
+    def _normalize_publish_format(cls, pub: SportPublication) -> None:
+        """Sélection automatique du format de publication.
+
+        Si un montage vidéo compagnon est prêt, on publie en Reel (vidéo),
+        même si le brouillon était marqué carrousel. Cela évite les échecs
+        de publication carrousel quand le média attendu est la vidéo montage.
+        """
+        if (
+            getattr(pub, "companion_video_status", None) == "ready"
+            and getattr(pub, "companion_video_path", None)
+        ):
+            if getattr(pub, "visual_type", None) not in ("video",):
+                pub.visual_type = "reel"
+
+    @classmethod
     def assert_publishable_format(cls, pub: SportPublication) -> None:
         """Valide le format avant publication.
 
@@ -1596,6 +1611,7 @@ class CommunityManagerStudioService:
         pub = await self.pub_service.get_publication(publication_id)
         if not pub:
             return None
+        self._normalize_publish_format(pub)
         self.assert_publishable_format(pub)
 
         if pub.status == "shared":
@@ -2393,17 +2409,28 @@ class CommunityManagerStudioService:
         pub.design = design
 
     async def _publish_media_photo_id(self, pub: SportPublication) -> int:
-        """Source du média de publication : vidéo compagnon Reel (Garmin) ou photo.
+        """Source du média de publication : vidéo compagnon Reel (montage) ou photo.
 
-        Les publications sportives (Garmin) sont systématiquement publiées
-        en Reel (vidéo compagnon + musique IG choisie par IA).
+        - Publications sportives (Garmin) : publiées en Reel (vidéo compagnon).
+        - Publications studio/manuelles : si un montage vidéo compagnon est prêt,
+          on publie automatiquement ce Reel.
         """
-        if not _is_sport_publication(pub):
-            return pub.photo_id
-        if pub.visual_type != "reel":
-            pub.visual_type = "reel"
-        await self.db.commit()
-        return await self._ensure_companion_video_photo(pub)
+        if _is_sport_publication(pub):
+            if pub.visual_type != "reel":
+                pub.visual_type = "reel"
+            await self.db.commit()
+            return await self._ensure_companion_video_photo(pub)
+
+        # Sélection automatique: montage vidéo prêt => publier la vidéo.
+        if (
+            getattr(pub, "companion_video_status", None) == "ready"
+            and getattr(pub, "companion_video_path", None)
+        ):
+            if getattr(pub, "visual_type", None) != "video":
+                pub.visual_type = "reel"
+            return await self._ensure_companion_video_photo(pub)
+
+        return pub.photo_id
 
     async def publish_to_instagram(
         self, publication_id: int, data: Any
@@ -2494,6 +2521,7 @@ class CommunityManagerStudioService:
         await self.db.commit()
 
         try:
+            self._normalize_publish_format(pub)
             media_publish_service = MediaPublishService(self.db)
             if self._is_carousel_publication(pub):
                 carousel_ids = self._carousel_photo_ids(pub)
@@ -2772,6 +2800,7 @@ class CommunityManagerStudioService:
         await self.db.commit()
 
         try:
+            self._normalize_publish_format(pub)
             media_publish_service = MediaPublishService(self.db)
             if self._is_carousel_publication(pub):
                 carousel_ids = self._carousel_photo_ids(pub)
@@ -3026,6 +3055,7 @@ class CommunityManagerStudioService:
         await self.db.commit()
 
         try:
+            self._normalize_publish_format(pub)
             media_publish_service = MediaPublishService(self.db)
             if self._is_carousel_publication(pub):
                 carousel_ids = self._carousel_photo_ids(pub)

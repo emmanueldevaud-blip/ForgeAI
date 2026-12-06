@@ -1054,7 +1054,11 @@ export class CommunityPublisherPage {
     const media = draft?.media || [];
     const count = media.length;
     const hasVideo = media.some(m => (m?.media_type || m?.type || '').toLowerCase().includes('video'));
-    const montageReady = (this.element?.querySelector('#montage-status')?.textContent || '').includes('Vidéo prête');
+    const design = draft?.design || {};
+    const montage = design?.montage || {};
+    const cvStatus = draft?.companion_video_status || draft?.companion_video?.status || montage?.status;
+    const montageReady = cvStatus === 'ready'
+      || (this.element?.querySelector('#montage-status')?.textContent || '').includes('Vidéo prête');
     let next = null;
     if (montageReady && this.format !== 'reel') next = 'reel';
     else if (hasVideo && count === 1 && this.format === 'post') next = 'reel';

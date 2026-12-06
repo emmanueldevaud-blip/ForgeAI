@@ -932,19 +932,22 @@ export class CommunityPublisherPage {
             return;
           }
         }
-        // Sauvegarder le design du Studio avant de quitter l'\u00e9tape compose
+        // Sauvegarder le design du Studio avant de quitter l'\u00e9tape compose (best effort, ne bloque pas la navigation)
         if (this.currentStep === 'compose' && this.formatEditor?.save) {
           try {
             nextBtn.disabled = true;
             nextBtn.textContent = 'Enregistrement\u2026';
             await this.formatEditor.save();
-            nextBtn.textContent = 'Suivant';
-            nextBtn.disabled = false;
           } catch (error) {
+            console.warn('[Publisher] Compose save failed:', error);
+            const msg = String(error?.message || error?.detail || error || '');
+            this._setSaveStatus('Sauvegard\u00e9 localement', 'warn');
+            this._showToast(msg.includes('429')
+              ? 'Sauvegarde momentan\u00e9ment limit\u00e9e (429). Contenu conserv\u00e9 localement, tu peux continuer.'
+              : `Sauvegarde compose locale : ${msg.slice(0, 120)}`);
+          } finally {
             nextBtn.textContent = 'Suivant';
             nextBtn.disabled = false;
-            this._showError(`\u00c9chec de la sauvegarde : ${error.message}`);
-            throw error; // bloquer la transition
           }
         }
         // Sauvegarde automatique du brouillon à chaque clic sur Suivant (best effort, ne bloque pas la navigation)

@@ -922,7 +922,6 @@ export class CommunityPublisherPage {
       const nextBtn = this.element.querySelector('[data-action="next-step"]');
       this._navLock(async () => {
         this._saveCompose();
-        this._autoSuggestFormatFromMedia();
         // Garde-fou: le backend refuse une publication Studio sans contenu.
         if (this.currentStep === 'caption') {
           const caption = publisherStore.draft?.caption || {};
@@ -1039,6 +1038,7 @@ export class CommunityPublisherPage {
       publisherStore.draft.status = 'draft';
       this._renderedStep = null; // force le remontage avec les nouvelles règles
       publisherStore.setFormat(format);
+      this.format = format;
       this._enforceFormatLimits();
       this._updateFormatSelector();
       return;

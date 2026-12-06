@@ -465,12 +465,7 @@ export class CommunityPublisherPage {
               </h1>
             `}
           </div>
-          <div class="publisher-header-right">
-            <button type="button" class="publisher-btn publisher-btn-secondary" data-action="save-draft">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/></svg>
-              <span class="publisher-btn-label">Brouillon</span>
-            </button>
-          </div>
+          <div class="publisher-header-right"></div>
         </div>
         <div class="publisher-progress" data-progress>
           <div class="publisher-progress-track" data-progress-track></div>
@@ -900,7 +895,6 @@ export class CommunityPublisherPage {
   _bindEvents() {
     // Header
     this.element.querySelector('[data-action="back"]').addEventListener('click', () => this._goBack());
-    this.element.querySelector('[data-action="save-draft"]').addEventListener('click', () => this._saveDraft());
 
     // Sélecteur de format
     const formatBtn = this.element.querySelector('[data-action="select-format"]');
@@ -921,13 +915,7 @@ export class CommunityPublisherPage {
         publisherStore.prevStep();
       });
     });
-    this.element.querySelector('[data-action="next-step"]').addEventListener('click', async () => {
-      const stepOrder = this._config().steps;
-      const currentIdx = stepOrder.indexOf(this.currentStep);
-      if (currentIdx === stepOrder.length - 1) {
-        this.element.querySelector('[data-action="publish-final"]')?.click();
-        return;
-      }
+    this.element.querySelector('[data-action="next-step"]').addEventListener('click', () => {
       const nextBtn = this.element.querySelector('[data-action="next-step"]');
       this._navLock(async () => {
         this._saveCompose();
@@ -937,29 +925,41 @@ export class CommunityPublisherPage {
           const caption = publisherStore.draft?.caption || {};
           const content = String(caption.content || '').trim();
           if (!content) {
-            this._showError('Ajoutez du contenu avant de continuer (la publication ne peut pas être vide).');
+            this._showError('Ajoutez du contenu avant de continuer (la publication ne peut pas \u00eatre vide).');
             return;
           }
         }
-        // Sauvegarder le design du Studio avant de quitter l'étape compose
+        // Sauvegarder le design du Studio avant de quitter l'\u00e9tape compose
         if (this.currentStep === 'compose' && this.formatEditor?.save) {
           try {
             nextBtn.disabled = true;
-            nextBtn.textContent = 'Enregistrement…';
+            nextBtn.textContent = 'Enregistrement\u2026';
             await this.formatEditor.save();
             nextBtn.textContent = 'Suivant';
             nextBtn.disabled = false;
-            this._showToast('Modifications enregistrées');
           } catch (error) {
             nextBtn.textContent = 'Suivant';
             nextBtn.disabled = false;
-            this._showError(`Échec de la sauvegarde : ${error.message}`);
+            this._showError(`\u00c9chec de la sauvegarde : ${error.message}`);
             throw error; // bloquer la transition
           }
         }
+        // Sauvegarde automatique du brouillon \u00e0 chaque clic sur Suivant
+        try {
+          nextBtn.disabled = true;
+          nextBtn.textContent = 'Enregistrement\u2026';
+          await this._persistDraft({ silent: true, throwOnError: true });
+          nextBtn.textContent = 'Suivant';
+          nextBtn.disabled = false;
+        } catch (error) {
+          nextBtn.textContent = 'Suivant';
+          nextBtn.disabled = false;
+          this._showError(`Sauvegarde impossible : ${error.message || error}`);
+          throw error;
+        }
         publisherStore.nextStep();
       }).catch(() => {
-        // Erreur déjà affichée par le bloc ci-dessus, on reste sur l'étape courante
+        // Erreur d\u00e9j\u00e0 affich\u00e9e par le bloc ci-dessus, on reste sur l'\u00e9tape courante
       });
     });
 
@@ -1142,32 +1142,41 @@ export class CommunityPublisherPage {
     }
   }
 
+  async _persistDraft({ silent = false, throwOnError = false } = {}) {
+    this._saveCompose();
+    const draft = publisherStore.draft;
+    if (!publisherDraftService.currentDraftId && publisherDraftService.currentDraftType === 'story') {
+      // Brouillon local : Story standalone pas encore creee cote serveur.
+      if (!silent) this._showToast('Brouillon sauvegard\u00e9 localement');
+      return publisherStore.getState().draft;
+    }
+    await publisherDraftService.save({
+      caption: draft.caption,
+      media: draft.media,
+      design: draft.design,
+      music: draft.music,
+    });
+    if (publisherDraftService.serverDraftError) {
+      const msg = serverDraftErrorLabel(
+        publisherDraftService.serverDraftError,
+        'Sauvegarde serveur indisponible',
+      );
+      this._queueError(msg);
+      if (!silent) this._showToast('Brouillon conserv\u00e9 localement \u2014 sauvegarde serveur indisponible');
+      if (throwOnError) {
+        // Ne pas bloquer si c'est seulement un fallback local (contenu conserve localement).
+        // On bloque uniquement quand il n'y a aucun brouillon serveur exploitable.
+        if (!publisherDraftService.currentDraftId) throw new Error(msg);
+      }
+      return publisherStore.getState().draft;
+    }
+    if (!silent) this._showToast('Brouillon sauvegard\u00e9');
+    return publisherStore.getState().draft;
+  }
+
   async _saveDraft() {
     try {
-      this._saveCompose();
-      const draft = publisherStore.draft;
-      if (!publisherDraftService.currentDraftId && publisherDraftService.currentDraftType === 'story') {
-        // Brouillon local : une Story standalone n'a pas encore de brouillon serveur (A01 hors périmètre).
-        this._showToast('Brouillon sauvegardé localement');
-        return;
-      }
-      // Lot 0 (A01) : sans brouillon serveur, le service crée le brouillon
-      // standalone puis persiste le contenu local (conservation en attendant).
-      await publisherDraftService.save({
-        caption: draft.caption,
-        media: draft.media,
-        design: draft.design,
-        music: draft.music,
-      });
-      if (publisherDraftService.serverDraftError) {
-        this._queueError(serverDraftErrorLabel(
-          publisherDraftService.serverDraftError,
-          'Sauvegarde serveur indisponible',
-        ));
-        this._showToast('Brouillon conservé localement · sauvegarde serveur indisponible');
-      } else {
-        this._showToast('Brouillon sauvegardé');
-      }
+      await this._persistDraft({ silent: false, throwOnError: false });
     } catch (error) {
       this._showError(error.message);
     }
@@ -1387,21 +1396,40 @@ export class CommunityPublisherPage {
     } catch (e) { if (status) status.textContent = `Erreur: ${e.message || e}`; }
   }
 
+  async _montageSaveDraftForRender() {
+    if (publisherDraftService.currentDraftType === 'story') return;
+    const draft = publisherStore.draft || {};
+    // Persist caption/media/design/music so the render uses the latest user changes.
+    await publisherDraftService.save({
+      caption: draft.caption,
+      media: draft.media,
+      design: draft.design,
+      music: draft.music,
+    });
+    // Keep local publicationId in sync if save created/loaded one.
+    if (publisherDraftService.currentDraftId && !this.publicationId) {
+      this.publicationId = publisherDraftService.currentDraftId;
+    }
+  }
+
   async _montageRender() {
     const pubId = await this._montageEnsurePublicationId();
     const status = this.element?.querySelector('#montage-status');
     if (!pubId) { if (status) status.textContent = 'Aucune publication (brouillon) associée.'; return; }
     const { style, format, duration, bpm } = this._montageGetConfigFromUI();
     try {
+      if (status) status.textContent = 'Sauvegarde des modifications…';
+      await this._montageSaveDraftForRender();
+      const resolvedPubId = publisherDraftService.currentDraftId || pubId || this.publicationId;
       if (status) status.textContent = 'Sauvegarde du plan…';
       const photos = (this._montageScenes?.length ? this._montageScenes.map(s => Number(s.photo_id)).filter(Boolean) : this._montageCollectSelectedPhotoIds());
-      await fetch(`/community-manager/studio/draft/${pubId}/montage`, {method:'PUT', headers:{'Content-Type':'application/json','Accept':'application/json'}, credentials:'include', body: JSON.stringify({style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, status:'rendering', ...(photos.length ? {photos, order_locked: !!this._montageScenes?.length} : {}), ...(this._montageScenes?.length ? {scenes: this._montageScenes} : {})})});
+      await fetch(`/community-manager/studio/draft/${resolvedPubId}/montage`, {method:'PUT', headers:{'Content-Type':'application/json','Accept':'application/json'}, credentials:'include', body: JSON.stringify({style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, status:'rendering', ...(photos.length ? {photos, order_locked: !!this._montageScenes?.length} : {}), ...(this._montageScenes?.length ? {scenes: this._montageScenes} : {})})});
       if (status) status.textContent = 'Rendu lancé…';
-      const res = await fetch(`/community-manager/studio/draft/${pubId}/montage/render?force=true`, {method:'POST', headers:{'Accept':'application/json'}, credentials:'include'});
+      const res = await fetch(`/community-manager/studio/draft/${resolvedPubId}/montage/render?force=true`, {method:'POST', headers:{'Accept':'application/json'}, credentials:'include'});
       const data = await res.json();
       if (!res.ok) throw new Error(data?.detail || 'Rendu impossible');
-      if (status) status.textContent = `Rendu en cours (job ${data.job_id || ''})?`;
-      this._pollMontageStatus(pubId);
+      if (status) status.textContent = `Rendu en cours (job ${data.job_id || ''})…`;
+      this._pollMontageStatus(resolvedPubId);
     } catch (e) { if (status) status.textContent = `Erreur: ${e.message || e}`; }
   }
 

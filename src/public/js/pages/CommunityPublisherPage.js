@@ -15,7 +15,7 @@ import { publisherDraftService } from '../services/publisherDraftService.js?v=11
 import { getMetaSettings } from '../services/adminApi.js';
 import { getInstagramConnectionStatus, getSuggestedPhotosForActivity } from '../services/sportApi.js?v=21';
 import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=5';
-import { createPublisherCaptionEditor } from '../components/PublisherCaptionEditor.js?v=2';
+import { createPublisherCaptionEditor } from '../components/PublisherCaptionEditor.js?v=3';
 import { createPublisherPreview } from '../components/PublisherPreview.js?v=7';
 import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=17';
 import { createPublisherPostEditor } from '../editors/PublisherPostEditor.js?v=3';
@@ -857,35 +857,33 @@ export class CommunityPublisherPage {
           ` : ''}
         </div>
         <div class="publisher-publish-actions" style="gap:8px;flex-wrap:wrap;">
-          <button type="button" class="publisher-btn publisher-btn-secondary" data-action="edit-media">Modifier les m?dias</button>
-          <button type="button" class="publisher-btn publisher-btn-secondary" data-action="edit-caption">Modifier la l?gende</button>
-          <button type="button" class="publisher-btn publisher-btn-success" data-action="publish-final" >Valider et publier</button>
+          <button type="button" class="publisher-btn publisher-btn-secondary" data-action="edit-content">Modifier</button>
+          <button type="button" class="publisher-btn publisher-btn-success" data-action="publish-final" ${(storyStatus && !storyStatus.canPublish) ? 'disabled' : ''}>Valider et publier</button>
         </div>
         <div id="publisher-montage-panel" class="publisher-montage-panel" style="display:block;margin-top:12px;padding:12px;border:1px solid #ddd;border-radius:8px;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
             <div>
-              <strong>Montage vid?o</strong>
-              <div style="font-size:12px;color:#666;">Photos ? vid?o 9:16, 3 s/photo, stats auto, fondu. La vid?o se r?g?n?re automatiquement si vous changez les photos ou le texte.</div>
+              <strong>Montage vidéo</strong>
+              <div style="font-size:12px;color:#666;">Photos → vidéo 9:16, 3 s/photo, stats auto, fondu. La vidéo se régénère automatiquement si vous changez les photos ou le texte.</div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <a id="montage-preview-link" class="publisher-btn publisher-btn-secondary" href="#" target="_blank" rel="noopener" style="display:none;">Aper?u vid?o</a>
-              <button type="button" id="montage-regenerate-btn" class="publisher-btn publisher-btn-secondary">R?g?n?rer la vid?o</button>
+              <a id="montage-preview-link" class="publisher-btn publisher-btn-secondary" href="#" target="_blank" rel="noopener" style="display:none;">Aperçu vidéo</a>
+              <button type="button" id="montage-regenerate-btn" class="publisher-btn publisher-btn-secondary">Régénérer la vidéo</button>
             </div>
           </div>
-          <div id="montage-status" style="margin-top:8px;font-size:12px;color:#555;">Pr?paration automatique?</div>
-          <div style="margin-top:6px;font-size:11px;color:#777;">Pour modifier : changez les m?dias ou la l?gende, puis revenez ici (r?g?n?ration auto) ou cliquez sur ? R?g?n?rer la vid?o ?.</div>
+          <div id="montage-status" style="margin-top:8px;font-size:12px;color:#555;">Préparation automatique…</div>
+          <div style="margin-top:6px;font-size:11px;color:#777;">Pour modifier : changez les médias ou la légende puis revenez ici (régénération auto), ou cliquez sur « Régénérer la vidéo ».</div>
           <div id="montage-scenes" style="margin-top:8px;display:none;gap:8px;flex-wrap:wrap;"></div>
           <pre id="montage-plan" style="margin-top:8px;max-height:220px;overflow:auto;font-size:11px;background:#f7f7f7;padding:8px;display:none;"></pre>
         </div>
       </div>
     `;
-    host.querySelector('[data-action="edit-media"]').addEventListener('click', () => publisherStore.setStep('media'));
-    host.querySelector('[data-action="edit-caption"]').addEventListener('click', () => publisherStore.setStep('caption'));
+    host.querySelector('[data-action="edit-content"]').addEventListener('click', () => publisherStore.setStep('media'));
     host.querySelector('[data-action="publish-final"]').addEventListener('click', () => this._publish());
     const regenBtn = host.querySelector('#montage-regenerate-btn');
     if (regenBtn) regenBtn.addEventListener('click', async () => {
       const status = this.element?.querySelector('#montage-status');
-      if (status) status.textContent = 'R?g?n?ration demand?e?';
+      if (status) status.textContent = 'Régénération demandée…';
       this._montageAutoKey = null;
       await this._montageRender(true);
     });
@@ -1498,7 +1496,7 @@ export class CommunityPublisherPage {
       if (s === 'ready' && (sameKey || firstOpen)) {
         this._montageAutoKey = montageKey;
         if (preview) { preview.style.display = 'inline-flex'; preview.href = `/community-manager/studio/draft/${pubId}/companion-video`; }
-        if (status) status.textContent = 'Vid?o pr?te ?';
+        if (status) status.textContent = 'Vidéo prête';
         return;
       }
       if ((s === 'pending' || s === 'running' || s === 'rendering') && (sameKey || firstOpen)) {
@@ -1664,7 +1662,7 @@ export class CommunityPublisherPage {
       const btn = button();
       if (btn) {
         btn.disabled = false;
-        btn.textContent = 'Publier maintenant';
+        btn.textContent = 'Valider et publier';
       }
     }
   }

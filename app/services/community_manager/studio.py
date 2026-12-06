@@ -2437,14 +2437,14 @@ class CommunityManagerStudioService:
         if hashtags and hashtags != pub.hashtags:
             pub.hashtags = hashtags
 
-        # Auto-validation si la publication est encore en brouillon
-        if pub.status == "draft":
+        # Auto-validation au moment de la publication (brouillon / nouvel essai apr?s ?chec / programm?)
+        if pub.status in ("draft", "failed", "scheduled"):
             pub.status = "validated"
-            pub.validated_at = datetime.now(timezone.utc)
+            pub.validated_at = pub.validated_at or datetime.now(timezone.utc)
             await self.db.commit()
 
         if pub.status not in ("validated", "draft"):
-            raise ValueError("Seules les publications validées peuvent être publiées")
+            raise ValueError("Seules les publications valid?es peuvent ?tre publi?es")
 
         if not (pub.content or "").strip() and not (_is_sport_publication(pub) and (pub.title or pub.hashtags)):
             raise ValueError("Le contenu de la publication est vide")
@@ -2715,14 +2715,14 @@ class CommunityManagerStudioService:
         if hashtags and hashtags != pub.hashtags:
             pub.hashtags = hashtags
 
-        # Auto-validation si la publication est encore en brouillon
-        if pub.status == "draft":
+        # Auto-validation au moment de la publication (brouillon / nouvel essai apr?s ?chec / programm?)
+        if pub.status in ("draft", "failed", "scheduled"):
             pub.status = "validated"
-            pub.validated_at = datetime.now(timezone.utc)
+            pub.validated_at = pub.validated_at or datetime.now(timezone.utc)
             await self.db.commit()
 
         if pub.status not in ("validated", "draft"):
-            raise ValueError("Seules les publications validées peuvent être publiées")
+            raise ValueError("Seules les publications valid?es peuvent ?tre publi?es")
 
         if not (pub.content or "").strip() and not (_is_sport_publication(pub) and (pub.title or pub.hashtags)):
             raise ValueError("Le contenu de la publication est vide")
@@ -2964,14 +2964,14 @@ class CommunityManagerStudioService:
         if hashtags and hashtags != pub.hashtags:
             pub.hashtags = hashtags
 
-        # Auto-validation si brouillon
-        if pub.status == "draft":
+        # Auto-validation au moment de la publication (brouillon / nouvel essai apr?s ?chec / programm?)
+        if pub.status in ("draft", "failed", "scheduled"):
             pub.status = "validated"
-            pub.validated_at = datetime.now(timezone.utc)
+            pub.validated_at = pub.validated_at or datetime.now(timezone.utc)
             await self.db.commit()
 
         if pub.status not in ("validated", "draft"):
-            raise ValueError("Seules les publications validées peuvent être publiées")
+            raise ValueError("Seules les publications valid?es peuvent ?tre publi?es")
 
         if not (pub.content or "").strip() and not (_is_sport_publication(pub) and (pub.title or pub.hashtags)):
             raise ValueError("Le contenu de la publication est vide")

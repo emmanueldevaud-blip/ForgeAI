@@ -110,7 +110,7 @@ export class PublisherCaptionEditor {
           <label for="pce-hashtags">Hashtags</label>
           <textarea id="pce-hashtags" name="hashtags" rows="2" placeholder="#trailrunning #montagne…">${this._esc(draft.caption.hashtags)}</textarea>
           <div class="pce-hashtag-suggestions" aria-label="Suggestions de hashtags">
-            ${['#trailrunning', '#running', '#montagne', '#outdoor'].map(tag => `<button type="button" data-hashtag="${tag}">${tag}</button>`).join('')}
+            ${['#jepepagtrail', '#trailrunning', '#running', '#montagne', '#outdoor'].map(tag => `<button type="button" data-hashtag="${tag}">${tag}</button>`).join('')}
           </div>
           <span class="pce-hint">Touchez un hashtag pour l’ajouter · séparez par des espaces</span>
         </div>

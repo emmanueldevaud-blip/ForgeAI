@@ -1155,7 +1155,7 @@ class StudioRenderService:
             width, height = 1920, 1080
         else:
             width, height = 1080, 1920
-        fps = 30
+        fps = 24
         seed = int(publication_id or 0)
         n_photos = len(photos)
         seg_dur = 0.0

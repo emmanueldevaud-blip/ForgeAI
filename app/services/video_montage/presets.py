@@ -18,7 +18,7 @@ class MontageStylePreset:
 
 PRESETS: dict[str, MontageStylePreset] = {
     # Presets existants (compat comportement render_sport_companion_video)
-    "performance": MontageStylePreset(name="performance", transition="fade", transition_dur=0.5, motions=("zoom_in", "pan_right", "zoom_out"), zoom_rate=0.0012, zoom_max=1.10),
+    "performance": MontageStylePreset(name="performance", transition="fade", transition_dur=0.5, motions=("static",)),
     "cinematique": MontageStylePreset(name="cinematique", transition="fade", transition_dur=0.8, motions=("zoom_in", "pan_left", "parallax", "zoom_out"), zoom_rate=0.0015, zoom_max=1.12),
     "dynamique": MontageStylePreset(name="dynamique", transition="fade", transition_dur=0.25, motions=("zoom_in",), zoom_rate=0.004, zoom_max=1.18),
     "humour": MontageStylePreset(name="humour", transition="fade", transition_dur=0.35, motions=("hflip",)),

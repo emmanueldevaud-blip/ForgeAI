@@ -841,74 +841,32 @@ export class CommunityPublisherPage {
         </div>
         <div class="publisher-publish-actions">
           <button type="button" class="publisher-btn publisher-btn-secondary" data-action="back">Annuler</button>
-          <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-cinematic">Montage cinématique</button>
-          <button type="button" class="publisher-btn publisher-btn-success" data-action="publish-final" ${(storyStatus && !storyStatus.canPublish) ? 'disabled' : ''}>Publier maintenant</button>
+          <button type="button" class="publisher-btn publisher-btn-success" data-action="publish-final" ${(storyStatus && !storyStatus.canPublish) ? 'disabled' : ''}>Valider et publier</button>
         </div>
-        <div id="publisher-montage-panel" class="publisher-montage-panel" style="display:none;margin-top:12px;padding:12px;border:1px solid #ddd;border-radius:8px;">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
-            <label>Style
-              <select id="montage-style"><option value="cinematique">Cinématique</option><option value="trail_epique">Trail épique</option><option value="dynamique">Dynamique</option><option value="souvenir_calme">Souvenir calme</option><option value="performance">Performance</option></select>
-            </label>
-            <label>Format
-              <select id="montage-format"><option value="reel_9_16">Reel 9:16</option><option value="story_9_16">Story 9:16</option><option value="landscape_16_9">Paysage 16:9</option></select>
-            </label>
-            <label>Durée (s)
-              <input id="montage-duration" type="number" min="5" max="120" value="30" style="width:90px" />
-            </label>
-            <label>BPM musique (optionnel)
-              <input id="montage-bpm" type="number" min="0" max="240" value="" placeholder="ex: 120" style="width:100px" />
-            </label>
-            <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-use-selection">Utiliser la sélection</button>
-            <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-analyze">Analyser</button>
-            <button type="button" class="publisher-btn publisher-btn-primary" data-action="montage-render">Générer la vidéo</button>
-            <a id="montage-preview-link" class="publisher-btn publisher-btn-secondary" href="#" target="_blank" rel="noopener" style="display:none;">Aperçu vidéo</a>
+        <div id="publisher-montage-panel" class="publisher-montage-panel" style="display:block;margin-top:12px;padding:12px;border:1px solid #ddd;border-radius:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+            <div>
+              <strong>Montage vid?o (auto)</strong>
+              <div style="font-size:12px;color:#666;">Photos ? vid?o 9:16, 3 s/photo, stats auto, fondu. Aper?u d?s que c'est pr?t.</div>
+            </div>
+            <a id="montage-preview-link" class="publisher-btn publisher-btn-secondary" href="#" target="_blank" rel="noopener" style="display:none;">Aper?u vid?o</a>
           </div>
-          <div id="montage-status" style="margin-top:8px;font-size:12px;color:#555;"></div>
-          <div id="montage-scenes" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"></div>
+          <div id="montage-status" style="margin-top:8px;font-size:12px;color:#555;">Pr?paration automatique?</div>
+          <div id="montage-scenes" style="margin-top:8px;display:none;gap:8px;flex-wrap:wrap;"></div>
           <pre id="montage-plan" style="margin-top:8px;max-height:220px;overflow:auto;font-size:11px;background:#f7f7f7;padding:8px;display:none;"></pre>
         </div>
       </div>
     `;
+    host.querySelector('[data-action="back"]').addEventListener('click', () => publisherStore.prevStep());
+    host.querySelector('[data-action="publish-final"]').addEventListener('click', () => this._publish());
+    // Auto-montage: declenche automatiquement (pas d'action manuelle)
+    this._autoMontageMaybe();
     host.querySelectorAll('[data-story-platforms] input').forEach((input) => {
       input.addEventListener('change', () => {
         this.storyPlatforms = [...host.querySelectorAll('[data-story-platforms] input:checked')]
           .map((element) => element.value);
       });
     });
-    host.querySelector('[data-action="back"]').addEventListener('click', () => publisherStore.prevStep());
-    host.querySelector('[data-action="publish-final"]').addEventListener('click', () => this._publish());
-    const montageBtn = host.querySelector('[data-action="montage-cinematic"]');
-    const panel = host.querySelector('#publisher-montage-panel');
-    if (montageBtn && panel) {
-      montageBtn.addEventListener('click', async () => {
-        const open = panel.style.display === 'none';
-        panel.style.display = open ? 'block' : 'none';
-        if (open) {
-          const pubId = publisherStore.getState().draft?.id;
-          if (pubId) {
-            try {
-              const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
-              const data = await res.json();
-              const s = data?.companion_video_status || data?.montage?.status;
-              const preview = this.element?.querySelector('#montage-preview-link');
-              const status = this.element?.querySelector('#montage-status');
-              if (s === 'ready') {
-                if (preview) { preview.style.display = 'inline-flex'; preview.href = `/community-manager/studio/draft/${pubId}/companion-video`; }
-                if (status) status.textContent = 'Vidéo prête ?';
-              } else if (s === 'failed' || s === 'error') {
-                if (status) status.textContent = `Échec: ${data?.companion_video_error || 'erreur'}`;
-              } else if (s) {
-                if (status) status.textContent = `Statut montage: ${s}`;
-                if (s === 'pending' || s === 'running' || s === 'rendering') this._pollMontageStatus(pubId);
-              }
-            } catch (_) {}
-          }
-        }
-      });
-    }
-    host.querySelector('[data-action="montage-analyze"]')?.addEventListener('click', () => this._montageAnalyze());
-    host.querySelector('[data-action="montage-render"]')?.addEventListener('click', () => this._montageRender());
-    host.querySelector('[data-action="montage-use-selection"]')?.addEventListener('click', () => this._montageUseSelection());
   }
 
   _bindEvents() {
@@ -1419,6 +1377,108 @@ export class CommunityPublisherPage {
     } catch (e) { if (status) status.textContent = `Erreur: ${e.message || e}`; }
   }
 
+  async _ensureMontageReadyBeforePublish() {
+    const draft = publisherStore.getState().draft || {};
+    const media = draft.media || [];
+    const photos = media.filter(m => (m?.media_type || m?.type || '').toLowerCase() !== 'video');
+    const hasVideo = media.some(m => (m?.media_type || m?.type || '').toLowerCase().includes('video'));
+    if (photos.length < 2 && !hasVideo) return; // image simple
+
+    const btn = this.element?.querySelector?.('[data-action="publish-final"]');
+    const status = this.element?.querySelector('#montage-status');
+    const set = (msg) => { if (status) status.textContent = msg; if (btn) btn.textContent = msg; };
+
+    const pubId = await this._montageEnsurePublicationId();
+    if (!pubId) throw new Error('Impossible de pr?parer la publication automatiquement.');
+
+    // D?clencher rendu si n?cessaire
+    let data = null;
+    try {
+      const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
+      data = await res.json();
+    } catch (_) {}
+    let s = data?.companion_video_status || data?.montage?.status;
+    if (s === 'failed' || s === 'error' || !s || s === 'none' || s === 'draft') {
+      set('Pr?paration de la vid?o?');
+      await this._montageRender(true);
+      s = 'rendering';
+    }
+
+    // Attendre pr?t
+    const deadline = Date.now() + 180000; // 3 min
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
+        const data2 = await res.json();
+        const st = data2?.companion_video_status || data2?.montage?.status;
+        if (st === 'ready') {
+          const preview = this.element?.querySelector('#montage-preview-link');
+          if (preview) { preview.style.display = 'inline-flex'; preview.href = `/community-manager/studio/draft/${pubId}/companion-video`; }
+          if (status) status.textContent = 'Vid?o pr?te ?';
+          if (btn) btn.textContent = 'Valider et publier';
+          return;
+        }
+        if (st === 'failed' || st === 'error') {
+          throw new Error(data2?.companion_video_error || 'Le montage vid?o a ?chou?.');
+        }
+        set('Montage en cours?');
+      } catch (e) {
+        if (String(e?.message || '').includes('montage vid?o a ?chou?')) throw e;
+      }
+      await new Promise(r => setTimeout(r, 3000));
+    }
+    throw new Error('Le montage prend trop de temps. R?essaie dans un instant.');
+  }
+
+  async _autoMontageMaybe() {
+    const panel = this.element?.querySelector('#publisher-montage-panel');
+    const status = this.element?.querySelector('#montage-status');
+    const preview = this.element?.querySelector('#montage-preview-link');
+    const draft = publisherStore.getState().draft || {};
+    const media = draft.media || [];
+    const photos = media.filter(m => (m?.media_type || m?.type || '').toLowerCase() !== 'video');
+    const hasVideo = media.some(m => (m?.media_type || m?.type || '').toLowerCase().includes('video'));
+
+    // Pas de montage si une seule photo/image et pas de vid?o
+    if (photos.length < 2 && !hasVideo) {
+      if (status) status.textContent = 'Aucun montage n?cessaire (1 m?dia).';
+      if (preview) preview.style.display = 'none';
+      return;
+    }
+    if (hasVideo && photos.length < 1) {
+      if (status) status.textContent = 'Vid?o s?lectionn?e (montage auto non requis).';
+      return;
+    }
+
+    const pubId = await this._montageEnsurePublicationId();
+    if (!pubId) { if (status) status.textContent = 'Impossible de pr?parer le brouillon automatiquement.'; return; }
+    if (this._montageAutoKey === pubId + ':' + (this._montageCollectSelectedPhotoIds().join(',') || photos.map(p=>p.id||p.photo_id).join(','))) {
+      return;
+    }
+    this._montageAutoKey = pubId + ':' + (this._montageCollectSelectedPhotoIds().join(',') || photos.map(p=>p.id||p.photo_id).join(','));
+
+    try {
+      const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
+      const data = await res.json();
+      const s = data?.companion_video_status || data?.montage?.status;
+      if (s === 'ready') {
+        if (preview) { preview.style.display = 'inline-flex'; preview.href = `/community-manager/studio/draft/${pubId}/companion-video`; }
+        if (status) status.textContent = 'Vid?o pr?te ?';
+        return;
+      }
+      if (s === 'pending' || s === 'running' || s === 'rendering') {
+        if (status) status.textContent = `Montage en cours (${s})?`;
+        this._pollMontageStatus(pubId);
+        return;
+      }
+      // failed/none/missing => auto render
+      await this._montageRender(true);
+    } catch (e) {
+      // tenter un rendu direct
+      await this._montageRender(true);
+    }
+  }
+
   async _pollMontageStatus(pubId) {
     if (this._montagePollPubId === pubId) return;
     this._montagePollPubId = pubId;
@@ -1447,6 +1507,8 @@ export class CommunityPublisherPage {
   async _publish() {
     const button = () => this.element?.querySelector?.('[data-action="publish-final"]');
     try {
+      // Auto: s'assurer que le montage est pr?t avant publication (si plusieurs photos)
+      await this._ensureMontageReadyBeforePublish();
       // Des jobs déjà enfilement peuvent encore être en cours : reprendre le
       // polling au lieu de publier une deuxième fois.
       if (this._pendingPublishJobIds?.length) {

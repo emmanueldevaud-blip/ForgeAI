@@ -8,7 +8,7 @@ from .narrative import order_for_story
 from .planner import build_scene_plans
 
 
-def _snap_duration_to_beats(duration_s: float, bpm: float, min_s: float = 1.5, max_s: float = 8.0) -> float:
+def _snap_duration_to_beats(duration_s: float, bpm: float, min_s: float = 1.5, max_s: float = 3.0) -> float:
     if not bpm or bpm <= 0:
         return duration_s
     beat = 60.0 / float(bpm)
@@ -71,21 +71,24 @@ def build_montage_plan(
             if dplus:
                 parts.append(str(dplus))
             if parts:
-                lines.append(" ? ".join(parts))
+                lines.append(" - ".join(parts))
             loc = stats.get("location_name") or stats.get("location")
             if loc:
                 lines.append(str(loc))
         lines.append(signature)
+        # Derni?re sc?ne: stats + signature (sans r?p?ter le titre pour ?viter superposition)
+        outro_lines = [l for l in lines[1:] if l] if (title and lines and lines[0] == str(title)) else [l for l in lines if l]
         overlays_by_index[last] = [
-            {"text": line, "role": "title" if i == 0 else "body", "fontsize": 52 if i == 0 else 38}
-            for i, line in enumerate(lines) if line
+            {"text": line, "role": "body", "fontsize": 42 if i == 0 else 36}
+            for i, line in enumerate(outro_lines)
         ]
-    # Overlay intro léger (signature/titre)
+        # Titre intro uniquement sur la premi?re sc?ne (pas de doublon)
     if ordered_ids and title:
-        overlays_by_index.setdefault(0, [{"text": str(title), "role": "title", "fontsize": 54}])
+        overlays_by_index[0] = [{"text": str(title), "role": "title", "fontsize": 54}]
 
     # Beat-sync: quantize duration per scene to BPM grid when provided
     snapped_seg_dur = _snap_duration_to_beats(seg_dur, music_bpm) if (music_bpm and len(ordered_ids) > 1) else seg_dur
+    snapped_seg_dur = min(float(snapped_seg_dur), 3.0)
 
     plans = build_scene_plans(
         photo_ids=ordered_ids,

@@ -231,11 +231,11 @@ class FinalRenderPlan:
 
 
 def diaporama_timing(photo_count: int) -> tuple[float, float]:
-    """(durée par photo, durée totale) pour un diaporama Reel 9:16."""
+    """(dur?e par photo, dur?e totale) pour un diaporama Reel 9:16 (max 3s/photo)."""
     n = max(1, int(photo_count or 1))
     if n <= 1:
-        return 12.0, 12.0
-    seg = max(4.0, min(60.0 / n, 8.0))
+        return 3.0, 3.0
+    seg = 3.0
     return seg, seg * n
 
 
@@ -1180,10 +1180,13 @@ class StudioRenderService:
             cfg_dur = montage_cfg.get("duration_target_s")
             if cfg_dur:
                 try:
-                    raw_target_dur = max(5.0, min(float(cfg_dur), 120.0))
+                    raw_target_dur = max(3.0, min(float(cfg_dur), 120.0))
                     seg_dur = raw_target_dur / n_photos
                 except Exception:
                     pass
+            # R?gle: max 3s par photo
+            seg_dur = min(seg_dur, 3.0)
+            raw_target_dur = seg_dur * n_photos
             transition_dur = min(float(preset.transition_dur), max(0.1, seg_dur / 2))
             target_dur = raw_target_dur - transition_dur * (n_photos - 1)
             ordered_photos, scene_plans, analysis = build_montage_plan(
@@ -1205,13 +1208,13 @@ class StudioRenderService:
                 transition_dur = min(float(preset.transition_dur), max(0.1, seg_dur / 2))
                 target_dur = seg_dur * n_photos - transition_dur * (n_photos - 1)
         else:
-            target_dur = max(8.0, min(float(duration or 12.0), 20.0))
+            target_dur = 3.0
             cfg_dur = montage_cfg.get("duration_target_s")
             if cfg_dur:
                 try:
-                    target_dur = max(5.0, min(float(cfg_dur), 120.0))
+                    target_dur = min(max(2.0, float(cfg_dur)), 3.0)
                 except Exception:
-                    pass
+                    target_dur = 3.0
             ordered_photos, scene_plans, analysis = build_montage_plan(
                 photos=photo_records,
                 photo_ids=photos,

@@ -841,18 +841,18 @@ export class CommunityPublisherPage {
         </div>
         <div class="publisher-publish-actions">
           <button type="button" class="publisher-btn publisher-btn-secondary" data-action="back">Annuler</button>
-          <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-cinematic">Montage cinématique</button>
+          <button type="button" class="publisher-btn publisher-btn-secondary" data-action="montage-cinematic">Montage cin?matique</button>
           <button type="button" class="publisher-btn publisher-btn-success" data-action="publish-final" ${(storyStatus && !storyStatus.canPublish) ? 'disabled' : ''}>Publier maintenant</button>
         </div>
         <div id="publisher-montage-panel" class="publisher-montage-panel" style="display:none;margin-top:12px;padding:12px;border:1px solid #ddd;border-radius:8px;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
             <label>Style
-              <select id="montage-style"><option value="cinematique">Cinématique</option><option value="trail_epique">Trail épique</option><option value="dynamique">Dynamique</option><option value="souvenir_calme">Souvenir calme</option><option value="performance">Performance</option></select>
+              <select id="montage-style"><option value="cinematique">Cin?matique</option><option value="trail_epique">Trail ?pique</option><option value="dynamique">Dynamique</option><option value="souvenir_calme">Souvenir calme</option><option value="performance">Performance</option></select>
             </label>
             <label>Format
               <select id="montage-format"><option value="reel_9_16">Reel 9:16</option><option value="story_9_16">Story 9:16</option><option value="landscape_16_9">Paysage 16:9</option></select>
             </label>
-            <label>Durée (s)
+            <label>Dur?e (s)
               <input id="montage-duration" type="number" min="5" max="120" value="30" style="width:90px" />
             </label>
             <label>BPM musique (optionnel)

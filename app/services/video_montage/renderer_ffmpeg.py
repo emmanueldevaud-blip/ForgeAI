@@ -48,6 +48,17 @@ def build_motion_vf(
     return base
 
 
+def _sanitize_drawtext_text(text: str) -> str:
+    # Retire les emoji/symboles non rendus par les polices DejaVu (?vite les '?'/carr?s).
+    import re as _re
+    cleaned = "".join(
+        ch for ch in text
+        if ord(ch) < 0x10000 and not (0x2600 <= ord(ch) <= 0x27BF) and ch not in "\uFE0E\uFE0F\u200D"
+    )
+    cleaned = _re.sub(r"\s{2,}", " ", cleaned).strip()
+    return cleaned
+
+
 def _escape_drawtext(text: str) -> str:
     # ffmpeg drawtext escaping (filtergraph-safe)
     return (
@@ -76,7 +87,7 @@ def build_drawtext_filters(
     base_y = height - int(height * 0.12)
     line_h = max(36, int(height * 0.035))
     for i, ov in enumerate(overlays):
-        text = str(ov.get("text") or "").strip()
+        text = _sanitize_drawtext_text(str(ov.get("text") or "")).strip()
         if not text:
             continue
         role = str(ov.get("role") or "body")

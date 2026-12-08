@@ -1,6 +1,7 @@
 import { authStore } from '../stores/auth.js';
 import { getExpenseDashboard, getMealCostBySite, listExpenses, listAliases, listSites, listCategories } from '../services/intendanceApi.js';
 import { Table } from '../components/Table.js';
+import { notifyError } from '../utils/uiError.js';
 
 const CATEGORY_COLORS = {
   'matriel': '#4F46E5',
@@ -67,6 +68,7 @@ export class IntendanceDashboardPage {
   }
 
   async loadDashboard() {
+    try {
     if (!this.filterDateFrom || !this.filterDateTo) {
       const dates = this._periodDates();
       this.filterDateFrom = dates.from;
@@ -108,6 +110,9 @@ export class IntendanceDashboardPage {
     this.maxAmount = Math.max(...this.amounts, 1);
 
     this.render();
+    } catch (error) {
+      notifyError(error, 'Erreur lors du chargement du tableau de bord intendance');
+    }
   }
 
   _loadFilterState() {

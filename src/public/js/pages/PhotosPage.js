@@ -1,3 +1,5 @@
+import { toast as sharedToast } from '../components/Toast.js';
+import { confirmModal } from '../components/Modal.js';
 import {
   addPhotoTag,
   analyzePhoto,
@@ -344,7 +346,7 @@ export class PhotosPage {
         <div class="photos-faces-grid">
           ${faces.map((face) => `
             <div class="photos-face" data-face="${face.id}">
-              <img src="${faceCropUrl(face.id, 'small')}" alt="Visage" loading="lazy">
+              <img src="${faceCropUrl(face.id, 'small')}" alt="Visage" loading="lazy" decoding="async">
               <div class="photos-face-actions">
                 ${canManage ? `
                   <button type="button" class="btn btn-secondary btn-sm"
@@ -366,7 +368,8 @@ export class PhotosPage {
         const sourceId = Number(select && select.value);
         if (!sourceId) return;
         const source = this.people.find((p) => p.id === sourceId);
-        if (!confirm(`Fusionner « ${source ? source.name : sourceId} » dans « ${this.filter.name} » ?`)) return;
+        const ok = await confirmModal({ title: 'Fusionner les personnes', message: `Fusionner « ${source ? source.name : sourceId} » dans « ${this.filter.name} » ?`, confirmLabel: 'Fusionner', cancelLabel: 'Annuler', danger: true });
+      if (!ok) return;
         try {
           await mergePeople(this.filter.id, sourceId);
           await this._loadPeople();
@@ -394,7 +397,8 @@ export class PhotosPage {
     });
     panel.querySelectorAll('[data-face-unassign]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        if (!confirm('Retirer ce visage du groupe ?')) return;
+        const ok = await confirmModal({ title: 'Retirer le visage', message: 'Retirer ce visage du groupe ?', confirmLabel: 'Retirer', cancelLabel: 'Annuler', danger: true });
+        if (!ok) return;
         try {
           await unassignFace(Number(btn.dataset.faceUnassign));
           await this._loadPersonFaces();
@@ -642,7 +646,9 @@ export class PhotosPage {
     const showSouvenirs = this._can('photos.view');
     const showGeocode = this.view === 'places' && this._can('photos.update');
     const showTrash = this.view === 'trash' && this._can('photos.delete');
+    const showDashboard = this._can('photos.view');
     container.innerHTML = `
+      ${showDashboard ? '<button type="button" class="btn btn-secondary" data-action="dashboard">Tableau de bord</button>' : ''}
       ${showUpload ? '<button type="button" class="btn btn-primary" data-action="upload">Importer</button>' : ''}
       ${showCreate ? '<button type="button" class="btn btn-primary" data-action="create">Créer</button>' : ''}
       ${showSouvenirs ? '<button type="button" class="btn btn-secondary" data-action="souvenirs">Souvenirs</button>' : ''}
@@ -651,6 +657,9 @@ export class PhotosPage {
       ${showTrash ? '<button type="button" class="btn btn-danger" data-action="empty-trash">Vider la corbeille</button>' : ''}
       <input type="file" accept="image/*" multiple data-upload-input hidden>
     `;
+    if (showDashboard) {
+      container.querySelector('[data-action="dashboard"]')?.addEventListener('click', () => this.router.navigate('/photos/dashboard'));
+    }
     if (showSouvenirs) {
       container
         .querySelector('[data-action="souvenirs"]')
@@ -684,7 +693,8 @@ export class PhotosPage {
     }
     if (showTrash) {
       container.querySelector('[data-action="empty-trash"]').addEventListener('click', async () => {
-        if (!confirm('Supprimer définitivement TOUTES les photos de la corbeille ? Cette action est irréversible.')) return;
+        const ok = await confirmModal({ title: 'Vider la corbeille', message: 'Supprimer définitivement TOUTES les photos de la corbeille ? Cette action est irréversible.', confirmLabel: 'Vider la corbeille', cancelLabel: 'Annuler', danger: true });
+        if (!ok) return;
         try {
           const count = await emptyTrash();
           this._toast(`${count} photo(s) supprimée(s) définitivement`);
@@ -956,7 +966,8 @@ export class PhotosPage {
       bulkToolbar.querySelector('[data-action="bulk-delete"]').addEventListener('click', async () => {
         if (!this._can('photos.delete') || this.selectedPhotos.size === 0) return;
         const ids = Array.from(this.selectedPhotos);
-        if (!confirm(`Supprimer ${ids.length} photo(s) ?`)) return;
+        const ok = await confirmModal({ title: 'Supprimer les photos', message: `Supprimer ${ids.length} photo(s) ?`, confirmLabel: 'Supprimer', cancelLabel: 'Annuler', danger: true });
+      if (!ok) return;
         for (const id of ids) {
           try {
             await deletePhoto(id);
@@ -1008,7 +1019,7 @@ export class PhotosPage {
             <div class="photos-card" data-album="${album.id}">
               <div class="photos-card-cover">
                 ${album.cover_photo_id
-                  ? `<img src="${photoFileUrl(album.cover_photo_id, 'small')}" alt="" loading="lazy">`
+                  ? `<img src="${photoFileUrl(album.cover_photo_id, 'small')}" alt="" loading="lazy" decoding="async">`
                   : '<span class="photos-card-placeholder">📁</span>'}
               </div>
               <div class="photos-card-body">
@@ -1041,7 +1052,8 @@ export class PhotosPage {
       container.querySelectorAll('[data-delete]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const album = this.albums.find((a) => a.id === Number(btn.dataset.delete));
-          if (!confirm(`Supprimer l'album « ${album.name} » ?`)) return;
+          const ok = await confirmModal({ title: "Supprimer l'album", message: `Supprimer l'album « ${album.name} » ?`, confirmLabel: 'Supprimer', cancelLabel: 'Annuler', danger: true });
+      if (!ok) return;
           try {
             await deleteAlbum(album.id);
             this._toast('Album supprimé');
@@ -1059,7 +1071,7 @@ export class PhotosPage {
             <div class="photos-card" data-person="${person.id}">
               <div class="photos-card-cover">
                 ${person.cover_face_id
-                  ? `<img src="${faceCropUrl(person.cover_face_id, 'small')}" alt="" loading="lazy">`
+                  ? `<img src="${faceCropUrl(person.cover_face_id, 'small')}" alt="" loading="lazy" decoding="async">`
                   : '<span class="photos-card-placeholder">👤</span>'}
               </div>
               <div class="photos-card-body">
@@ -1101,7 +1113,8 @@ export class PhotosPage {
       container.querySelectorAll('[data-delete]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const person = this.people.find((p) => p.id === Number(btn.dataset.delete));
-          if (!confirm(`Supprimer « ${person.name} » ? Les photos ne sont pas supprimées.`)) return;
+          const ok = await confirmModal({ title: 'Supprimer la personne', message: `Supprimer « ${person.name} » ? Les photos ne sont pas supprimées.`, confirmLabel: 'Supprimer', cancelLabel: 'Annuler', danger: true });
+      if (!ok) return;
           try {
             await deletePerson(person.id);
             this._toast('Personne supprimée');
@@ -1500,7 +1513,7 @@ export class PhotosPage {
           <label class="photos-tile-checkbox" title="Sélectionner">
             <input type="checkbox" data-photo-id="${photo.id}" ${isSelected ? 'checked' : ''}>
           </label>
-          <img src="${photoFileUrl(photo.id, 'small')}" alt="${this._esc(title)}" loading="lazy">
+          <img src="${photoFileUrl(photo.id, 'small')}" alt="${this._esc(title)}" loading="lazy" decoding="async">
           ${pending ? '<span class="photos-tile-status">…</span>' : ''}
           ${photo.status === 'failed' ? '<span class="photos-tile-status is-error">!</span>' : ''}
           ${analyzing ? '<span class="photos-tile-ai" title="Analyse IA en cours"></span>' : ''}
@@ -1563,7 +1576,8 @@ export class PhotosPage {
       event.stopPropagation();
       if (!this._can('photos.delete')) return;
       const id = Number(trashBtn.dataset.trash);
-      if (!confirm('Supprimer définitivement cette photo ? L\'original NAS, les miniatures et retouches seront effacés.')) return;
+      const ok = await confirmModal({ title: 'Supprimer définitivement', message: "Supprimer définitivement cette photo ? L'original NAS, les miniatures et retouches seront effacés.", confirmLabel: 'Supprimer définitivement', cancelLabel: 'Annuler', danger: true });
+        if (!ok) return;
       try {
         await hardDeletePhoto(id);
         this._toast('Photo supprimée définitivement');
@@ -1587,7 +1601,7 @@ export class PhotosPage {
     grid.innerHTML = this.periodGroups.map((group) => {
       const label = isYears ? group.key : this._monthLabelFromKey(group.key);
       const cover = group.cover_photo_id
-        ? `<img src="${photoFileUrl(group.cover_photo_id, 'medium')}" alt="" loading="lazy">`
+        ? `<img src="${photoFileUrl(group.cover_photo_id, 'medium')}" alt="" loading="lazy" decoding="async">`
         : '<span class="photos-period-noimg">–</span>';
       return `
       <button type="button" class="photos-period" data-period="${this._esc(group.key)}">
@@ -1739,7 +1753,8 @@ export class PhotosPage {
     });
 
     on('lb-delete', async () => {
-      if (!confirm('Supprimer cette photo ?')) return;
+      const ok = await confirmModal({ title: 'Supprimer la photo', message: 'Supprimer cette photo ?', confirmLabel: 'Supprimer', cancelLabel: 'Annuler', danger: true });
+        if (!ok) return;
       try {
         await deletePhoto(detail.id);
         this._closeLightbox();
@@ -1913,11 +1928,7 @@ export class PhotosPage {
   }
 
   _toast(message, type = 'success') {
-    const toast = document.createElement('div');
-    toast.className = `toast toast-${type}`;
-    toast.textContent = message;
-    document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 3000);
+    sharedToast.show(message, type, 3000);
   }
 
   _esc(value) {

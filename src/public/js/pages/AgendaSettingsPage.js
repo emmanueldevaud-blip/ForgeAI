@@ -1,4 +1,5 @@
 import { authStore } from '../stores/auth.js';
+import { notifyError } from '../utils/uiError.js';
 import {
   getAgendaGroups,
   getAgendaSettings,
@@ -38,21 +39,21 @@ export class AgendaSettingsPage {
       const settings = await getAgendaSettings();
       this.groupIds = settings?.planning_group_ids || [];
     } catch (error) {
-      console.error('[agenda-settings] échec GET /agenda/settings:', error);
+      notifyError(error, 'Erreur chargement des paramètres agenda');
       this.error = error;
       return;
     }
     try {
       const groupsResponse = await getAgendaGroups();
       if (!groupsResponse || !Array.isArray(groupsResponse.groups)) {
-        console.error('[agenda-settings] réponse inattendue GET /agenda/groups:', groupsResponse);
+        notifyError(new Error('Réponse inattendue du serveur pour la liste des groupes.'), 'Erreur chargement des groupes agenda');
         this.error = new Error('Réponse inattendue du serveur pour la liste des groupes.');
         this.groups = [];
         return;
       }
       this.groups = groupsResponse.groups;
     } catch (error) {
-      console.error('[agenda-settings] échec GET /agenda/groups:', error);
+      notifyError(error, 'Erreur chargement des groupes agenda');
       this.error = error;
       this.groups = [];
     }

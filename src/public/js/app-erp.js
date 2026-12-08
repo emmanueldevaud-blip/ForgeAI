@@ -19,6 +19,7 @@ import { createMaintenanceProvidersPage } from './pages/MaintenanceProvidersPage
 import { createMaintenanceContractsPage } from './pages/MaintenanceContractsPage.js?v=3';
 import { createMaintenanceRefsPage } from './pages/MaintenanceRefsPage.js';
 import { createMaintenanceCalendarPage } from './pages/MaintenanceCalendarPage.js';
+import { createMaintenanceDashboardPage } from './pages/MaintenanceDashboardPage.js';
 import { createAIAssistantPage } from './pages/AIAssistantPage.js?v=31';
 import { createHousingPage } from './pages/HousingPage.js?v=1';
 import { createProfilePage } from './pages/ProfilePage.js?v=3';
@@ -41,6 +42,7 @@ import { createDomotiquePage } from './pages/DomotiquePage.js?v=8';
 import { createDomotiqueConfigPage } from './pages/DomotiqueConfigPage.js?v=8';
 import { createSurveillancePage } from './pages/SurveillancePage.js?v=5';
 import { createPhotosPage } from './pages/PhotosPage.js?v=10';
+import { createPhotosDashboardPage } from './pages/PhotosDashboardPage.js';
 import { createSouvenirsPage } from './pages/SouvenirsPage.js?v=5';
 import { createITAssetPage } from './pages/ITAssetPage.js?v=9';
 
@@ -96,6 +98,7 @@ let maintenanceProvidersPage = null;
 let maintenanceContractsPage = null;
 let maintenanceRefsPage = null;
 let maintenanceCalendarPage = null;
+let maintenanceDashboardPage = null;
 let aiAssistantPage = null;
 let housingPage = null;
 let housingImportPage = null;
@@ -113,6 +116,7 @@ let domotiquePage = null;
 let domotiqueConfigPage = null;
 let surveillancePage = null;
 let photosPage = null;
+let photosDashboardPage = null;
 let souvenirsPage = null;
 let itAssetPage = null;
 let communityPublisherPage = null;
@@ -269,6 +273,9 @@ async function initializeApp() {
     .addRoute('/maintenance/refs', async (route) => {
       await showMaintenanceRefsPage(route);
     }, { requiresAuth: true, permissions: ['maintenance.manage_referentials'], module: 'maintenance' })
+    .addRoute('/maintenance/dashboard', async (route) => {
+      await showMaintenanceDashboardPage(route);
+    }, { requiresAuth: true, permissions: ['maintenance.view'], module: 'maintenance' })
     .addRoute('/maintenance/calendar', async (route) => {
       await showMaintenanceCalendarPage(route);
     }, { requiresAuth: true, permissions: ['maintenance.view'], module: 'maintenance' })
@@ -323,6 +330,9 @@ async function initializeApp() {
     .addRoute('/volunteers', async (route) => {
       await showVolunteersPage(route);
     }, { requiresAuth: true, permissions: ['volunteers.view'], module: ['volunteers', 'gestion_bureaux'] })
+    .addRoute('/photos/dashboard', async (route) => {
+      await showPhotosDashboardPage(route);
+    }, { requiresAuth: true, permissions: ['photos.view'], module: 'photos' })
     .addRoute('/photos', async (route) => {
       await showPhotosPage(route);
     }, { requiresAuth: true, permissions: ['photos.view'], module: 'photos' })
@@ -612,6 +622,14 @@ async function ensureMaintenanceCalendarPage() {
     await maintenanceCalendarPage.initialize();
   }
   return maintenanceCalendarPage;
+}
+
+async function ensureMaintenanceDashboardPage() {
+  if (!maintenanceDashboardPage) {
+    maintenanceDashboardPage = createMaintenanceDashboardPage();
+    if (maintenanceDashboardPage.initialize) await maintenanceDashboardPage.initialize();
+  }
+  return maintenanceDashboardPage;
 }
 
 async function ensureAIAssistantPage() {
@@ -1115,6 +1133,21 @@ async function showMaintenanceCalendarPage(route) {
   }
 }
 
+async function showMaintenanceDashboardPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+
+  try {
+    const page = await ensureMaintenanceDashboardPage();
+    const content = page.render();
+    appShell.showContent(content);
+    page.loadData();
+  } catch (error) {
+    console.error('Erreur affichage dashboard maintenance:', error);
+    appShell.showError(error);
+  }
+}
+
 async function showAIAssistantPage(route) {
   if (!appShell) return;
   appShell.showLoading();
@@ -1168,6 +1201,14 @@ async function ensurePhotosPage() {
   return photosPage;
 }
 
+async function ensurePhotosDashboardPage() {
+  if (!photosDashboardPage) {
+    photosDashboardPage = createPhotosDashboardPage();
+    if (photosDashboardPage.initialize) await photosDashboardPage.initialize();
+  }
+  return photosDashboardPage;
+}
+
 const PHOTO_VIEWS = {
   '/photos': 'all',
   '/photos/albums': 'albums',
@@ -1188,6 +1229,20 @@ async function showPhotosPage(route) {
     page.loadData();
   } catch (error) {
     console.error('Erreur affichage photos:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showPhotosDashboardPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    const page = await ensurePhotosDashboardPage();
+    const content = page.render();
+    appShell.showContent(content);
+    page.loadData();
+  } catch (error) {
+    console.error('Erreur affichage dashboard photos:', error);
     appShell.showError(error);
   }
 }

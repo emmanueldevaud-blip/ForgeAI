@@ -12,6 +12,8 @@
 
 import { publisherStore } from '../stores/publisherStore.js';
 import { publisherDraftService } from '../services/publisherDraftService.js?v=11';
+import { toast as sharedToast } from '../components/Toast.js';
+import { api } from '../services/api.js';
 import { getMetaSettings } from '../services/adminApi.js';
 import { getInstagramConnectionStatus, getSuggestedPhotosForActivity } from '../services/sportApi.js?v=21';
 import { createPublisherMediaPicker } from '../components/PublisherMediaPicker.js?v=5';
@@ -21,6 +23,7 @@ import { createPublisherMusicStep } from '../components/PublisherMusicStep.js?v=
 import { createPublisherPostEditor } from '../editors/PublisherPostEditor.js?v=3';
 import { createPublisherMinimalComposer } from '../components/PublisherMinimalComposer.js?v=20';
 import { storySlidesReady } from '../services/storyPublishPipeline.js?v=4';
+import { errorDetail, errorLabel, serverDraftErrorLabel, positiveId } from '../utils/publisherUtils.js';
 
 /**
  * Métadonnées des étapes (libellé + icône).
@@ -78,41 +81,6 @@ const FORMAT_CONFIG = {
 };
 
 const CAPTION_MAX_LENGTH = 2200;
-
-/** Détail API lisible (FastAPI `detail`, message JS ou erreur réseau). */
-function errorDetail(error) {
-  const detail = error?.data?.detail ?? error?.detail ?? error?.message
-    ?? String(error ?? 'Erreur inconnue');
-  if (Array.isArray(detail)) {
-    return detail.map(d => `${d?.loc ? `${d.loc.join('.')}: ` : ''}${d?.msg || ''}`.trim()).join(' | ');
-  }
-  return String(detail);
-}
-
-/** Préfixe l'erreur avec son statut HTTP quand il est connu. */
-function errorLabel(error) {
-  const status = error?.status ?? error?.serverDraftError?.status;
-  return `${errorDetail(error)}${status ? ` (${status})` : ''}`;
-}
-
-/** Cause explicite d'un échec de création serveur de brouillon (A01). */
-function serverDraftErrorLabel(serverError, action) {
-  const detail = errorDetail(serverError || 'création serveur indisponible');
-  const status = serverError?.status ? ` (${serverError.status})` : '';
-  const hint = /stratégie/i.test(detail)
-    ? ' Configurez une stratégie éditoriale pour activer la sauvegarde serveur.'
-    : '';
-  return `${action} : ${detail}${status}. Le contenu reste conservé localement.${hint}`;
-}
-
-/** Normalise un identifiant d'URL (le segment peut être une chaîne). */
-function positiveId(value) {
-  if (value === null || value === undefined || value === '') return null;
-  const raw = String(value).trim();
-  if (!/^\d+$/.test(raw)) return null;
-  const id = Number(raw);
-  return Number.isSafeInteger(id) && id > 0 ? id : null;
-}
 
 export class CommunityPublisherPage {
   constructor(router, options = {}) {
@@ -1361,7 +1329,7 @@ export class CommunityPublisherPage {
     if (!pubId || !this._montageScenes?.length) return;
     const photos = this._montageScenes.map(s => Number(s.photo_id)).filter(Boolean);
     const { style, format, duration, bpm } = this._montageGetConfigFromUI();
-    await fetch(`/community-manager/studio/draft/${pubId}/montage`, {method:'PUT', headers:{'Content-Type':'application/json','Accept':'application/json'}, credentials:'include', body: JSON.stringify({photos, order_locked: true, style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, scenes: this._montageScenes})}).catch(() => {});
+    await api.put(`/community-manager/studio/draft/${pubId}/montage`, {photos, order_locked: true, style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, scenes: this._montageScenes}).catch(() => {});
     const status = this.element?.querySelector('#montage-status');
     if (status) status.textContent = 'Ordre des scènes enregistré.';
   }
@@ -1379,14 +1347,7 @@ export class CommunityPublisherPage {
         styles: []
       };
       if (status) status.textContent = 'Création du brouillon studio…';
-      const res = await fetch('/community-manager/studio/draft', {
-        method: 'POST',
-        headers: {'Content-Type':'application/json','Accept':'application/json'},
-        credentials: 'include',
-        body: JSON.stringify(body)
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.detail || 'Création du brouillon impossible');
+      const data = await api.post('/community-manager/studio/draft', body);
       const id = data?.id || data?.publication_id || data?.draft?.id;
       if (!id) throw new Error('ID brouillon manquant');
       this.publicationId = id;
@@ -1404,7 +1365,7 @@ export class CommunityPublisherPage {
     const photos = this._montageCollectSelectedPhotoIds();
     if (!photos.length) { if (status) status.textContent = 'Aucune photo sélectionnée dans le brouillon.'; return; }
     const { style, format, duration, bpm } = this._montageGetConfigFromUI();
-    await fetch(`/community-manager/studio/draft/${pubId}/montage`, {method:'PUT', headers:{'Content-Type':'application/json','Accept':'application/json'}, credentials:'include', body: JSON.stringify({photos, style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, status:'draft'})});
+    await api.put(`/community-manager/studio/draft/${pubId}/montage`, {photos, style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, status:'draft'});
     if (status) status.textContent = `${photos.length} photo(s) synchronisées depuis la sélection.`;
   }
 
@@ -1417,10 +1378,8 @@ export class CommunityPublisherPage {
     try {
       if (status) status.textContent = 'Analyse en cours?';
       const photos = this._montageCollectSelectedPhotoIds();
-      await fetch(`/community-manager/studio/draft/${pubId}/montage`, {method:'PUT', headers:{'Content-Type':'application/json','Accept':'application/json'}, credentials:'include', body: JSON.stringify({style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, status:'draft', ...(photos.length ? {photos} : {})})});
-      const res = await fetch(`/community-manager/studio/draft/${pubId}/montage/analyze`, {method:'POST', headers:{'Accept':'application/json'}, credentials:'include'});
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.detail || 'Analyse impossible');
+      await api.put(`/community-manager/studio/draft/${pubId}/montage`, {style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, status:'draft', ...(photos.length ? {photos} : {})});
+      const data = await api.post(`/community-manager/studio/draft/${pubId}/montage/analyze`);
       this._montageScenes = data.montage?.scenes || [];
       this._montageRenderScenes(this._montageScenes);
       if (status) status.textContent = `Plan proposé (${this._montageScenes.length} scènes). Glisse-dépose pour réordonner.`;
@@ -1455,11 +1414,9 @@ export class CommunityPublisherPage {
       const resolvedPubId = publisherDraftService.currentDraftId || pubId || this.publicationId;
       if (status) status.textContent = 'Sauvegarde du plan…';
       const photos = (this._montageScenes?.length ? this._montageScenes.map(s => Number(s.photo_id)).filter(Boolean) : this._montageCollectSelectedPhotoIds());
-      await fetch(`/community-manager/studio/draft/${resolvedPubId}/montage`, {method:'PUT', headers:{'Content-Type':'application/json','Accept':'application/json'}, credentials:'include', body: JSON.stringify({style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, status:'rendering', ...(photos.length ? {photos, order_locked: !!this._montageScenes?.length} : {}), ...(this._montageScenes?.length ? {scenes: this._montageScenes} : {})})});
+      await api.put(`/community-manager/studio/draft/${resolvedPubId}/montage`, {style_preset: style, format, duration_target_s: duration, bpm: bpm || undefined, status:'rendering', ...(photos.length ? {photos, order_locked: !!this._montageScenes?.length} : {}), ...(this._montageScenes?.length ? {scenes: this._montageScenes} : {})});
       if (status) status.textContent = 'Rendu lancé…';
-      const res = await fetch(`/community-manager/studio/draft/${resolvedPubId}/montage/render?force=true`, {method:'POST', headers:{'Accept':'application/json'}, credentials:'include'});
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.detail || 'Rendu impossible');
+      const data = await api.post(`/community-manager/studio/draft/${resolvedPubId}/montage/render?force=true`);
       if (status) status.textContent = `Rendu en cours (job ${data.job_id || ''})…`;
       this._pollMontageStatus(resolvedPubId);
     } catch (e) { if (status) status.textContent = `Erreur: ${e.message || e}`; }
@@ -1482,8 +1439,7 @@ export class CommunityPublisherPage {
     // D?clencher rendu si nécessaire
     let data = null;
     try {
-      const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
-      data = await res.json();
+      data = await api.get(`/community-manager/studio/draft/${pubId}/montage`);
     } catch (_) {}
     let s = data?.companion_video_status || data?.montage?.status;
     if (s === 'failed' || s === 'error' || !s || s === 'none' || s === 'draft') {
@@ -1496,8 +1452,7 @@ export class CommunityPublisherPage {
     const deadline = Date.now() + 180000; // 3 min
     while (Date.now() < deadline) {
       try {
-        const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
-        const data2 = await res.json();
+        const data2 = await api.get(`/community-manager/studio/draft/${pubId}/montage`);
         const st = data2?.companion_video_status || data2?.montage?.status;
         if (st === 'ready') {
           const preview = this.element?.querySelector('#montage-preview-link');
@@ -1555,8 +1510,7 @@ export class CommunityPublisherPage {
     const montageKey = pubId + ':' + photoKey + ':' + titleKey + ':' + bodyKey + ':' + musicKey;
 
     try {
-      const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
-      const data = await res.json();
+      const data = await api.get(`/community-manager/studio/draft/${pubId}/montage`);
       const s = data?.companion_video_status || data?.montage?.status;
       const sameKey = this._montageAutoKey === montageKey;
       const firstOpen = typeof this._montageAutoKey === 'undefined';
@@ -1594,8 +1548,7 @@ export class CommunityPublisherPage {
     };
     const tick = async () => {
       try {
-        const res = await fetch(`/community-manager/studio/draft/${pubId}/montage`, {headers:{'Accept':'application/json'}, credentials:'include'});
-        const data = await res.json();
+        const data = await api.get(`/community-manager/studio/draft/${pubId}/montage`);
         const s = data?.companion_video_status || data?.montage?.status;
         if (status) status.textContent = `Statut montage: ${s || 'inconnu'}`;
         if (s === 'ready') { this._montagePollPubId = null; if (status) status.textContent = 'Vidéo prête ?'; setPreview(true); return; }
@@ -1781,12 +1734,8 @@ export class CommunityPublisherPage {
     }
   }
 
-  _showToast(message) {
-    const toast = document.createElement('div');
-    toast.className = 'publisher-toast';
-    toast.textContent = message;
-    this.element.appendChild(toast);
-    setTimeout(() => toast.remove(), 3000);
+  _showToast(message, type = 'info') {
+    sharedToast.show(message, type, 3500);
   }
 
   _showError(message) {

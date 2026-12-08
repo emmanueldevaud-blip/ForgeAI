@@ -1,4 +1,6 @@
 import { authStore } from '../stores/auth.js';
+import { notifyError } from '../utils/uiError.js';
+import { toast as sharedToast } from '../components/Toast.js';
 import {
   autoAssignMyPresences,
   createExternalPresence,
@@ -1210,7 +1212,7 @@ export class AgendaPage {
         users.map(u => `<option value="${u.id}">${escapeHtml(u.full_name || u.username)}${u.email ? ` <${u.email}>` : ''}</option>`).join('');
     } catch (error) {
       select.innerHTML = '<option value="">Erreur de chargement</option>';
-      console.error(error);
+      notifyError(error, 'Erreur agenda');
     }
   }
 
@@ -1718,7 +1720,7 @@ export class AgendaPage {
       this.renderState();
       this._toast('Planning mis à jour', 'success');
     } catch (error) {
-      console.error('[agenda] person week save error:', error);
+      notifyError(error, "Erreur lors de l'enregistrement des présences");
       this._toast(error.message || 'Erreur', 'error');
     }
   }
@@ -2377,18 +2379,8 @@ export class AgendaPage {
   }
 
   _toast(message, type = 'info') {
-    const existing = document.querySelector('.agenda-toast');
-    if (existing) existing.remove();
-    const toast = document.createElement('div');
-    toast.className = `agenda-toast agenda-toast--${type}`;
-    toast.setAttribute('role', 'status');
-    toast.textContent = message;
-    document.body.appendChild(toast);
-    requestAnimationFrame(() => toast.classList.add('is-visible'));
-    setTimeout(() => {
-      toast.classList.remove('is-visible');
-      setTimeout(() => toast.remove(), 300);
-    }, 2600);
+    const map = { error: 'error', success: 'success', warning: 'warning', info: 'info' };
+    sharedToast.show(message, map[type] || 'info');
   }
 }
 

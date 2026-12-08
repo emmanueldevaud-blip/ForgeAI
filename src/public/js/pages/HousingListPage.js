@@ -1,6 +1,7 @@
 import { Table } from '../components/Table.js';
 import { authStore } from '../stores/auth.js';
 import { listHousings, getHousing, updateHousing } from '../services/housingApi.js';
+import { notifyError } from '../utils/uiError.js';
 
 function parseBedConfig(str) {
   if (!str) return [];
@@ -55,6 +56,9 @@ export class HousingListPage {
   }
 
   async loadData() {
+    this.loading = true;
+    this.error = null;
+    this.renderTableState();
     try {
       const params = { page: this.page, page_size: this.pageSize, sort_by: this.sortBy, sort_order: this.sortOrder };
       if (this.search) params.search = this.search;
@@ -63,10 +67,11 @@ export class HousingListPage {
       this.total = r.total || 0;
       this.totalPages = r.total_pages || 1;
       this.error = null;
-      this.renderTableState();
     } catch (e) {
-      console.error('Erreur chargement hébergements:', e);
-      this.error = e?.message || 'Erreur lors du chargement';
+      this.error = e?.message || 'Erreur lors du chargement des hébergements';
+      notifyError(e, 'Erreur lors du chargement des hébergements');
+    } finally {
+      this.loading = false;
       this.renderTableState();
     }
   }
@@ -77,9 +82,13 @@ export class HousingListPage {
     if (countEl) countEl.textContent = `${this.total} hébergement${this.total > 1 ? 's' : ''}`;
     const tableContainer = this.element.querySelector('[data-table]');
     if (tableContainer) {
-      this.table.setData({ items: this.items, total: this.total, page: this.page, pageSize: this.pageSize, totalPages: this.totalPages, sortBy: this.sortBy, sortOrder: this.sortOrder });
-      tableContainer.innerHTML = '';
-      tableContainer.appendChild(this.table.render());
+      if (this.loading) {
+        tableContainer.innerHTML = '<div class="data-state data-state--loading"><div class="spinner"></div><p>Chargement des hébergements...</p></div>';
+      } else {
+        this.table.setData({ items: this.items, total: this.total, page: this.page, pageSize: this.pageSize, totalPages: this.totalPages, sortBy: this.sortBy, sortOrder: this.sortOrder });
+        tableContainer.innerHTML = '';
+        tableContainer.appendChild(this.table.render());
+      }
     }
     const pageInfo = this.element.querySelector('[data-page-info]');
     if (pageInfo) pageInfo.textContent = `Page ${this.page} / ${this.totalPages}`;
@@ -127,7 +136,7 @@ export class HousingListPage {
 
   async _handleAction(action, item) {
     if (action === 'edit') {
-      try { const full = await getHousing(item.id); await this._showEditModal(full); } catch (e) { alert(e.message || 'Erreur'); }
+      try { const full = await getHousing(item.id); await this._showEditModal(full); } catch (e) { notifyError(e, 'Erreur'); }
     }
   }
 
@@ -257,7 +266,7 @@ export class HousingListPage {
         await updateHousing(housing.id, data);
         modal.remove();
         this.loadData();
-      } catch (e) { alert(e.message || 'Erreur'); }
+      } catch (e) { notifyError(e, 'Erreur'); }
     });
   }
 

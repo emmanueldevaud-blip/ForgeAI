@@ -1,26 +1,36 @@
 import { listEquipmentTypes } from '../services/equipmentApi.js';
-import { authStore } from '../stores/auth.js';
+import { notifyError } from '../utils/uiError.js';
 
 export class MaintenanceRefsPage {
   constructor(router) {
     this.router = router;
     this.element = null;
     this.equipmentTypes = [];
+    this.loading = false;
+    this.error = null;
   }
 
   async initialize() {
-    await this._loadEquipmentTypes();
+    // Chargement fait via loadData() par le conteneur.
   }
 
   async _loadEquipmentTypes() {
     try {
       const r = await listEquipmentTypes({ page_size: 1000, is_active: true });
       this.equipmentTypes = r.items || [];
-    } catch (e) { this.equipmentTypes = []; }
+      this.error = null;
+    } catch (e) {
+      this.equipmentTypes = [];
+      this.error = e?.message || 'Erreur lors du chargement des types d\'équipement';
+      notifyError(e, "Erreur lors du chargement des référentiels maintenance");
+    }
   }
 
   async loadData() {
+    this.loading = true;
+    this._renderTypes();
     await this._loadEquipmentTypes();
+    this.loading = false;
     this._renderTypes();
   }
 
@@ -28,6 +38,14 @@ export class MaintenanceRefsPage {
     if (!this.element) return;
     const container = this.element.querySelector('[data-types-list]');
     if (!container) return;
+    if (this.loading) {
+      container.innerHTML = '<div class="data-state data-state--loading"><div class="spinner"></div><p>Chargement des référentiels...</p></div>';
+      return;
+    }
+    if (this.error) {
+      container.innerHTML = `<div class="data-state data-state--error"><p>${this.error}</p></div>`;
+      return;
+    }
     if (this.equipmentTypes.length === 0) {
       container.innerHTML = '<p class="empty-message">Aucun type d\'équipement</p>';
       return;

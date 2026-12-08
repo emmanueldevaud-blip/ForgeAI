@@ -1,5 +1,7 @@
 import { Table } from '../components/Table.js';
 import { authStore } from '../stores/auth.js';
+import { toast as sharedToast } from '../components/Toast.js';
+import { confirmModal } from '../components/Modal.js';
 import {
   listOccupants,
   getOccupant,
@@ -56,6 +58,9 @@ export class HousingOccupantsPage {
   }
 
   async loadData() {
+    this.loading = true;
+    this.error = null;
+    this.renderTableState();
     try {
       const params = {
         page: this.page,
@@ -69,9 +74,13 @@ export class HousingOccupantsPage {
       this.items = response.items || [];
       this.total = response.total || 0;
       this.totalPages = response.total_pages || 1;
-      this.renderTableState();
+      this.error = null;
     } catch (error) {
-      console.error('Erreur chargement occupants:', error);
+      this.error = error?.message || 'Erreur lors du chargement des occupants';
+      this.toast('Erreur lors du chargement des occupants', 'error');
+    } finally {
+      this.loading = false;
+      this.renderTableState();
     }
   }
 
@@ -83,17 +92,24 @@ export class HousingOccupantsPage {
 
     const tableContainer = this.element.querySelector('[data-table]');
     if (tableContainer) {
-      this.table.setData({
-        items: this.items,
-        total: this.total,
-        page: this.page,
-        pageSize: this.pageSize,
-        totalPages: this.totalPages,
-        sortBy: this.sortBy,
-        sortOrder: this.sortOrder,
-      });
-      tableContainer.innerHTML = '';
-      tableContainer.appendChild(this.table.render());
+      if (this.loading) {
+        tableContainer.innerHTML = '<div class="data-state data-state--loading"><div class="spinner"></div><p>Chargement des occupants...</p></div>';
+      } else if (this.error) {
+        tableContainer.innerHTML = `<div class="data-state data-state--error"><p>${this.error}</p><button class="btn btn-secondary" data-retry-occupants>Réessayer</button></div>`;
+        tableContainer.querySelector('[data-retry-occupants]')?.addEventListener('click', () => this.loadData());
+      } else {
+        this.table.setData({
+          items: this.items,
+          total: this.total,
+          page: this.page,
+          pageSize: this.pageSize,
+          totalPages: this.totalPages,
+          sortBy: this.sortBy,
+          sortOrder: this.sortOrder,
+        });
+        tableContainer.innerHTML = '';
+        tableContainer.appendChild(this.table.render());
+      }
     }
 
     const pageInfo = this.element.querySelector('[data-page-info]');
@@ -168,7 +184,7 @@ export class HousingOccupantsPage {
       const full = await getOccupant(item.id);
       await this._showOccupantModal(full);
     } catch (e) {
-      alert(e.message || 'Erreur lors du chargement');
+      this._showToast(e.message || 'Erreur lors du chargement', 'error');
     }
   }
 
@@ -220,7 +236,7 @@ export class HousingOccupantsPage {
         data[k] = v;
       }
       if (!data.first_name || !data.last_name || !data.email || !data.phone) {
-        alert('Les champs Nom, Prenom, Telephone et Email sont obligatoires');
+        this._showToast('Les champs Nom, Prénom, Téléphone et Email sont obligatoires', 'error');
         return;
       }
       try {
@@ -233,28 +249,31 @@ export class HousingOccupantsPage {
         this.loadData();
         this._showToast(isEdit ? 'Occupant modifie' : 'Occupant cree');
       } catch (e) {
-        alert(e.message || 'Erreur lors de la sauvegarde');
+        this._showToast(e.message || 'Erreur lors de la sauvegarde', 'error');
       }
     });
   }
 
   async _deleteOccupant(occupant) {
-    if (!confirm(`Supprimer l'occupant ${occupant.first_name} ${occupant.last_name} ?`)) return;
+    const ok = await confirmModal({
+      title: "Supprimer l'occupant",
+      message: `Supprimer l'occupant ${occupant.first_name} ${occupant.last_name} ?`,
+      confirmLabel: 'Supprimer',
+      cancelLabel: 'Annuler',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await deleteOccupant(occupant.id);
       await this.loadData();
       this._showToast('Occupant supprimé');
     } catch (e) {
-      alert(e.message || 'Erreur lors de la suppression');
+      this._showToast(e.message || 'Erreur lors de la suppression', 'error');
     }
   }
 
-  _showToast(message) {
-    const toast = document.createElement('div');
-    toast.className = 'toast toast-success';
-    toast.textContent = message;
-    document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 3000);
+  _showToast(message, type = 'success') {
+    sharedToast.show(message, type, 3000);
   }
 
   destroy() {

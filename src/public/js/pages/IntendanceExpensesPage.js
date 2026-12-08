@@ -1,5 +1,6 @@
 import { Table } from '../components/Table.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
+import { notifyError } from '../utils/uiError.js';
 import { listExpenses, updateExpense, deleteExpense, listSites, listAccountCodes, listAliases, listCategories, createCategory, updateCategory, updateUncategorizedCategory, deleteCategory, assignSites, analyzeImport, validateImport, reassignReferences, exportMissingSites, createAccountCode, updateAccountCode, deleteAccountCode, createAlias, updateAlias, deleteAlias, createSite, updateSite, updateSiteRooms, deleteSite } from '../services/intendanceApi.js';
 import { listRooms, listBuildings } from '../services/buildingsApi.js';
 import { getAgendaUsers } from '../services/agendaApi.js';
@@ -29,17 +30,24 @@ export class IntendanceExpensesPage {
     };
   }
   async load() {
-    const { from, to } = this._getPeriodDates();
-    const isMissingSites = this.activeTab === 'missing-sites';
-    const params = { page: this.page, page_size: 20, search: this.search, missing: this.missing, sort_by: this.sortBy, sort_order: this.sortOrder };
-    if (!isMissingSites) { params.expense_date_from = from; params.expense_date_to = to; }
-    const [data, sites, categories] = await Promise.all([
-      listExpenses(params),
-      listSites(), listCategories()
-    ]);
-    this.items = data.items || []; this.sites = sites.items || []; this.categories = categories || [];
-    this.table.setData({ items: this.items, total: data.total, page: data.page, pageSize: data.page_size, totalPages: data.total_pages, sortBy: this.sortBy, sortOrder: this.sortOrder });
-    this._renderTable();
+    try {
+      const { from, to } = this._getPeriodDates();
+      const isMissingSites = this.activeTab === 'missing-sites';
+      const params = { page: this.page, page_size: 20, search: this.search, missing: this.missing, sort_by: this.sortBy, sort_order: this.sortOrder };
+      if (!isMissingSites) { params.expense_date_from = from; params.expense_date_to = to; }
+      const [data, sites, categories] = await Promise.all([
+        listExpenses(params),
+        listSites(), listCategories()
+      ]);
+      this.items = data.items || []; this.sites = sites.items || []; this.categories = categories || [];
+      this.table.setData({ items: this.items, total: data.total, page: data.page, pageSize: data.page_size, totalPages: data.total_pages, sortBy: this.sortBy, sortOrder: this.sortOrder });
+      this._renderTable();
+    } catch (error) {
+      notifyError(error, 'Erreur lors du chargement des dépenses');
+      this.items = [];
+      this.table.setData({ items: [], total: 0, page: 1, pageSize: 20, totalPages: 1, sortBy: this.sortBy, sortOrder: this.sortOrder });
+      this._renderTable();
+    }
   }
 
   _getPeriodDates() {
@@ -91,7 +99,7 @@ export class IntendanceExpensesPage {
       document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(url);
     } catch (error) {
-      alert(error?.message || 'Échec de l\'export Excel');
+      notifyError(error, "Échec de l'export Excel");
     } finally {
       if (button) { button.disabled = false; button.textContent = 'Exporter Excel'; }
     }
@@ -163,7 +171,7 @@ export class IntendanceExpensesPage {
     target.querySelector('[data-add-category]').onclick = () => this._promptCategory();
     target.querySelectorAll('[data-category-visible]').forEach(input => input.onchange = async () => { const id = input.dataset.categoryVisible; const category = this.categories.find(item => String(item.id) === id); if (id === 'uncategorized') await updateUncategorizedCategory({ excluded_from_dashboard: !input.checked }); else if (category?.virtual) await createCategory({ name: category.name, excluded_from_dashboard: !input.checked }); else await updateCategory(Number(id), { excluded_from_dashboard: !input.checked }); await this.loadReferences(); });
     target.querySelectorAll('[data-category-edit]').forEach(button => button.onclick = () => this._promptCategory(this.categories.find(item => item.id === Number(button.dataset.categoryEdit))));
-    target.querySelectorAll('[data-category-delete]').forEach(button => button.onclick = async () => { try { await deleteCategory(Number(button.dataset.categoryDelete)); await this.loadReferences(); } catch (error) { alert(error.message); } });
+    target.querySelectorAll('[data-category-delete]').forEach(button => button.onclick = async () => { try { await deleteCategory(Number(button.dataset.categoryDelete)); await this.loadReferences(); } catch (error) { notifyError(error, 'Erreur lors de la suppression de la catégorie'); } });
     target.querySelectorAll('[data-category-toggle]').forEach(button => button.onclick = async () => { const item = this.categories.find(category => Number(category.id) === Number(button.dataset.categoryToggle)); if (item) { await updateCategory(item.id, { is_active: !item.is_active }); await this.loadReferences(); } });
   }
   _promptCategory(item = null) { this._showModal(item ? 'Modifier la catégorie' : 'Ajouter une catégorie', `<form data-form><label>Nom<input name="name" required value="${item?.name || ''}"></label></form>`, async modal => { const name = String(new FormData(modal.querySelector('[data-form]')).get('name') || '').trim(); if (item) await updateCategory(item.id, { name, excluded_from_dashboard: item.excluded_from_dashboard }); else await createCategory({ name }); await this.loadReferences(); }); }
@@ -223,7 +231,7 @@ export class IntendanceExpensesPage {
         const id = Number(select.dataset.siteEdit);
         const siteId = select.value ? Number(select.value) : null;
         try { await updateExpense(id, { site_id: siteId }); await this.load(); }
-        catch (error) { alert(error?.message || 'Échec de l\'affectation'); }
+        catch (error) { notifyError(error, "Échec de l'affectation"); }
       };
     });
     const totalPages = this.table.data.totalPages || 1;

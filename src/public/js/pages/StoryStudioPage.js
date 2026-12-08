@@ -17,6 +17,9 @@ import {
   previewStoryDraft,
   listStoryDrafts,
 } from '../services/sportApi.js?v=21';
+import { confirmModal } from '../components/Modal.js';
+import { toast } from '../components/Toast.js';
+import { notifyError } from '../utils/uiError.js';
 
 export class StoryStudioPage {
   constructor(router, draftId, onBack = null) {
@@ -267,7 +270,7 @@ export class StoryStudioPage {
         } catch (error) {
           btn.disabled = false;
           btn.textContent = 'Rendre';
-          alert(error?.data?.detail || error?.message || 'Erreur de rendu');
+          notifyError(error, 'Erreur de rendu');
         }
       });
     });
@@ -280,20 +283,26 @@ export class StoryStudioPage {
     const publishBtn = this.element.querySelector('[data-action="publish"]');
     if (publishBtn) {
       publishBtn.addEventListener('click', async () => {
-        const platforms = confirm('Publier aussi sur la Page Facebook ? (Annuler = Instagram uniquement)')
+        const publishToFacebook = await confirmModal({
+          title: 'Publier les Stories',
+          message: 'Publier aussi sur la Page Facebook ? (Annuler = Instagram uniquement)',
+          confirmLabel: 'Instagram + Facebook',
+          cancelLabel: 'Instagram uniquement',
+        });
+        const platforms = publishToFacebook
           ? ['instagram', 'facebook']
           : ['instagram'];
         publishBtn.disabled = true;
         publishBtn.textContent = 'Publication…';
         try {
           const res = await publishStoryDraft(this.draftId, { confirm: true, platforms });
-          alert(`${res.published_slides} Story(s) en file de publication (${platforms.join(', ')})`);
+          toast.success(`${res.published_slides} Story(s) en file de publication (${platforms.join(', ')})`);
           this.draft = await getStoryDraft(this.draftId);
           this.render();
         } catch (error) {
           publishBtn.disabled = false;
           publishBtn.textContent = '🚀 Publier les Stories';
-          alert(error?.data?.detail || error?.message || 'Erreur de publication');
+          notifyError(error, 'Erreur de publication');
         }
       });
     }
@@ -301,12 +310,19 @@ export class StoryStudioPage {
     const deleteBtn = this.element.querySelector('[data-action="delete"]');
     if (deleteBtn) {
       deleteBtn.addEventListener('click', async () => {
-        if (!confirm('Supprimer définitivement ce brouillon Story ?')) return;
+        const confirmed = await confirmModal({
+          title: 'Supprimer le brouillon',
+          message: 'Supprimer définitivement ce brouillon Story ?',
+          confirmLabel: 'Supprimer',
+          cancelLabel: 'Annuler',
+          danger: true,
+        });
+        if (!confirmed) return;
         try {
           await deleteStoryDraft(this.draftId);
           if (this.onBack) this.onBack();
         } catch (error) {
-          alert(error?.data?.detail || error?.message || 'Erreur de suppression');
+          notifyError(error, 'Erreur de suppression');
         }
       });
     }
@@ -398,7 +414,7 @@ export class StoryStudioPage {
         `).join('');
       }
     } catch (error) {
-      console.error('Erreur aperçu:', error);
+      notifyError(error, "Erreur lors du chargement de l'aperçu");
     }
   }
 

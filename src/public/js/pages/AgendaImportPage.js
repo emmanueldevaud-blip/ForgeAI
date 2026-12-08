@@ -1,4 +1,7 @@
 import { authStore } from '../stores/auth.js';
+import { notifyError } from '../utils/uiError.js';
+import { toast } from '../components/Toast.js';
+import { confirmModal } from '../components/Modal.js';
 import {
   analyzeImport,
   listImports,
@@ -63,7 +66,7 @@ export function createAgendaImportPage(router) {
     try {
       users = await getAgendaUsers();
     } catch (e) {
-      console.error('Erreur chargement utilisateurs:', e);
+      notifyError(e, 'Erreur chargement des utilisateurs');
     }
   }
 
@@ -106,7 +109,7 @@ export function createAgendaImportPage(router) {
         renderProgress(null);
       }
     } catch (error) {
-      console.error('Erreur chargement lignes:', error);
+      notifyError(error, 'Erreur chargement des lignes d\'import');
       renderProgress('error', 'Impossible de charger les lignes: ' + (error.message || 'Erreur reseau'));
       loading = false;
       return;
@@ -245,7 +248,7 @@ export function createAgendaImportPage(router) {
         if (idx >= 0) rows[idx] = updated;
       }
     } catch (error) {
-      alert('Erreur: ' + error.message);
+      toast.show('Erreur: ' + (error.message || 'Erreur inconnue'), 'error');
     }
     loading = false;
     renderTable();
@@ -253,7 +256,14 @@ export function createAgendaImportPage(router) {
 
   async function handleValidate() {
     if (!currentBatch) return;
-    if (!confirm('Valider l\'import ? Les lignes "Pretes" seront creees en base.')) return;
+    const ok = await confirmModal({
+      title: "Valider l'import",
+      message: 'Valider l\'import ? Les lignes "Prêtes" seront créées en base.',
+      confirmLabel: 'Valider',
+      cancelLabel: 'Annuler',
+      danger: false,
+    });
+    if (!ok) return;
     const validateBtn = element.querySelector('[data-action="validate"]');
     if (validateBtn) validateBtn.disabled = true;
     renderProgress('validating', 'Validation et enregistrement en base...');
@@ -276,7 +286,7 @@ export function createAgendaImportPage(router) {
         }
       }, 2000);
     } catch (error) {
-      console.error('[DEBUG] handleValidate error:', error);
+      notifyError(error, 'Erreur lors de la validation de l\'import agenda');
       renderProgress('error', 'Echec validation: ' + (error.message || 'Erreur inconnue'));
       if (validateBtn) validateBtn.disabled = false;
     }

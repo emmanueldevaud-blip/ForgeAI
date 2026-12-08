@@ -8,6 +8,9 @@ import {
   updateEmailTemplateAttachmentHousings,
   uploadEmailTemplateAttachment,
 } from '../services/housingApi.js?v=2';
+import { confirmModal } from '../components/Modal.js';
+import { toast } from '../components/Toast.js';
+import { notifyError } from '../utils/uiError.js';
 
 const VARIABLES = [
   'occupant_first_name', 'occupant_last_name', 'occupant_email',
@@ -73,12 +76,23 @@ export class HousingEmailTemplatesPage {
   }
 
   async initialize() {
-    const [templateResponse, housingResponse] = await Promise.all([
-      listEmailTemplates({ page_size: 100, is_active: null }),
-      listHousings({ page_size: 1000, is_active: true }),
-    ]);
-    this.templates = templateResponse.items || [];
-    this.housings = housingResponse.items || [];
+    this.loading = true;
+    this.error = null;
+    try {
+      const [templateResponse, housingResponse] = await Promise.all([
+        listEmailTemplates({ page_size: 100, is_active: null }),
+        listHousings({ page_size: 1000, is_active: true }),
+      ]);
+      this.templates = templateResponse.items || [];
+      this.housings = housingResponse.items || [];
+    } catch (e) {
+      this.error = e?.message || 'Erreur lors du chargement des modèles e-mail';
+      notifyError(e, 'Erreur chargement des modèles e-mail');
+      this.templates = [];
+      this.housings = [];
+    } finally {
+      this.loading = false;
+    }
   }
 
   render() {
@@ -89,6 +103,15 @@ export class HousingEmailTemplatesPage {
   }
 
   _renderList() {
+    if (this.loading) {
+      this.element.innerHTML = '<div class="data-state data-state--loading"><div class="spinner"></div><p>Chargement des modèles e-mail...</p></div>';
+      return;
+    }
+    if (this.error) {
+      this.element.innerHTML = `<div class="data-state data-state--error"><p>${this._escape(this.error)}</p><button class="btn btn-secondary" data-action="retry-init">Réessayer</button></div>`;
+      this.element.querySelector('[data-action="retry-init"]')?.addEventListener('click', async () => { await this.initialize(); this._renderList(); });
+      return;
+    }
     const query = this.search.trim().toLocaleLowerCase();
     const filteredTemplates = query
       ? this.templates.filter(template => [template.name, template.template_type, template.subject]
@@ -292,14 +315,21 @@ export class HousingEmailTemplatesPage {
     overlay.querySelectorAll('[data-action="upload-attachment"]').forEach(button => button.addEventListener('click', () => this._uploadAttachment(overlay, template.id)));
     overlay.querySelectorAll('[data-action="save-attachment-housings"]').forEach(button => button.addEventListener('click', () => this._saveAttachmentHousings(overlay, template.id, Number(button.dataset.id))));
     overlay.querySelectorAll('[data-action="delete-attachment"]').forEach(button => button.addEventListener('click', async () => {
-      if (!window.confirm('Supprimer cette pièce jointe ?')) return;
+      const ok = await confirmModal({
+        title: 'Supprimer la pi?ce jointe',
+        message: 'Supprimer cette pi?ce jointe ?',
+        confirmLabel: 'Supprimer',
+        cancelLabel: 'Annuler',
+        danger: true,
+      });
+      if (!ok) return;
       try {
         await deleteEmailTemplateAttachment(template.id, Number(button.dataset.id));
         overlay.remove();
         const response = await listEmailTemplates({ page_size: 100, is_active: null });
         this.templates = response.items || [];
         this._renderList();
-      } catch (error) { alert(error.data?.detail || error.message || 'Erreur lors de la suppression'); }
+      } catch (error) { notifyError(error, 'Erreur lors de la suppression'); }
     }));
   }
 
@@ -328,7 +358,7 @@ export class HousingEmailTemplatesPage {
       else this.templates = this.templates.map(item => item.id === saved.id ? saved : item);
       overlay.remove();
       this._renderList();
-    } catch (error) { alert(error.data?.detail || error.message || 'Erreur lors de l’enregistrement'); }
+    } catch (error) { notifyError(error, "Erreur lors de l'enregistrement"); }
   }
 
   async _toggleTemplate(id) {
@@ -338,17 +368,25 @@ export class HousingEmailTemplatesPage {
       const updated = await updateEmailTemplate(id, { is_active: !template.is_active });
       this.templates = this.templates.map(item => item.id === id ? updated : item);
       this._renderList();
-    } catch (error) { alert(error.data?.detail || error.message); }
+    } catch (error) { notifyError(error, 'Erreur lors du changement de statut'); }
   }
 
   async _deleteTemplate(id) {
     const template = this.templates.find(item => item.id === id);
-    if (!template || !window.confirm(`Supprimer le modèle « ${template.name} » ?`)) return;
+    if (!template) return;
+    const ok = await confirmModal({
+      title: 'Supprimer le mod?le',
+      message: `Supprimer le mod?le ? ${template.name} ? ?`,
+      confirmLabel: 'Supprimer',
+      cancelLabel: 'Annuler',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await deleteEmailTemplate(id);
       this.templates = this.templates.filter(item => item.id !== id);
       this._renderList();
-    } catch (error) { alert(error.data?.detail || error.message || 'Erreur lors de la suppression'); }
+    } catch (error) { notifyError(error, 'Erreur lors de la suppression'); }
   }
 
   async _uploadAttachment(overlay, templateId) {
@@ -360,14 +398,16 @@ export class HousingEmailTemplatesPage {
       const response = await listEmailTemplates({ page_size: 100, is_active: null });
       this.templates = response.items || [];
       this._renderList();
-    } catch (error) { alert(error.data?.detail || error.message || 'Erreur lors de l’upload'); }
+    } catch (error) { notifyError(error, "Erreur lors de l'upload"); }
   }
 
   async _saveAttachmentHousings(overlay, templateId, attachmentId) {
     const select = overlay.querySelector(`[data-attachment-housings="${attachmentId}"]`);
     const housingIds = Array.from(select.selectedOptions).map(option => Number(option.value));
-    try { await updateEmailTemplateAttachmentHousings(templateId, attachmentId, housingIds); alert('Catégorie enregistrée'); }
-    catch (error) { alert(error.data?.detail || error.message); }
+    try {
+      await updateEmailTemplateAttachmentHousings(templateId, attachmentId, housingIds);
+      toast.success('Catégorie enregistrée');
+    } catch (error) { notifyError(error); }
   }
 
   _escape(value) { const div = document.createElement('div'); div.textContent = value || ''; return div.innerHTML; }

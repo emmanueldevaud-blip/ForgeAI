@@ -1,5 +1,6 @@
 import { authStore } from '../stores/auth.js';
 import { listPlans, listWorkOrders } from '../services/maintenanceApi.js';
+import { notifyError } from '../utils/uiError.js';
 
 function formatDate(d) { return d ? new Date(d).toLocaleDateString('fr-FR') : '-'; }
 
@@ -50,7 +51,7 @@ export class MaintenanceCalendarPage {
           });
         }
       });
-    } catch (e) { console.error('Erreur chargement plans:', e); }
+    } catch (e) { notifyError(e, 'Erreur chargement des plans préventifs'); }
 
     try {
       const wo = await listWorkOrders({ page_size: 1000, status: 'open,in_progress' });
@@ -66,7 +67,7 @@ export class MaintenanceCalendarPage {
           });
         }
       });
-    } catch (e) { console.error('Erreur chargement OT:', e); }
+    } catch (e) { notifyError(e, 'Erreur chargement des ordres de travail'); }
   }
 
   _renderCalendar() {

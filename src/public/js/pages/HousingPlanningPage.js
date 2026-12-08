@@ -22,69 +22,11 @@ import {
   listEmailLogs,
   listBureauRooms,
 } from '../services/housingApi.js';
+import { confirmModal } from '../components/Modal.js';
+import { toast } from '../components/Toast.js';
+import { notifyError } from '../utils/uiError.js';
 
-const DAY_NAMES_SHORT = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
-const MONTH_NAMES = [
-  'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
-  'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'
-];
-
-const STATUS_LABELS = {
-  pre_reserved: 'Pré-réservé',
-  confirmed: 'Confirmé',
-};
-
-const STATUS_COLORS = {
-  pre_reserved: { bg: '#fef3c7', border: '#f59e0b', text: '#92400e' },
-  confirmed: { bg: '#dcfce7', border: '#22c55e', text: '#166534' },
-};
-
-const CLEANING_STATUS_LABELS = {
-  not_planned: 'Non planifié',
-  planned: 'Planifié',
-  in_progress: 'Planification en cours',
-  completed: 'Terminé',
-  verified: 'Vérifié',
-};
-
-const CLEANING_STATUS_COLORS = {
-  not_planned: '#ef4444',
-  planned: '#22c55e',
-  in_progress: '#f59e0b',
-  completed: '#10b981',
-  verified: '#6b7280',
-};
-
-function formatDateISO(d) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function getNextWeekdayAfter(dateValue) {
-  const date = new Date(`${dateValue.slice(0, 10)}T00:00:00`);
-  date.setDate(date.getDate() + 1);
-  while (date.getDay() === 0 || date.getDay() === 6) {
-    date.setDate(date.getDate() + 1);
-  }
-  return formatDateISO(date);
-}
-
-function parseRoomNames(str, count) {
-  let names = [];
-  try { names = JSON.parse(str || '[]'); } catch { names = []; }
-  return Array.from({ length: count }, (_, i) => names[i] || `Chambre ${i + 1}`);
-}
-
-function formatDateShort(d) {
-  return d.toLocaleDateString('fr-FR', { day: 'numeric' });
-}
-
-function getOccupantDisplayName(occ) {
-  if (!occ) return '';
-  return `${occ.last_name || ''} ${occ.first_name || ''}`.trim();
-}
+import { DAY_NAMES_SHORT, MONTH_NAMES, STATUS_LABELS, STATUS_COLORS, CLEANING_STATUS_LABELS, CLEANING_STATUS_COLORS, formatDateISO, getNextWeekdayAfter, parseRoomNames, formatDateShort, getOccupantDisplayName } from '../utils/housingPlanningUtils.js';
 
 function escapeHtml(value) {
   const div = document.createElement('div');
@@ -138,19 +80,18 @@ export class HousingPlanningPage {
 
   async loadData() {
     const { startDate, endDate } = this._getDateRange();
+    this.loadError = null;
 
     try {
       const resp = await listHousings({ page_size: 1000, is_active: true });
       this.housings = resp.items || [];
     } catch (e) {
-      console.error('Erreur chargement chambres:', e);
       this.housings = [];
+      this.loadError = e?.message || 'Erreur lors du chargement des logements';
+      notifyError(e, 'Erreur chargement des logements du planning');
     }
 
     try {
-      const params = {};
-      if (this.housingFilter.length > 0) params.housing_ids = JSON.stringify(this.housingFilter);
-      if (this.statusFilter) params.status_filter = this.statusFilter;
       const resp = await getPlanning(
         formatDateISO(startDate),
         formatDateISO(endDate),
@@ -162,11 +103,13 @@ export class HousingPlanningPage {
         entry.status === 'pre_reserved' || entry.status === 'confirmed'
       ));
     } catch (e) {
-      console.error('Erreur chargement planning:', e);
       this.entries = [];
+      this.loadError = e?.message || 'Erreur lors du chargement du planning';
+      notifyError(e, 'Erreur chargement du planning');
     }
 
     this._renderGrid();
+    this.element?.querySelector('[data-action="retry-planning"]')?.addEventListener('click', () => this.loadData());
   }
 
   _getDateRange() {
@@ -219,6 +162,7 @@ export class HousingPlanningPage {
     if (!this.element) return;
     const container = this.element.querySelector('[data-planning]');
     if (!container) return;
+    const errorBanner = this.loadError ? `<div class="data-state data-state--error" style="margin-bottom:12px;"><p>${this.loadError}</p><button class="btn btn-secondary" data-action="retry-planning">Réessayer</button></div>` : '';
 
     const days = this._getDays();
     const { startDate } = this._getDateRange();
@@ -543,7 +487,7 @@ export class HousingPlanningPage {
     if (startDate > endDate) [startDate, endDate] = [endDate, startDate];
     const today = formatDateISO(new Date());
     if (startDate < today || endDate < today) {
-      alert('Impossible de créer une réservation sur une date passée');
+      toast.warning('Impossible de créer une réservation sur une date passée');
       return;
     }
 
@@ -555,7 +499,7 @@ export class HousingPlanningPage {
         && (entry.departure_date || '').slice(0, 10) >= startDate;
     });
     if (overlaps) {
-      alert('Cette période chevauche déjà une réservation');
+      toast.warning('Cette période chevauche déjà une réservation');
       return;
     }
     this._showNewOccupancyModal(housingId, startDate, endDate, roomIndex);
@@ -652,7 +596,7 @@ export class HousingPlanningPage {
       const formData = new FormData(form);
       const data = Object.fromEntries(formData.entries());
       if (!data.last_name || !data.first_name || !data.phone || !data.email) {
-        alert('Le nom, le prénom, le téléphone et l\'e-mail sont obligatoires');
+        toast.warning('Le nom, le prénom, le téléphone et l\'e-mail sont obligatoires');
         return;
       }
 
@@ -669,7 +613,7 @@ export class HousingPlanningPage {
         close();
       } catch (error) {
         console.error('Erreur création occupant:', error);
-        alert(error?.message || 'Erreur lors de la création de l\'occupant');
+        notifyError(error, 'Erreur lors de la création de l\'occupant');
       }
     });
 
@@ -1093,13 +1037,13 @@ export class HousingPlanningPage {
         const guestType = guestTypeSelect?.value;
         
         if (!guestType) {
-          alert('Veuillez choisir le type d\'invité');
+          toast.warning('Veuillez choisir le type d\'invité');
           return;
         }
 
         const maxOccupants = guestType === 'couple' && bedType === 'double' ? 2 : 1;
         if (entries.length >= maxOccupants) {
-          alert(maxOccupants === 2
+          toast.warning(maxOccupants === 2
             ? 'Un couple peut avoir au maximum deux occupants'
             : 'Un célibataire ou une chambre à lit simple ne peut avoir qu\'un seul occupant');
           return;
@@ -1181,22 +1125,22 @@ export class HousingPlanningPage {
         });
 
         if (!arrival || !departure) {
-          alert('Veuillez remplir les dates d\'arrivée et de départ');
+          toast.warning('Veuillez remplir les dates d\'arrivée et de départ');
           return;
         }
 
         if (guestType === 'single' && occupantIds.length > 1) {
-          alert('Un célibataire ne peut avoir qu\'un seul occupant');
+          toast.warning('Un célibataire ne peut avoir qu\'un seul occupant');
           return;
         }
 
         if (guestType === 'couple' && occupantIds.length !== 2) {
-          alert('Veuillez sélectionner les deux occupants du couple');
+          toast.warning('Veuillez sélectionner les deux occupants du couple');
           return;
         }
 
         if (guestType === 'couple' && bedType === 'simple') {
-          alert('Un couple ne peut pas être dans un lit simple');
+          toast.warning('Un couple ne peut pas être dans un lit simple');
           return;
         }
 
@@ -1230,7 +1174,7 @@ export class HousingPlanningPage {
           const details = Array.isArray(e?.data?.detail)
             ? e.data.detail.map(error => error.msg).join('\n')
             : e?.data?.detail || e?.message;
-          alert(details || 'Erreur lors de la création de la réservation');
+          toast.error(details || 'Erreur lors de la création de la réservation');
         }
       });
     }
@@ -1346,16 +1290,16 @@ export class HousingPlanningPage {
         const templateId = overlay.querySelector('#email-template')?.value || null;
 
         if (overlay.querySelector('[data-require-template]')?.dataset.requireTemplate === 'true' && !templateId) {
-          alert('Veuillez sélectionner un modèle d’e-mail');
+          toast.warning('Veuillez sélectionner un modèle d’e-mail');
           return;
         }
 
         if (!subject || !body) {
-          alert('Veuillez remplir le sujet et le message');
+          toast.warning('Veuillez remplir le sujet et le message');
           return;
         }
         if (recipientIds.length === 0) {
-          alert('Veuillez sélectionner au moins un destinataire');
+          toast.warning('Veuillez sélectionner au moins un destinataire');
           return;
         }
 
@@ -1369,11 +1313,11 @@ export class HousingPlanningPage {
             [],
             bodyHtml,
           );
-          alert('E-mail envoyé avec succès');
+          toast.success('E-mail envoyé avec succès');
           this._closeModal();
         } catch (e) {
           console.error('Erreur envoi e-mail:', e);
-          alert(e?.data?.detail || e?.message || 'Erreur lors de l\'envoi');
+          notifyError(e, 'Erreur lors de l\'envoi');
         }
       });
     }
@@ -1391,26 +1335,40 @@ export class HousingPlanningPage {
           const details = Array.isArray(e?.data?.detail)
             ? e.data.detail.map(error => error.msg).join('\n')
             : e?.data?.detail || e?.message;
-          alert(details || 'Erreur lors de la confirmation');
+          toast.error(details || 'Erreur lors de la confirmation');
         }
       });
     }
 
     const deleteOccupancyBtn = overlay.querySelector('[data-action="delete-occupancy"]');
     deleteOccupancyBtn?.addEventListener('click', async () => {
-      if (!window.confirm('Supprimer définitivement cette réservation ?')) return;
+      const confirmed = await confirmModal({
+        title: 'Supprimer la réservation',
+        message: 'Supprimer définitivement cette réservation ?',
+        confirmLabel: 'Supprimer',
+        cancelLabel: 'Annuler',
+        danger: true,
+      });
+      if (!confirmed) return;
       try {
         await deleteOccupancy(this.selectedEntry.occupancy_id);
         this._closeModal();
         await this.loadData();
       } catch (e) {
-        alert(e?.data?.detail || e.message || 'Erreur lors de la suppression');
+        notifyError(e, 'Erreur lors de la suppression');
       }
     });
 
     const cancelOccupancyBtn = overlay.querySelector('[data-action="cancel-occupancy"]');
     cancelOccupancyBtn?.addEventListener('click', async () => {
-      if (!window.confirm('Confirmer l’annulation de cette réservation ?')) return;
+      const confirmed = await confirmModal({
+        title: 'Annuler la réservation',
+        message: 'Confirmer l’annulation de cette réservation ?',
+        confirmLabel: 'Confirmer l’annulation',
+        cancelLabel: 'Retour',
+        danger: true,
+      });
+      if (!confirmed) return;
       try {
         const cancelledEntry = await changeOccupancyStatus(this.selectedEntry.occupancy_id, 'cancelled');
         this._closeModal();
@@ -1418,7 +1376,7 @@ export class HousingPlanningPage {
         this.selectedEntry = { ...this.selectedEntry, ...cancelledEntry, occupancy_id: cancelledEntry.id || cancelledEntry.occupancy_id };
         this._openModal(this._buildEmailComposerModal(this.selectedEntry, true, 'cancellation'));
       } catch (error) {
-        alert(error?.data?.detail || error?.message || 'Erreur lors de l’annulation de la réservation');
+        notifyError(error, 'Erreur lors de l’annulation de la réservation');
       }
     });
 
@@ -1449,7 +1407,14 @@ export class HousingPlanningPage {
         const question = sendsCancellation
           ? 'Annuler ce ménage et envoyer le message d’annulation ?'
           : 'Supprimer définitivement ce ménage ?';
-        if (!window.confirm(question)) return;
+        const confirmed = await confirmModal({
+          title: sendsCancellation ? 'Annuler le ménage' : 'Supprimer le ménage',
+          message: question,
+          confirmLabel: sendsCancellation ? 'Annuler le ménage' : 'Supprimer',
+          cancelLabel: 'Retour',
+          danger: true,
+        });
+        if (!confirmed) return;
         if (!this.selectedEntry.cleaning_id) {
           try {
             const created = await createCleaning({
@@ -1465,7 +1430,7 @@ export class HousingPlanningPage {
             this._closeModal();
             await this.loadData();
           } catch (error) {
-            alert(error?.data?.detail || error?.message || 'Impossible d’annuler le ménage');
+            notifyError(error, 'Impossible d’annuler le ménage');
           }
           return;
         }
@@ -1476,11 +1441,11 @@ export class HousingPlanningPage {
           if (sendsCancellation && result.phones?.length) {
             result.phones.forEach(phone => window.open(`sms:${phone}?body=${encodeURIComponent(result.sms_message)}`, '_blank'));
           }
-          alert(result.message || 'Ménage supprimé');
+          toast.success(result.message || 'Ménage supprimé');
           this._closeModal();
           await this.loadData();
         } catch (error) {
-          alert(error?.data?.detail || error?.message || 'Erreur lors de la suppression du ménage');
+          notifyError(error, 'Erreur lors de la suppression du ménage');
         }
       });
     }
@@ -1490,11 +1455,11 @@ export class HousingPlanningPage {
         const notes = overlay.querySelector('#cleaning-notes')?.value || '';
 
         if (!scheduledDate) {
-          alert('Veuillez sélectionner une date');
+          toast.warning('Veuillez sélectionner une date');
           return false;
         }
         if (volunteersNeeded < 1) {
-          alert('Le nombre de bénévoles doit être au moins égal à 1');
+          toast.warning('Le nombre de bénévoles doit être au moins égal à 1');
           return false;
         }
 
@@ -1528,7 +1493,7 @@ export class HousingPlanningPage {
           if (await saveCleaning()) this._closeModal();
         } catch (e) {
           console.error('Erreur enregistrement nettoyage:', e);
-          alert(e?.data?.detail || e?.message || 'Erreur lors de l’enregistrement du ménage');
+          notifyError(e, 'Erreur lors de l’enregistrement du ménage');
         }
       });
     }
@@ -1538,10 +1503,16 @@ export class HousingPlanningPage {
         const selectedIds = [...overlay.querySelectorAll('.cleaning-volunteer-checkbox:checked')]
           .map(checkbox => Number(checkbox.value));
         if (selectedIds.length < volunteersNeeded) {
-          alert(`Sélectionnez au moins ${volunteersNeeded} volontaire(s) pour envoyer l’invitation`);
+          toast.warning(`Sélectionnez au moins ${volunteersNeeded} volontaire(s) pour envoyer l’invitation`);
           return;
         }
-        if (!window.confirm('Voulez-vous envoyer l’invitation aux volontaires sélectionnés ?')) return;
+        const confirmed = await confirmModal({
+          title: 'Envoyer les invitations',
+          message: 'Voulez-vous envoyer l’invitation aux volontaires sélectionnés ?',
+          confirmLabel: 'Envoyer',
+          cancelLabel: 'Annuler',
+        });
+        if (!confirmed) return;
         try {
           if (!await saveCleaning()) return;
           const result = await sendCleaningVolunteerRequest(this.selectedEntry.cleaning_id, {
@@ -1558,11 +1529,11 @@ export class HousingPlanningPage {
             cleaning_invitation_status: 'sent',
           };
           await this.loadData();
-          alert(result.message);
+          toast.success(result.message || 'Invitations envoyées');
           this._closeModal();
         } catch (e) {
           console.error('Erreur invitation nettoyage:', e);
-          alert(e?.data?.detail || e?.message || 'Erreur lors de l’envoi des invitations');
+          notifyError(e, 'Erreur lors de l’envoi des invitations');
         }
       });
     }
@@ -1582,7 +1553,7 @@ export class HousingPlanningPage {
           this._openModal(this._buildCleaningInvitationTrackingModal(this.selectedEntry));
           this._loadCleaningInvitationTracking(this._currentModal, this.selectedEntry);
         } catch (error) {
-          alert(error?.data?.detail || error?.message || 'Impossible de charger les invitations');
+          notifyError(error, 'Impossible de charger les invitations');
         }
       });
     }
@@ -1593,20 +1564,26 @@ export class HousingPlanningPage {
           .map(checkbox => Number(checkbox.value));
         const volunteersNeeded = Number(this.selectedEntry.cleaning_volunteers_needed || 1);
         if (selectedIds.length !== volunteersNeeded) {
-          alert(`Sélectionnez exactement ${volunteersNeeded} volontaire(s)`);
+          toast.warning(`Sélectionnez exactement ${volunteersNeeded} volontaire(s)`);
           return;
         }
-        if (!window.confirm('Valider les volontaires retenus et envoyer leur confirmation ?')) return;
+        const confirmed = await confirmModal({
+          title: 'Valider les volontaires',
+          message: 'Valider les volontaires retenus et envoyer leur confirmation ?',
+          confirmLabel: 'Valider',
+          cancelLabel: 'Annuler',
+        });
+        if (!confirmed) return;
         try {
           const result = await confirmCleaningVolunteers(this.selectedEntry.cleaning_id, selectedIds);
           result.sms_messages?.forEach(item => {
             window.open(`sms:${item.phone}?body=${encodeURIComponent(item.message)}`, '_blank');
           });
-          alert(result.message || 'Volontaires retenus et confirmations envoyées');
+          toast.success(result.message || 'Volontaires retenus et confirmations envoyées');
           this._closeModal();
           await this.loadData();
         } catch (error) {
-          alert(error?.data?.detail || error?.message || 'Erreur lors de la validation des volontaires');
+          notifyError(error, 'Erreur lors de la validation des volontaires');
         }
       });
     }
@@ -1660,7 +1637,7 @@ export class HousingPlanningPage {
           <small style="color:var(--color-text-tertiary);">${invitation.channel || ''}</small>
         </label>`;
       }).join('');
-      container.innerHTML = `${rows
+      container.innerHTML = errorBanner + `${rows
         ? `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;">
              <span>Invités : <strong>${invitations.length}</strong></span>
              <span style="color:#15803d;">Disponibles : <strong>${availableCount}</strong></span>
@@ -1683,7 +1660,7 @@ export class HousingPlanningPage {
       refreshCheckboxAvailability();
     } catch (error) {
       container.innerHTML = '<p class="alert alert-danger">Impossible de charger les réponses.</p>';
-      console.error('Erreur chargement réponses invitations:', error);
+      notifyError(error, 'Erreur lors du chargement');
     }
   }
 

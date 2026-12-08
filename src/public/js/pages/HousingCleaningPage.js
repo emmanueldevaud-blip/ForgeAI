@@ -1,6 +1,8 @@
 import { authStore } from '../stores/auth.js';
 import { createCleaning, getPlanning, listHousings, updateCleaning } from '../services/housingApi.js';
 import { HousingPlanningPage } from './HousingPlanningPage.js';
+import { toast } from '../components/Toast.js';
+import { notifyError } from '../utils/uiError.js';
 
 const DAY_NAMES = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 const MONTH_NAMES = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
@@ -210,7 +212,7 @@ export class HousingCleaningPage {
     container.querySelectorAll('[data-date]').forEach(cell => {
       cell.addEventListener('click', () => {
         if (cell.dataset.date < formatDate(new Date())) {
-          alert('Un ménage ne peut pas être planifié à une date passée.');
+          toast.warning('Un ménage ne peut pas être planifi? ? une date pass?e.');
           return;
         }
         const housing = this.housings.find(item => String(item.id) === cell.dataset.housingId);
@@ -228,11 +230,11 @@ export class HousingCleaningPage {
         const targetDate = cell.dataset.date;
         const departureDate = (draggedEntry.departure_date || '').slice(0, 10);
         if (targetDate < formatDate(new Date())) {
-          alert('Un ménage ne peut pas être planifié à une date passée.');
+          toast.warning('Un ménage ne peut pas être planifi? ? une date pass?e.');
           return;
         }
         if (targetDate <= departureDate) {
-          alert('Le ménage doit être planifié après le départ de l’occupation.');
+          toast.warning("Le ménage doit être planifi? apr?s le d?part de l'occupation.");
           return;
         }
         try {
@@ -251,7 +253,7 @@ export class HousingCleaningPage {
           }
           await this.loadData();
         } catch (error) {
-          alert(error?.data?.detail || error?.message || 'Impossible de déplacer le ménage');
+          notifyError(error, 'Impossible de d?placer le ménage');
         } finally {
           draggedEntry = null;
         }

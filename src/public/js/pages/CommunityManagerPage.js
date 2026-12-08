@@ -4,6 +4,7 @@
  */
 
 import { api } from '../services/api.js';
+import { notifyError } from '../utils/uiError.js';
 import { authStore } from '../stores/auth.js';
 import {
   getCommunityManagerStrategy,
@@ -34,7 +35,7 @@ export class CommunityManagerPage {
     try {
       await authStore.loadCurrentUser();
     } catch (error) {
-      console.error('Erreur chargement utilisateur:', error);
+      notifyError(error, 'Erreur chargement utilisateur');
     }
 
     this.canViewCMStrategy = !!authStore?.authenticated && authStore.hasPermission('community_manager.strategy_view');
@@ -413,7 +414,7 @@ export class CommunityManagerPage {
       }
     } catch (error) {
       if (error?.status !== 404) {
-        console.error('Erreur chargement stratégie CM:', error);
+        notifyError(error, 'Erreur chargement stratégie Community Manager');
       }
       this.cmStrategy = null;
     }
@@ -424,7 +425,7 @@ export class CommunityManagerPage {
       const result = await getCommunityManagerCalendar();
       this.cmCalendar = Array.isArray(result) ? result : (result?.calendar || []);
     } catch (error) {
-      console.error('Erreur chargement calendrier CM:', error);
+      notifyError(error, 'Erreur chargement calendrier Community Manager');
       this.cmCalendar = [];
     }
   }

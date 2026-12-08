@@ -2,25 +2,10 @@ import { Table } from '../components/Table.js';
 import { authStore } from '../stores/auth.js';
 import { listRequests, getRequest, createRequest, updateRequest, createWorkOrderFromRequest } from '../services/maintenanceApi.js';
 import { listEquipments } from '../services/equipmentApi.js';
-
-const STATUSES = [
-  { value: 'open', label: 'Ouverte' },
-  { value: 'in_progress', label: 'En cours' },
-  { value: 'waiting_parts', label: 'Attente pièces' },
-  { value: 'waiting_intervention', label: 'Attente intervention' },
-  { value: 'completed', label: 'Clôturée' },
-  { value: 'cancelled', label: 'Annulée' },
-];
-
-const PRIORITIES = [
-  { value: 'low', label: 'Basse' },
-  { value: 'medium', label: 'Moyenne' },
-  { value: 'high', label: 'Haute' },
-  { value: 'critical', label: 'Critique' },
-];
-
-function getStatusLabel(s) { return (STATUSES.find(x => x.value === s) || {}).label || s; }
-function getPriorityLabel(p) { return (PRIORITIES.find(x => x.value === p) || {}).label || p; }
+import { confirmModal } from '../components/Modal.js';
+import { toast } from '../components/Toast.js';
+import { notifyError } from '../utils/uiError.js';
+import { REQUEST_STATUSES as STATUSES, PRIORITIES, requestStatusLabel as getStatusLabel, priorityLabel as getPriorityLabel, isRequestClosed, entityNumber, equipmentLabel, requesterLabel, normalizeRequestStatus, normalizePriority } from '../utils/maintenanceMappings.js';
 
 export class MaintenanceRequestsPage {
   constructor(router) {
@@ -45,7 +30,7 @@ export class MaintenanceRequestsPage {
       columns: [
         { key: 'reference', label: 'Référence', sortable: true },
         { key: 'title', label: 'Titre', sortable: true },
-        { key: 'status', label: 'Statut', sortable: true, render: (item) => `<span class="status-badge status-${item.status === 'completed' ? 'active' : 'inactive'}">${getStatusLabel(item.status)}</span>` },
+        { key: 'status', label: 'Statut', sortable: true, render: (item) => `<span class="status-badge status-${isRequestClosed(item.status) ? 'inactive' : 'active'}">${getStatusLabel(item.status)}</span>` },
         { key: 'priority', label: 'Priorité', sortable: true, render: (item) => `<span class="priority-badge priority-${item.priority}">${getPriorityLabel(item.priority)}</span>` },
         { key: 'equipment', label: 'Équipement', sortable: false, render: (item) => item.equipment ? item.equipment.name : '-' },
         { key: 'requested_by_user', label: 'Demandeur', sortable: false, render: (item) => item.requested_by_user ? item.requested_by_user.full_name || item.requested_by_user.username : '-' },
@@ -78,7 +63,7 @@ export class MaintenanceRequestsPage {
       this.total = r.total || 0;
       this.totalPages = r.total_pages || 1;
       this.renderTableState();
-    } catch (e) { console.error('Erreur chargement demandes:', e); }
+    } catch (e) { notifyError(e, 'Erreur chargement des demandes'); }
   }
 
   renderTableState() {
@@ -109,6 +94,7 @@ export class MaintenanceRequestsPage {
           <p class="page-subtitle">Gestion des demandes d'intervention</p>
         </div>
         <div class="page-header-right">
+          <button class="btn btn-secondary" data-action="goto-maintenance-dashboard">Tableau de bord</button>
           ${authStore.hasPermission('maintenance.view') ? '<button class="btn btn-primary" data-action="create">+ Nouvelle demande</button>' : ''}
         </div>
       </div>
@@ -144,6 +130,7 @@ export class MaintenanceRequestsPage {
     let t;
     if (searchInput) searchInput.addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { this.search = e.target.value; this.page = 1; this.loadData(); }, 300); });
     this.element.querySelectorAll('.form-select[data-filter]').forEach(s => s.addEventListener('change', (e) => { this.filters[s.dataset.filter] = e.target.value; this.page = 1; this.loadData(); }));
+    this.element.querySelector('[data-action="goto-maintenance-dashboard"]')?.addEventListener('click', () => this.router?.navigate('/maintenance/dashboard'));
     this.element.querySelector('[data-action="create"]')?.addEventListener('click', () => this._showCreateModal());
     this.element.querySelector('[data-page="prev"]')?.addEventListener('click', () => { if (this.page > 1) { this.page--; this.loadData(); } });
     this.element.querySelector('[data-page="next"]')?.addEventListener('click', () => { if (this.page < this.totalPages) { this.page++; this.loadData(); } });
@@ -164,20 +151,20 @@ export class MaintenanceRequestsPage {
         <div class="modal modal-lg">
           <div class="modal-content">
             <div class="modal-header">
-              <h2>Demande ${full.reference || ''}</h2>
+              <h2>Demande ${entityNumber(full)}</h2>
                <button class="modal-close" data-action="close" aria-label="Fermer">&times;</button>
             </div>
             <div class="modal-body">
               <div class="detail-grid">
                 <div class="detail-item"><label>Titre</label><span>${full.title}</span></div>
-                <div class="detail-item"><label>Statut</label><span class="status-badge status-${full.status === 'completed' ? 'active' : 'inactive'}">${getStatusLabel(full.status)}</span></div>
+                <div class="detail-item"><label>Statut</label><span class="status-badge status-${isRequestClosed(full.status) ? 'inactive' : 'active'}">${getStatusLabel(full.status)}</span></div>
                 <div class="detail-item"><label>Priorité</label><span class="priority-badge priority-${full.priority}">${getPriorityLabel(full.priority)}</span></div>
                 <div class="detail-item"><label>Équipement</label><span>${full.equipment ? full.equipment.name : '-'}</span></div>
                 <div class="detail-item"><label>Demandeur</label><span>${full.requested_by_user ? full.requested_by_user.full_name || full.requested_by_user.username : '-'}</span></div>
                 <div class="detail-item"><label>Date</label><span>${full.created_at ? new Date(full.created_at).toLocaleDateString('fr-FR') : '-'}</span></div>
               </div>
               ${full.description ? `<div class="detail-section"><label>Description</label><p>${full.description}</p></div>` : ''}
-              ${full.work_order ? `<div class="detail-section"><label>Ordre de travail</label><p><a href="#" data-link="wo">${full.work_order.reference}</a></p></div>` : ''}
+              ${full.work_order ? `<div class="detail-section"><label>Ordre de travail</label><p><a href="#" data-link="wo">${entityNumber(full.work_order)}</a></p></div>` : ''}
             </div>
             <div class="modal-footer">
               <button class="btn btn-secondary" data-action="close">Fermer</button>
@@ -190,12 +177,12 @@ export class MaintenanceRequestsPage {
       modal.querySelector('[data-action="close"]')?.addEventListener('click', () => modal.remove());
       modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
       modal.querySelector('[data-action="create_wo"]')?.addEventListener('click', async () => { modal.remove(); await this._createWorkOrder(full); });
-    } catch (e) { alert(e.message || 'Erreur lors du chargement'); }
+    } catch (e) { notifyError(e, 'Erreur lors du chargement'); }
   }
 
   async _showCreateModal() { await this._showFormModal(null); }
   async _showEditModal(item) {
-    try { const full = await getRequest(item.id); await this._showFormModal(full); } catch (e) { alert(e.message || 'Erreur'); }
+    try { const full = await getRequest(item.id); await this._showFormModal(full); } catch (e) { notifyError(e, 'Erreur'); }
   }
 
   async _showFormModal(request) {
@@ -216,11 +203,11 @@ export class MaintenanceRequestsPage {
               </div>
               <div class="form-row">
                 <label><span>Priorité *</span><select name="priority" required>
-                  ${PRIORITIES.map(p => `<option value="${p.value}" ${isEdit && request.priority === p.value ? 'selected' : ''}>${p.label}</option>`).join('')}
+                  ${PRIORITIES.map(p => `<option value="${p.value}" ${(isEdit ? normalizePriority(request.priority) : 'normale') === p.value ? 'selected' : ''}>${p.label}</option>`).join('')}
                 </select></label>
                 <label><span>Équipement</span><select name="equipment_id">
                   <option value="">-- Sélectionner --</option>
-                  ${this.equipments.map(e => `<option value="${e.id}" ${isEdit && request.equipment_id == e.id ? 'selected' : ''}>${e.reference} - ${e.name}</option>`).join('')}
+                  ${this.equipments.map(e => `<option value="${e.id}" ${isEdit && request.equipment_id == e.id ? 'selected' : ''}>${e.reference || e.code || ''} - ${e.name || ''}</option>`).join('')}
                 </select></label>
               </div>
               <div class="form-row">
@@ -247,23 +234,29 @@ export class MaintenanceRequestsPage {
         if (k === 'equipment_id') data[k] = parseInt(v, 10);
         else data[k] = v;
       }
-      if (!data.title) { alert('Le titre est obligatoire'); return; }
+      if (!data.title) { toast.warning('Le titre est obligatoire'); return; }
       try {
         if (isEdit) await updateRequest(request.id, data);
         else await createRequest(data);
         modal.remove();
         this.loadData();
-      } catch (e) { alert(e.message || 'Erreur lors de la sauvegarde'); }
+      } catch (e) { notifyError(e, 'Erreur lors de la sauvegarde'); }
     });
   }
 
   async _createWorkOrder(item) {
-    if (!confirm(`Créer un ordre de travail pour la demande "${item.title}" ?`)) return;
+    const ok = await confirmModal({
+      title: 'Cr?er un ordre de travail',
+      message: `Cr?er un ordre de travail pour la demande "${item.title}" ?`,
+      confirmLabel: 'Cr?er',
+      cancelLabel: 'Annuler',
+    });
+    if (!ok) return;
     try {
       const wo = await createWorkOrderFromRequest(item.id, {});
       this.loadData();
-      alert(`Ordre de travail ${wo.reference || ''} créé`);
-    } catch (e) { alert(e.message || 'Erreur lors de la création'); }
+      toast.success(`Ordre de travail ${entityNumber(wo)} créé`);
+    } catch (e) { notifyError(e, "Erreur lors de la cr?ation"); }
   }
 
   destroy() {

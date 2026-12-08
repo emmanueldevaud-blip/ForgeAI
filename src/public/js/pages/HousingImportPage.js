@@ -2,6 +2,8 @@ import {
   analyzeImport,
   validateImport,
 } from '../services/housingApi.js';
+import { toast } from '../components/Toast.js';
+import { confirmModal } from '../components/Modal.js';
 
 const STATUS_LABELS = {
   ready: 'Prêt',
@@ -43,6 +45,8 @@ export function createHousingImportPage(router) {
     const file = e.target.files[0];
     if (!file) return;
     const input = e.target;
+    const fileInput = element?.querySelector('[data-file-input]');
+    if (fileInput) fileInput.disabled = true;
     input.value = '';
 
     renderProgress('uploading', 'Téléversement du fichier...');
@@ -50,11 +54,14 @@ export function createHousingImportPage(router) {
       renderProgress('analyzing', 'Analyse du classeur et détection des séjours...');
       const batch = await analyzeImport(file);
       currentBatch = batch;
-      renderProgress('preview', 'Analyse terminée', `${batch.stats.total_stays} séjours, ${batch.stats.ready} prêts, ${batch.stats.duplicate} doublons, ${batch.stats.ambiguous} ambigus`);
+      stays = Array.isArray(batch?.stays) ? [...batch.stays] : [];
+      renderProgress('preview', 'Analyse terminée', `${batch?.stats?.total_stays ?? stays.length} séjours, ${batch?.stats?.ready ?? 0} prêts, ${batch?.stats?.duplicate ?? 0} doublons, ${batch?.stats?.ambiguous ?? 0} ambigus`);
       renderPreviewUI();
     } catch (error) {
-      renderProgress('error', error.message || 'Échec de l\'analyse');
+      renderProgress('error', error?.message || "Échec de l'analyse");
       setTimeout(() => renderProgress(null), 5000);
+    } finally {
+      if (fileInput) fileInput.disabled = false;
     }
   }
 
@@ -111,10 +118,16 @@ export function createHousingImportPage(router) {
     if (!currentBatch) return;
     const readyStays = stays.filter(s => s.status === 'ready');
     if (readyStays.length === 0) {
-      alert('Aucun séjour prêt à importer');
+      toast.show('Aucun séjour prêt à importer', 'warning');
       return;
     }
-    if (!confirm('Valider l\'import ? ' + readyStays.length + ' séjours seront créés en base.')) return;
+    const ok = await confirmModal({
+      title: "Valider l'import",
+      message: `Valider l'import ? ${readyStays.length} séjour(s) seront créés en base.`,
+      confirmLabel: 'Valider',
+      cancelLabel: 'Annuler',
+    });
+    if (!ok) return;
 
     const validateBtn = element.querySelector('[data-action="validate"]');
     if (validateBtn) validateBtn.disabled = true;

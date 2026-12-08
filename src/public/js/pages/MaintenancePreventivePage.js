@@ -2,18 +2,9 @@ import { Table } from '../components/Table.js';
 import { authStore } from '../stores/auth.js';
 import { listPlans, getPlan, createPlan, updatePlan } from '../services/maintenanceApi.js';
 import { listEquipments } from '../services/equipmentApi.js';
-
-const FREQUENCIES = [
-  { value: 'daily', label: 'Quotidien' },
-  { value: 'weekly', label: 'Hebdomadaire' },
-  { value: 'monthly', label: 'Mensuel' },
-  { value: 'quarterly', label: 'Trimestriel' },
-  { value: 'biannual', label: 'Semestriel' },
-  { value: 'annual', label: 'Annuel' },
-  { value: 'hours', label: 'Par heures' },
-];
-
-function getFrequencyLabel(f) { return (FREQUENCIES.find(x => x.value === f) || {}).label || f; }
+import { toast } from '../components/Toast.js';
+import { notifyError } from '../utils/uiError.js';
+import { PLAN_FREQUENCIES as FREQUENCIES, frequencyLabel as getFrequencyLabel, normalizeFrequency, equipmentLabel } from '../utils/maintenanceMappings.js';
 function formatDate(d) { return d ? new Date(d).toLocaleDateString('fr-FR') : '-'; }
 
 export class MaintenancePreventivePage {
@@ -37,10 +28,10 @@ export class MaintenancePreventivePage {
   async initialize() {
     this.table = new Table({
       columns: [
-        { key: 'name', label: 'Nom', sortable: true },
+        { key: 'title', label: 'Nom', sortable: true, render: (item) => item.title || item.name || '-' },
         { key: 'equipment', label: 'Équipement', sortable: false, render: (item) => item.equipment ? item.equipment.name : '-' },
         { key: 'frequency', label: 'Fréquence', sortable: true, render: (item) => getFrequencyLabel(item.frequency) },
-        { key: 'interval_value', label: 'Intervalle', sortable: false, render: (item) => item.interval_value ? `${item.interval_value} ${item.frequency === 'hours' ? 'h' : ''}` : '-' },
+        { key: 'frequency_value', label: 'Intervalle', sortable: false, render: (item) => item.frequency_value ?? item.interval_value ?? '-' },
         { key: 'next_due_date', label: 'Prochaine échéance', sortable: true, render: (item) => formatDate(item.next_due_date) },
         { key: 'is_active', label: 'Statut', sortable: true, render: (item) => `<span class="status-badge status-${item.is_active ? 'active' : 'inactive'}">${item.is_active ? 'Actif' : 'Inactif'}</span>` },
       ],
@@ -68,7 +59,7 @@ export class MaintenancePreventivePage {
       this.total = r.total || 0;
       this.totalPages = r.total_pages || 1;
       this.renderTableState();
-    } catch (e) { console.error('Erreur chargement plans:', e); }
+    } catch (e) { notifyError(e, 'Erreur chargement des plans préventifs'); }
   }
 
   renderTableState() {
@@ -97,6 +88,7 @@ export class MaintenancePreventivePage {
           <p class="page-subtitle">Plans de maintenance préventive</p>
         </div>
         <div class="page-header-right">
+          <button class="btn btn-secondary" data-action="goto-maintenance-dashboard">Tableau de bord</button>
           ${authStore.hasPermission('maintenance.plan') ? '<button class="btn btn-primary" data-action="create">+ Nouveau plan</button>' : ''}
         </div>
       </div>
@@ -104,7 +96,7 @@ export class MaintenancePreventivePage {
         <input type="text" class="form-input" placeholder="Rechercher..." data-filter="search" value="${this.search}">
         <select class="form-select" data-filter="frequency">
           <option value="">Toutes les fréquences</option>
-          ${FREQUENCIES.map(f => `<option value="${f.value}" ${this.filters.frequency === f.value ? 'selected' : ''}>${f.label}</option>`).join('')}
+          ${FREQUENCIES.map(f => `<option value="${f.value}" ${(normalizeFrequency(this.filters.frequency) === f.value || this.filters.frequency === f.value) ? 'selected' : ''}>${f.label}</option>`).join('')}
         </select>
         <select class="form-select" data-filter="is_active">
           <option value="">Tous</option>
@@ -130,6 +122,7 @@ export class MaintenancePreventivePage {
     let t;
     if (searchInput) searchInput.addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { this.search = e.target.value; this.page = 1; this.loadData(); }, 300); });
     this.element.querySelectorAll('.form-select[data-filter]').forEach(s => s.addEventListener('change', (e) => { this.filters[s.dataset.filter] = e.target.value; this.page = 1; this.loadData(); }));
+    this.element.querySelector('[data-action="goto-maintenance-dashboard"]')?.addEventListener('click', () => this.router?.navigate('/maintenance/dashboard'));
     this.element.querySelector('[data-action="create"]')?.addEventListener('click', () => this._showFormModal(null));
     this.element.querySelector('[data-page="prev"]')?.addEventListener('click', () => { if (this.page > 1) { this.page--; this.loadData(); } });
     this.element.querySelector('[data-page="next"]')?.addEventListener('click', () => { if (this.page < this.totalPages) { this.page++; this.loadData(); } });
@@ -137,7 +130,7 @@ export class MaintenancePreventivePage {
 
   async _handleAction(action, item) {
     if (action === 'view' || action === 'edit') {
-      try { const full = await getPlan(item.id); await this._showFormModal(full); } catch (e) { alert(e.message || 'Erreur'); }
+      try { const full = await getPlan(item.id); await this._showFormModal(full); } catch (e) { notifyError(e, 'Erreur'); }
     }
   }
 
@@ -155,7 +148,7 @@ export class MaintenancePreventivePage {
           <div class="modal-body">
             <form data-form>
               <div class="form-row">
-                <label><span>Nom *</span><input name="name" value="${isEdit ? plan.name : ''}" required maxlength="200"></label>
+                <label><span>Nom *</span><input name="title" value="${isEdit ? (plan.title || plan.name || '') : ''}" required maxlength="200"></label>
               </div>
               <div class="form-row">
                 <label><span>Équipement *</span><select name="equipment_id" required>
@@ -165,9 +158,9 @@ export class MaintenancePreventivePage {
               </div>
               <div class="form-row">
                 <label><span>Fréquence *</span><select name="frequency" required>
-                  ${FREQUENCIES.map(f => `<option value="${f.value}" ${isEdit && plan.frequency === f.value ? 'selected' : ''}>${f.label}</option>`).join('')}
+                  ${FREQUENCIES.map(f => `<option value="${f.value}" ${(isEdit ? normalizeFrequency(plan.frequency) : 'mensuelle') === f.value ? 'selected' : ''}>${f.label}</option>`).join('')}
                 </select></label>
-                <label><span>Intervalle</span><input type="number" name="interval_value" min="1" value="${isEdit && plan.interval_value ? plan.interval_value : ''}"></label>
+                <label><span>Intervalle</span><input type="number" name="frequency_value" min="1" value="${isEdit && (plan.frequency_value ?? plan.interval_value ?? '') ? (plan.frequency_value ?? plan.interval_value ?? '') : ''}"></label>
               </div>
               <div class="form-row">
                 <label><span>Date de début</span><input type="date" name="start_date" value="${isEdit && plan.start_date ? plan.start_date : ''}"></label>
@@ -197,16 +190,16 @@ export class MaintenancePreventivePage {
       for (const [k, v] of fd.entries()) {
         if (k === 'is_active') { data[k] = true; continue; }
         if (v === '') continue;
-        if (k === 'equipment_id' || k === 'interval_value') data[k] = parseInt(v, 10);
+        if (k === 'equipment_id' || k === 'frequency_value' || k === 'interval_value') data[k] = parseInt(v, 10);
         else data[k] = v;
       }
-      if (!data.name || !data.equipment_id || !data.frequency) { alert('Les champs Nom, Équipement et Fréquence sont obligatoires'); return; }
+            if (!data.name || !data.equipment_id || !data.frequency) { toast.warning('Les champs Nom, ?quipement et Fr?quence sont obligatoires'); return; }
       try {
         if (isEdit) await updatePlan(plan.id, data);
         else await createPlan(data);
         modal.remove();
         this.loadData();
-      } catch (e) { alert(e.message || 'Erreur lors de la sauvegarde'); }
+      } catch (e) { notifyError(e, 'Erreur lors de la sauvegarde'); }
     });
   }
 

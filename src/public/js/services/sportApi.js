@@ -189,7 +189,7 @@ export async function loadCommunityStrategy(athleteId) {
 
 // V1 : Génération de sujets IA
 export async function generateCommunityTopics(count = 5) {
-  return sportApi.post('/publications/community-generate', { count });
+  return sportApi.post(`/publications/community-generate?count=${encodeURIComponent(count)}`);
 }
 
 // V1 : Récupération calendrier
@@ -454,7 +454,7 @@ export async function getStoryRenderJobs(draftId) {
 }
 
 export async function validateStoryDraft(draftId) {
-  return cmApi.post(`/community-manager/story-studio/draft/${encodeURIComponent(draftId)}/validate`, { status: 'awaiting_validation' });
+  return cmApi.post(`/community-manager/story-studio/draft/${encodeURIComponent(draftId)}/validate`);
 }
 
 export async function publishStoryDraft(draftId, data) {

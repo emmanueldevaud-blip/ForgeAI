@@ -4,17 +4,19 @@ import { createHousingCleaningPage } from './HousingCleaningPage.js?v=10';
 import { createHousingOccupantsPage } from './HousingOccupantsPage.js?v=1';
 import { createHousingEmailTemplatesPage } from './HousingEmailTemplatesPage.js?v=11';
 import { createHousingListPage } from './HousingListPage.js?v=1';
+import { createHousingDashboardPage } from './HousingDashboardPage.js';
 
 export class HousingPage {
   constructor(router) {
     this.router = router;
     this.element = null;
-    this.currentTab = 'planning';
+    this.currentTab = 'dashboard';
     this.tabs = [
+      { id: 'dashboard', label: 'Vue d\'ensemble', permission: 'housing.view', component: null, mounted: false },
       { id: 'planning', label: 'Planning', permission: 'housing.view', component: null, mounted: false },
       { id: 'cleaning', label: 'Ménage', permission: 'housing.view', component: null, mounted: false },
       { id: 'occupants', label: 'Occupants', permission: 'housing.view', component: null, mounted: false },
-      { id: 'email-templates', label: 'Modèles d’e-mails', permission: 'housing.manage_email_templates', component: null, mounted: false },
+      { id: 'email-templates', label: "Modèles d'e-mails", permission: 'housing.manage_email_templates', component: null, mounted: false },
       { id: 'import', label: 'Import', permission: 'housing.manage_occupancies', component: null, mounted: false },
       { id: 'housings', label: 'Paramètres', permission: 'housing.manage', component: null, mounted: false },
     ];
@@ -27,40 +29,53 @@ export class HousingPage {
     const hash = window.location.hash.slice(1);
     if (hash && this.tabs.some(t => t.id === hash)) return hash;
     // Fallback to path for backward compatibility
-    if (path === '/housing' || path === '/housing/') return 'planning';
+    if (path === '/housing' || path === '/housing/') return 'dashboard';
     if (path.startsWith('/housing/')) {
       const tab = path.split('/housing/')[1].split('/')[0];
       if (this.tabs.some(t => t.id === tab)) return tab;
     }
-    return 'planning';
+    return 'dashboard';
+  }
+
+  _tabById(id) {
+    return this.tabs.find(t => t.id === id);
   }
 
   async initialize() {
+    const dashboard = createHousingDashboardPage(this.router);
+    if (dashboard.initialize) await dashboard.initialize();
+    const dashboardTab = this._tabById('dashboard');
+    if (dashboardTab) dashboardTab.component = dashboard;
+
     const planning = createHousingPlanningPage(this.router);
     await planning.initialize();
-    this.tabs[0].component = planning;
+    const planningTab = this._tabById('planning');
+    if (planningTab) planningTab.component = planning;
 
     const cleaning = createHousingCleaningPage(this.router);
     await cleaning.initialize();
-    this.tabs[1].component = cleaning;
+    const cleaningTab = this._tabById('cleaning');
+    if (cleaningTab) cleaningTab.component = cleaning;
 
     const occupants = createHousingOccupantsPage(this.router);
     await occupants.initialize();
-    this.tabs[2].component = occupants;
+    const occupantsTab = this._tabById('occupants');
+    if (occupantsTab) occupantsTab.component = occupants;
 
     const hasEmailTemplates = authStore.hasPermission('housing.manage_email_templates');
     if (hasEmailTemplates) {
       const emailTemplates = createHousingEmailTemplatesPage();
       await emailTemplates.initialize();
-      this.tabs[3].component = emailTemplates;
+      const emailTab = this._tabById('email-templates');
+      if (emailTab) emailTab.component = emailTemplates;
     }
 
     const hasManage = authStore.hasPermission('housing.manage');
     if (hasManage) {
       const list = createHousingListPage(this.router);
       await list.initialize();
-      const housingsTab = this.tabs.find(t => t.id === 'housings');
-      if (housingsTab) housingsTab.component = list;
+      const listTab = this._tabById('housings');
+      if (listTab) listTab.component = list;
     }
 
     this.currentTab = this._getTabFromPath();
@@ -115,7 +130,18 @@ export class HousingPage {
     this.currentTab = tabId;
 
     const pageTitle = this.element?.querySelector('[data-housing-page-title]');
-    if (pageTitle) pageTitle.textContent = tabId === 'planning' ? "Planning d'occupation" : tabId === 'cleaning' ? 'Planning des ménages' : tabId === 'occupants' ? 'Occupants' : tabId === 'email-templates' ? 'Modèles d’e-mails' : tabId === 'housings' ? 'Configuration des logements' : '';
+    if (pageTitle) {
+      const titles = {
+        dashboard: "Vue d'ensemble hébergement",
+        planning: "Planning d'occupation",
+        cleaning: 'Planning des ménages',
+        occupants: 'Occupants',
+        'email-templates': "Modèles d'e-mails",
+        import: 'Import des occupations',
+        housings: 'Configuration des logements',
+      };
+      pageTitle.textContent = titles[tabId] || '';
+    }
 
     this.element?.querySelectorAll('[data-tab]').forEach(el => {
       el.classList.toggle('admin-tab--active', el.dataset.tab === tabId);
@@ -190,14 +216,21 @@ export class HousingPage {
 
     const allowedTabs = this.tabs.filter(t => authStore.hasPermission(t.permission));
 
+    const titles = {
+      dashboard: "Vue d'ensemble hébergement",
+      planning: "Planning d'occupation",
+      cleaning: 'Planning des ménages',
+      occupants: 'Occupants',
+      'email-templates': "Modèles d'e-mails",
+      import: 'Import des occupations',
+      housings: 'Configuration des logements',
+    };
     this.element.innerHTML = `
-      ${this.currentTab === 'planning' || this.currentTab === 'cleaning' || this.currentTab === 'occupants' || this.currentTab === 'email-templates' || this.currentTab === 'housings' ? `
-        <div class="page-header">
-          <div class="page-header-left">
-            <h1 data-housing-page-title>${this.currentTab === 'planning' ? "Planning d'occupation" : this.currentTab === 'cleaning' ? 'Planning des ménages' : this.currentTab === 'occupants' ? 'Occupants' : this.currentTab === 'email-templates' ? 'Modèles d’e-mails' : 'Configuration des logements'}</h1>
-          </div>
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1 data-housing-page-title">${titles[this.currentTab] || 'Hébergement'}</h1>
         </div>
-      ` : ''}
+      </div>
 
       ${allowedTabs.length > 1 ? `
         <div class="admin-tabs" role="tablist" aria-label="Sections d'hébergement">

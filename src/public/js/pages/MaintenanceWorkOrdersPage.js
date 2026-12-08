@@ -3,33 +3,9 @@ import { authStore } from '../stores/auth.js';
 import { listWorkOrders, getWorkOrder, createWorkOrder, updateWorkOrder, addIntervenant, addIntervention, addWorkOrderPart, addCost } from '../services/maintenanceApi.js';
 import { listEquipments } from '../services/equipmentApi.js';
 import { listProviders } from '../services/maintenanceApi.js';
-
-const STATUSES = [
-  { value: 'draft', label: 'Brouillon' },
-  { value: 'open', label: 'Ouvert' },
-  { value: 'in_progress', label: 'En cours' },
-  { value: 'waiting_parts', label: 'Attente pièces' },
-  { value: 'completed', label: 'Clôturé' },
-  { value: 'cancelled', label: 'Annulé' },
-];
-
-const PRIORITIES = [
-  { value: 'low', label: 'Basse' },
-  { value: 'medium', label: 'Moyenne' },
-  { value: 'high', label: 'Haute' },
-  { value: 'critical', label: 'Critique' },
-];
-
-const MAINTENANCE_TYPES = [
-  { value: 'corrective', label: 'Corrective' },
-  { value: 'preventive', label: 'Préventive' },
-  { value: 'predictive', label: 'Prédictive' },
-  { value: 'improvement', label: 'Amélioration' },
-];
-
-function getStatusLabel(s) { return (STATUSES.find(x => x.value === s) || {}).label || s; }
-function getPriorityLabel(p) { return (PRIORITIES.find(x => x.value === p) || {}).label || p; }
-function getTypeLabel(t) { return (MAINTENANCE_TYPES.find(x => x.value === t) || {}).label || t; }
+import { toast } from '../components/Toast.js';
+import { notifyError } from '../utils/uiError.js';
+import { WORK_ORDER_STATUSES as STATUSES, PRIORITIES, MAINTENANCE_TYPES, workOrderStatusLabel as getStatusLabel, priorityLabel as getPriorityLabel, maintenanceTypeLabel as getTypeLabel, isWorkOrderClosed, entityNumber, equipmentLabel, responsibleLabel, providerLabel, normalizeWorkOrderStatus, normalizePriority, normalizeMaintenanceType } from '../utils/maintenanceMappings.js';
 
 export class MaintenanceWorkOrdersPage {
   constructor(router) {
@@ -55,7 +31,7 @@ export class MaintenanceWorkOrdersPage {
       columns: [
         { key: 'reference', label: 'Référence', sortable: true },
         { key: 'title', label: 'Titre', sortable: true },
-        { key: 'status', label: 'Statut', sortable: true, render: (item) => `<span class="status-badge status-${item.status === 'completed' ? 'active' : 'inactive'}">${getStatusLabel(item.status)}</span>` },
+        { key: 'status', label: 'Statut', sortable: true, render: (item) => `<span class="status-badge status-${isWorkOrderClosed(item.status) ? 'inactive' : 'active'}">${getStatusLabel(item.status)}</span>` },
         { key: 'priority', label: 'Priorité', sortable: true, render: (item) => `<span class="priority-badge priority-${item.priority}">${getPriorityLabel(item.priority)}</span>` },
         { key: 'maintenance_type', label: 'Type', sortable: true, render: (item) => getTypeLabel(item.maintenance_type) },
         { key: 'equipment', label: 'Équipement', sortable: false, render: (item) => item.equipment ? item.equipment.name : '-' },
@@ -88,7 +64,7 @@ export class MaintenanceWorkOrdersPage {
       this.total = r.total || 0;
       this.totalPages = r.total_pages || 1;
       this.renderTableState();
-    } catch (e) { console.error('Erreur chargement OT:', e); }
+    } catch (e) { notifyError(e, 'Erreur chargement des ordres de travail'); }
   }
 
   renderTableState() {
@@ -117,6 +93,7 @@ export class MaintenanceWorkOrdersPage {
           <p class="page-subtitle">Gestion des ordres de travail</p>
         </div>
         <div class="page-header-right">
+          <button class="btn btn-secondary" data-action="goto-maintenance-dashboard">Tableau de bord</button>
           ${authStore.hasPermission('maintenance.view') ? '<button class="btn btn-primary" data-action="create">+ Nouvel OT</button>' : ''}
         </div>
       </div>
@@ -124,11 +101,11 @@ export class MaintenanceWorkOrdersPage {
         <input type="text" class="form-input" placeholder="Rechercher..." data-filter="search" value="${this.search}">
         <select class="form-select" data-filter="status">
           <option value="">Tous les statuts</option>
-          ${STATUSES.map(s => `<option value="${s.value}" ${this.filters.status === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
+          ${STATUSES.map(s => `<option value="${s.value}" ${(normalizeWorkOrderStatus(this.filters.status) === s.value || this.filters.status === s.value) ? 'selected' : ''}>${s.label}</option>`).join('')}
         </select>
         <select class="form-select" data-filter="priority">
           <option value="">Toutes les priorités</option>
-          ${PRIORITIES.map(p => `<option value="${p.value}" ${this.filters.priority === p.value ? 'selected' : ''}>${p.label}</option>`).join('')}
+          ${PRIORITIES.map(p => `<option value="${p.value}" ${(normalizePriority(this.filters.priority) === p.value || this.filters.priority === p.value) ? 'selected' : ''}>${p.label}</option>`).join('')}
         </select>
         <select class="form-select" data-filter="maintenance_type">
           <option value="">Tous les types</option>
@@ -153,6 +130,7 @@ export class MaintenanceWorkOrdersPage {
     let t;
     if (searchInput) searchInput.addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { this.search = e.target.value; this.page = 1; this.loadData(); }, 300); });
     this.element.querySelectorAll('.form-select[data-filter]').forEach(s => s.addEventListener('change', (e) => { this.filters[s.dataset.filter] = e.target.value; this.page = 1; this.loadData(); }));
+    this.element.querySelector('[data-action="goto-maintenance-dashboard"]')?.addEventListener('click', () => this.router?.navigate('/maintenance/dashboard'));
     this.element.querySelector('[data-action="create"]')?.addEventListener('click', () => this._showCreateModal());
     this.element.querySelector('[data-page="prev"]')?.addEventListener('click', () => { if (this.page > 1) { this.page--; this.loadData(); } });
     this.element.querySelector('[data-page="next"]')?.addEventListener('click', () => { if (this.page < this.totalPages) { this.page++; this.loadData(); } });
@@ -172,7 +150,7 @@ export class MaintenanceWorkOrdersPage {
         <div class="modal modal-lg">
           <div class="modal-content">
             <div class="modal-header">
-              <h2>OT ${full.reference || ''}</h2>
+              <h2>OT ${entityNumber(full)}</h2>
               <button class="modal-close" data-action="close" aria-label="Fermer">&times;</button>
             </div>
             <div class="modal-body">
@@ -220,12 +198,12 @@ export class MaintenanceWorkOrdersPage {
       modal.querySelector('[data-action="close"]')?.addEventListener('click', () => modal.remove());
       modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
       modal.querySelector('[data-action="edit"]')?.addEventListener('click', async () => { modal.remove(); await this._showEditModal(full); });
-    } catch (e) { alert(e.message || 'Erreur lors du chargement'); }
+    } catch (e) { notifyError(e, 'Erreur lors du chargement'); }
   }
 
   async _showCreateModal() { await this._showFormModal(null); }
   async _showEditModal(item) {
-    try { const full = await getWorkOrder(item.id); await this._showFormModal(full); } catch (e) { alert(e.message || 'Erreur'); }
+    try { const full = await getWorkOrder(item.id); await this._showFormModal(full); } catch (e) { notifyError(e, 'Erreur'); }
   }
 
   async _showFormModal(wo) {
@@ -246,15 +224,15 @@ export class MaintenanceWorkOrdersPage {
               </div>
               <div class="form-row">
                 <label><span>Priorité *</span><select name="priority" required>
-                  ${PRIORITIES.map(p => `<option value="${p.value}" ${isEdit && wo.priority === p.value ? 'selected' : ''}>${p.label}</option>`).join('')}
+                  ${PRIORITIES.map(p => `<option value="${p.value}" ${(isEdit ? normalizePriority(wo.priority) : 'normale') === p.value ? 'selected' : ''}>${p.label}</option>`).join('')}
                 </select></label>
                 <label><span>Type maintenance *</span><select name="maintenance_type" required>
-                  ${MAINTENANCE_TYPES.map(t => `<option value="${t.value}" ${isEdit && wo.maintenance_type === t.value ? 'selected' : ''}>${t.label}</option>`).join('')}
+                  ${MAINTENANCE_TYPES.map(t => `<option value="${t.value}" ${(isEdit ? normalizeMaintenanceType(wo.maintenance_type) : 'corrective') === t.value ? 'selected' : ''}>${t.label}</option>`).join('')}
                 </select></label>
               </div>
               <div class="form-row">
                 <label><span>Statut *</span><select name="status" required>
-                  ${STATUSES.map(s => `<option value="${s.value}" ${isEdit && wo.status === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
+                  ${STATUSES.map(s => `<option value="${s.value}" ${(isEdit ? normalizeWorkOrderStatus(wo.status) : 'nouveau') === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
                 </select></label>
                 <label><span>Équipement</span><select name="equipment_id">
                   <option value="">-- Sélectionner --</option>
@@ -288,13 +266,13 @@ export class MaintenanceWorkOrdersPage {
         if (k === 'equipment_id') data[k] = parseInt(v, 10);
         else data[k] = v;
       }
-      if (!data.title) { alert('Le titre est obligatoire'); return; }
+      if (!data.title) { toast.warning('Le titre est obligatoire'); return; }
       try {
         if (isEdit) await updateWorkOrder(wo.id, data);
         else await createWorkOrder(data);
         modal.remove();
         this.loadData();
-      } catch (e) { alert(e.message || 'Erreur lors de la sauvegarde'); }
+      } catch (e) { notifyError(e, 'Erreur lors de la sauvegarde'); }
     });
   }
 

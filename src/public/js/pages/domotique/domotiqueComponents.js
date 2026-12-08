@@ -134,8 +134,6 @@ export function cycleCard(cycle, active, { canControl } = {}) {
         <div class="card-body">
           <div class="domo-cycle-grid">
             <div><span>Profil</span><strong>${escapeHtml(cycle.profile_name || '—')}</strong></div>
-            <div><span>Produit</span><strong>${escapeHtml(cycle.product || '—')}</strong></div>
-            <div><span>Boyau</span><strong>${escapeHtml(cycle.casing_size || '—')}</strong></div>
             <div><span>Démarré le</span><strong>${started}</strong></div>
             <div><span>Phase</span><strong>${escapeHtml(cycle.current_phase_name || '—')}</strong></div>
             <div><span>En phase depuis</span><strong>${cycle.phase_started_at ? duration(cycle.phase_started_at) : '—'}</strong></div>

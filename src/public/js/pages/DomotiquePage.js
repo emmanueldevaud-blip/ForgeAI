@@ -247,16 +247,6 @@ export class DomotiquePage {
       </div>
 
       <section class="card domo-card">
-        <div class="card-header">
-          <div><span class="domo-eyebrow">SORTIES RASPBERRY</span><h2>Sorties</h2></div>
-        </div>
-        <div class="card-body">
-          <p class="text-muted">Les sorties en mode automatique sont pilotées par le cycle actif. Les commandes manuelles sont possibles après bascule en mode manuel.</p>
-          <div class="domo-outputs">${rows || '<p class="text-muted">Aucune sortie configurée.</p>'}</div>
-        </div>
-      </section>
-
-      <section class="card domo-card">
         <div class="card-header domo-card-header--wrap">
           <div><span class="domo-eyebrow">SUIVI</span><h2>Historique du s\u00e9choir</h2></div>
           ${periodSelector('details', this.period)}
@@ -267,6 +257,16 @@ export class DomotiquePage {
             ${chartCard('Humidit\u00e9', lineChart(this.history?.series?.humidity, this.history?.target_humidity, 'domo-line--hum'))}
             ${chartCard('Sorties', outputsChart(this.history?.outputs, this.history))}
           </div>
+        </div>
+      </section>
+
+      <section class="card domo-card">
+        <div class="card-header">
+          <div><span class="domo-eyebrow">SORTIES RASPBERRY</span><h2>Sorties</h2></div>
+        </div>
+        <div class="card-body">
+          <p class="text-muted">Les sorties en mode automatique sont pilotées par le cycle actif. Les commandes manuelles sont possibles après bascule en mode manuel.</p>
+          <div class="domo-outputs">${rows || '<p class="text-muted">Aucune sortie configurée.</p>'}</div>
         </div>
       </section>
 

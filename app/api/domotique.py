@@ -883,6 +883,7 @@ async def set_output_mode(
 class DomotiqueOutputUpdate(BaseModel):
     name: str | None = None
     role: str | None = None
+    enabled: bool | None = None
 
 
 _OUTPUT_ROLES_ALLOWED = {"heater", "cooler", "fan", "humidifier", "dehumidifier", "other"}
@@ -904,6 +905,8 @@ async def update_output(
         if payload.role not in _OUTPUT_ROLES_ALLOWED:
             raise HTTPException(status_code=422, detail="Rôle invalide")
         output.role = payload.role
+    if payload.enabled is not None:
+        output.enabled = bool(payload.enabled)
     await db.commit()
     await db.refresh(output)
     return DomotiqueOutputResponse.model_validate(output)

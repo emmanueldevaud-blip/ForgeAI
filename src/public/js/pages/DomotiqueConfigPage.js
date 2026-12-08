@@ -262,6 +262,7 @@ export class DomotiqueConfigPage {
         <select class="form-control" data-output-role="${output.id}">
           ${OUTPUT_ROLES.map((role) => `<option value="${role.value}" ${output.role === role.value ? 'selected' : ''}>${role.label}</option>`).join('')}
         </select>
+        <label class="domo-toggle"><input type="checkbox" data-output-enabled="${output.id}" ${output.enabled === false ? '' : 'checked'}> Actif</label>
         <button class="btn btn-sm btn-secondary" type="button" data-output-save="${output.id}">Enregistrer</button>
       </div>`).join('');
     return `
@@ -457,8 +458,9 @@ export class DomotiqueConfigPage {
         const id = Number(button.dataset.outputSave);
         const nameInput = this.element.querySelector(`[data-output-name="${id}"]`);
         const roleSelect = this.element.querySelector(`[data-output-role="${id}"]`);
+        const enabledInput = this.element.querySelector(`[data-output-enabled="${id}"]`);
         try {
-          await updateDomotiqueOutput(id, { name: nameInput.value, role: roleSelect.value });
+          await updateDomotiqueOutput(id, { name: nameInput.value, role: roleSelect.value, enabled: enabledInput ? enabledInput.checked : true });
           this.message = 'Sortie mise à jour.';
           this.config = await getDomotiqueConfig();
         } catch (error) {

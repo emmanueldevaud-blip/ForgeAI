@@ -29,6 +29,7 @@ class DomotiqueOutputResponse(BaseModel):
     role: str
     mode: str
     state: bool
+    enabled: bool = True
     updated_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}

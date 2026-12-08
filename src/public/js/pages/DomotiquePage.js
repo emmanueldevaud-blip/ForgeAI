@@ -12,11 +12,11 @@ import {
   startDomotiqueCycle,
   stopDomotiqueCycle,
 } from '../services/domotiqueApi.js?v=2';
-import { DomotiqueConfigPage } from './DomotiqueConfigPage.js?v=9';
+import { DomotiqueConfigPage } from './DomotiqueConfigPage.js?v=10';
 import { renderErrorState } from '../components/DataState.js';
 import { TABS, CYCLE_STATUS_LABELS, OUTPUT_ROLES, EXIT_CONDITION_LABELS, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotique/domotiqueShared.js?v=3';
 import { lineChart, outputsChart } from './domotique/domotiqueCharts.js?v=4';
-import { statusStrip, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=12';
+import { statusStrip, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=13';
 
 const POLL_INTERVAL_MS = 30000;
 
@@ -222,7 +222,7 @@ export class DomotiquePage {
     const cycleHtml = cycle
       ? cycleCard(cycle, active, { canControl: this.canControl })
       : newCycleForm(status, this.profiles, { canControl: this.canControl });
-    const outputs = status.outputs || [];
+    const outputs = (status.outputs || []).filter((o) => o.enabled !== false);
     const rows = outputs.map((output) => {
       const manual = output.mode === 'manual';
       return `

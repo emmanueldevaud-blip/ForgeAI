@@ -319,6 +319,8 @@ def _desired_states(
     humidity_ref = _corrected_humidity(temperature, humidity, target_t)
 
     for output in outputs:
+        if getattr(output, "enabled", True) is False:
+            continue
         if output.mode != OutputMode.AUTO or output.role == "other":
             continue
         if output.role == "fan":
@@ -438,7 +440,7 @@ async def _all_auto_outputs_off(
             )
         )
     ).scalars().all()
-    desired = {o.index: False for o in outputs if o.state}
+    desired = {o.index: False for o in outputs if o.state and getattr(o, "enabled", True) is not False}
     await _apply_desired_states(db, device, desired, cycle)
 
 

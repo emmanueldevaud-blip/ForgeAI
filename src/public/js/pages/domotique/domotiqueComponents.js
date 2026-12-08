@@ -1,4 +1,4 @@
-import { CYCLE_STATUS_LABELS, EXIT_CONDITION_LABELS, OUTPUT_ROLES, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotiqueShared.js';
+﻿import { CYCLE_STATUS_LABELS, EXIT_CONDITION_LABELS, OUTPUT_ROLES, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotiqueShared.js';
 
 export function statusStrip(status) {
   const conn = connectionBadge(status);
@@ -15,16 +15,16 @@ export function statusStrip(status) {
 
 export function outputsStatusTable(status) {
   const outputs = (status.outputs || []).filter((o) => o.role !== 'other');
-  if (!outputs.length) return '<p class="text-muted">Aucune sortie configurée.</p>';
+  if (!outputs.length) return '<p class="text-muted">Aucune sortie configurÃ©e.</p>';
   return `
     <div class="domo-table-wrap">
       <table class="domo-table">
-        <thead><tr><th>Sortie</th><th>État</th></tr></thead>
+        <thead><tr><th>Sortie</th><th>Ã‰tat</th></tr></thead>
         <tbody>
           ${outputs.map((o) => `
             <tr>
               <td data-label="Sortie">${escapeHtml(o.name)}</td>
-              <td data-label="État"><span class="domo-output-indicator"><span class="domo-dot ${o.state ? 'domo-dot--ok' : 'domo-dot--ko'}"></span>${o.state ? 'ON' : 'OFF'}</span></td>
+              <td data-label="Ã‰tat"><span class="domo-output-indicator"><span class="domo-dot ${o.state ? 'domo-dot--ok' : 'domo-dot--ko'}"></span>${o.state ? 'ON' : 'OFF'}</span></td>
             </tr>`).join('')}
         </tbody>
       </table>
@@ -82,18 +82,18 @@ export function metricMeta(sensor, history) {
   if (!sensor.current_at && sensor.current_value == null) return '<p class="text-muted" data-live-meta>Capteur indisponible.</p>';
   const corrected = sensor.corrected_value != null ? sensor.corrected_value : null;
   const raw = sensor.current_value != null ? sensor.current_value : null;
-  let text = sensor.current_at ? `Relevé ${relativeTime(sensor.current_at)}` : 'Aucune donnée';
+  let text = sensor.current_at ? `RelevÃ© ${relativeTime(sensor.current_at)}` : 'Aucune donnÃ©e';
   if (corrected != null && raw != null && Math.abs(corrected - raw) >= 0.05) {
-    text += ` · Mesure brute ${num(raw)} ${sensor.unit || ''}`.trim();
+    text += ` Â· Mesure brute ${num(raw)} ${sensor.unit || ''}`.trim();
   }
   return `<p class="text-muted" data-live-meta>${escapeHtml(text)}</p>`;
 }
 
 export function chartCard(title, body) {
     return `
-      <section class="card domo-card domo-chart-card">
-        <div class="card-header"><div><span class="domo-eyebrow">COURBES</span><h2>${title}</h2></div></div>
-        <div class="card-body">${body}</div>
+      <section class="domo-panel domo-chart-card">
+        <div class="domo-panel-header"><span class="domo-eyebrow">COURBES</span><h3>${title}</h3></div>
+        <div class="domo-panel-body">${body}</div>
       </section>`;
   }
 
@@ -121,7 +121,7 @@ export function cycleCard(cycle, active, { canControl } = {}) {
     const phases = [];
     for (let order = 1; order <= total; order += 1) {
       const state = order < current ? 'done' : order === current ? 'current' : 'todo';
-      const icon = state === 'done' ? '✓' : String(order);
+      const icon = state === 'done' ? 'âœ“' : String(order);
       const phaseName = (state === 'current' && cycle.current_phase_name) ? escapeHtml(cycle.current_phase_name) : `Phase ${order}`;
       const label = state === 'current' ? `${phaseName}<span class="domo-step-now">En cours</span>` : `Phase ${order}`;
       phases.push(`
@@ -132,22 +132,22 @@ export function cycleCard(cycle, active, { canControl } = {}) {
     }
     const started = cycle.started_at
       ? parseUTCToLocale(cycle.started_at, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-      : '—';
+      : 'â€”';
     const progressPct = total > 0 ? Math.round((Math.max(0, current - 1) / total) * 100) : 0;
     return `
       <section class="card domo-card">
         <div class="card-body">
           <div class="domo-cycle-grid">
-            <div><span>Profil</span><strong>${escapeHtml(cycle.profile_name || '—')}</strong></div>
-            <div><span>Démarré le</span><strong>${started}</strong></div>
-            <div><span>Phase</span><strong>${escapeHtml(cycle.current_phase_name || '—')}${total ? ` <span class="text-muted">(${current}/${total})</span>` : ''}</strong></div>
-            <div><span>En phase depuis</span><strong>${cycle.phase_started_at ? duration(cycle.phase_started_at) : '—'}</strong></div>
+            <div><span>Profil</span><strong>${escapeHtml(cycle.profile_name || 'â€”')}</strong></div>
+            <div><span>DÃ©marrÃ© le</span><strong>${started}</strong></div>
+            <div><span>Phase</span><strong>${escapeHtml(cycle.current_phase_name || 'â€”')}${total ? ` <span class="text-muted">(${current}/${total})</span>` : ''}</strong></div>
+            <div><span>En phase depuis</span><strong>${cycle.phase_started_at ? duration(cycle.phase_started_at) : 'â€”'}</strong></div>
           </div>
           ${phases.length ? `
-          <div class="domo-progress">
-            <div class="domo-progress-meta">
+          <div class="domo-cycle-progress">
+            <div class="domo-cycle-progress-meta">
               <span>Avancement</span>
-              <strong>Phase ${current || '—'} sur ${total}</strong>
+              <strong>Phase ${current || 'â€”'} sur ${total}</strong>
             </div>
             <div class="domo-stepper" role="list" aria-label="Progression des phases">
               ${phases.join('')}
@@ -155,11 +155,11 @@ export function cycleCard(cycle, active, { canControl } = {}) {
           </div>` : ''}
           ${canControl ? `
             <div class="domo-actions">
-              ${cycle.status === 'preparing' ? '<button class="btn btn-primary" type="button" data-cycle-action="start">Démarrer</button>' : ''}
+              ${cycle.status === 'preparing' ? '<button class="btn btn-primary" type="button" data-cycle-action="start">DÃ©marrer</button>' : ''}
               ${cycle.status === 'running' ? '<button class="btn btn-secondary" type="button" data-cycle-action="pause">Pause</button>' : ''}
               ${cycle.status === 'paused' ? '<button class="btn btn-primary" type="button" data-cycle-action="start">Reprendre</button>' : ''}
               ${active ? '<button class="btn btn-secondary" type="button" data-cycle-action="advance">Phase suivante</button>' : ''}
-              ${active ? '<button class="btn btn-danger" type="button" data-cycle-action="stop">Arrêter</button>' : ''}
+              ${active ? '<button class="btn btn-danger" type="button" data-cycle-action="stop">ArrÃªter</button>' : ''}
             </div>` : ''}
         </div>
       </section>`;
@@ -173,7 +173,7 @@ export function newCycleForm(status, profiles, { canControl } = {}) {
     const startValue = now.toISOString().slice(0, 16);
     return `
       <section class="card domo-card">
-        <div class="card-header"><div><span class="domo-eyebrow">NOUVEAU</span><h2>Démarrer un cycle</h2></div></div>
+        <div class="card-header"><div><span class="domo-eyebrow">NOUVEAU</span><h2>DÃ©marrer un cycle</h2></div></div>
         <div class="card-body">
           ${canControl ? `
           <form class="domo-form" data-new-cycle-form>
@@ -184,17 +184,17 @@ export function newCycleForm(status, profiles, { canControl } = {}) {
             <label>Produit
               <input class="form-control" name="product" type="text" value="Saucisson" maxlength="100">
             </label>
-            <label>Diamètre / boyau
+            <label>DiamÃ¨tre / boyau
               <input class="form-control" name="casing_size" type="text" value="40 mm" maxlength="50">
             </label>
-            <label>Date de début
+            <label>Date de dÃ©but
               <input class="form-control" name="started_at" type="datetime-local" value="${startValue}">
             </label>
             <div class="domo-actions">
-              <button class="btn btn-primary" type="submit">Démarrer</button>
+              <button class="btn btn-primary" type="submit">DÃ©marrer</button>
             </div>
-            <small class="text-muted">Les phases du profil sélectionné sont affichées ci-dessus ; modifiables depuis la configuration.</small>
-          </form>` : '<p class="text-muted">Permission « domotique.control » requise pour créer un cycle.</p>'}
+            <small class="text-muted">Les phases du profil sÃ©lectionnÃ© sont affichÃ©es ci-dessus ; modifiables depuis la configuration.</small>
+          </form>` : '<p class="text-muted">Permission Â« domotique.control Â» requise pour crÃ©er un cycle.</p>'}
         </div>
       </section>`;
 }
@@ -213,7 +213,7 @@ function durationLabel(minHours, maxHours) {
     return minHours === maxHours ? fmt(minHours) : `${fmt(minHours)} - ${fmt(maxHours)}`;
   }
   if (maxHours != null) return fmt(maxHours);
-  return `dès ${fmt(minHours)}`;
+  return `dÃ¨s ${fmt(minHours)}`;
 }
 
 export function profilePreview(profile) {
@@ -224,10 +224,10 @@ export function profilePreview(profile) {
     const rows = phases.map((phase, index) => {
       const details = [];
       if (phase.target_temperature != null) {
-        details.push(`${num(phase.target_temperature)} °C ± ${num(phase.tolerance_temperature ?? 0)} °C`);
+        details.push(`${num(phase.target_temperature)} Â°C Â± ${num(phase.tolerance_temperature ?? 0)} Â°C`);
       }
       if (phase.target_humidity != null) {
-        details.push(`${num(phase.target_humidity)} %HR ± ${num(phase.tolerance_humidity ?? 0)} %`);
+        details.push(`${num(phase.target_humidity)} %HR Â± ${num(phase.tolerance_humidity ?? 0)} %`);
       }
       if (phase.min_duration_hours != null || phase.max_duration_hours != null) {
         details.push(durationLabel(phase.min_duration_hours, phase.max_duration_hours));
@@ -237,7 +237,7 @@ export function profilePreview(profile) {
         <div class="domo-preview-phase">
           <span class="domo-preview-phase-num">${index + 1}</span>
           <strong>${escapeHtml(phase.name)}</strong>
-          <span class="domo-preview-phase-detail">${escapeHtml(details.join(' · '))}</span>
+          <span class="domo-preview-phase-detail">${escapeHtml(details.join(' Â· '))}</span>
         </div>`;
     }).join('');
     return `
@@ -247,5 +247,6 @@ export function profilePreview(profile) {
   }
 
   // ------------------------------------------------------------------ #
-  // Vue Équipements
+  // Vue Ã‰quipements
   // ------------------------------------------------------------------ //
+

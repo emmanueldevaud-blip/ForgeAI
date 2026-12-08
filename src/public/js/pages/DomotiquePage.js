@@ -14,9 +14,9 @@ import {
 } from '../services/domotiqueApi.js?v=2';
 import { DomotiqueConfigPage } from './DomotiqueConfigPage.js?v=9';
 import { renderErrorState } from '../components/DataState.js';
-import { TABS, CYCLE_STATUS_LABELS, OUTPUT_ROLES, EXIT_CONDITION_LABELS, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotique/domotiqueShared.js?v=2';
-import { lineChart, outputsChart } from './domotique/domotiqueCharts.js?v=2';
-import { statusStrip, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=2';
+import { TABS, CYCLE_STATUS_LABELS, OUTPUT_ROLES, EXIT_CONDITION_LABELS, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotique/domotiqueShared.js?v=3';
+import { lineChart, outputsChart } from './domotique/domotiqueCharts.js?v=3';
+import { statusStrip, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=3';
 
 const POLL_INTERVAL_MS = 30000;
 

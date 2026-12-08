@@ -188,6 +188,7 @@ class HousingService:
                 room.used_for_accommodation = True
 
         await self.db.flush()
+        await self.db.commit()
         return await _get_housing_summary(self.db, housing.id)
 
     async def update_housing(self, housing_id: int, data: dict) -> Optional[dict]:
@@ -430,29 +431,6 @@ class HousingService:
             entry["housing"] = await _get_housing_summary(self.db, o.housing_id)
         return entry
 
-    async def create_occupancy(self, data: dict) -> dict:
-        if self.current_user:
-            data["created_by"] = self.current_user.id
-        occupancy = Occupancy(**data)
-        self.db.add(occupancy)
-        await self.db.flush()
-
-        await self._log_occupancy_status(occupancy.id, None, occupancy.status)
-        await self.db.commit()
-
-        return await self.get_occupancy(occupancy.id)
-
-    async def update_occupancy(self, occupancy_id: int, data: dict) -> Optional[dict]:
-        result = await self.db.execute(select(Occupancy).where(Occupancy.id == occupancy_id))
-        occupancy = result.scalar_one_or_none()
-        if not occupancy:
-            return None
-        for k, v in data.items():
-            if hasattr(occupancy, k) and v is not None:
-                setattr(occupancy, k, v)
-        await self.db.flush()
-        return await self.get_occupancy(occupancy_id)
-
     async def delete_occupancy(self, occupancy_id: int) -> bool:
         occupancy = await self.db.get(Occupancy, occupancy_id)
         if not occupancy:
@@ -599,6 +577,7 @@ class HousingService:
         unavail = Unavailability(**data)
         self.db.add(unavail)
         await self.db.flush()
+        await self.db.commit()
         return UnavailabilityResponse.model_validate(unavail, from_attributes=True).model_dump()
 
     async def delete_unavailability(self, unavail_id: int) -> bool:
@@ -607,6 +586,7 @@ class HousingService:
         if not unavail:
             return False
         await self.db.delete(unavail)
+        await self.db.commit()
         return True
 
     # ============================================================
@@ -666,6 +646,7 @@ class HousingService:
         occupant = Occupant(**data)
         self.db.add(occupant)
         await self.db.flush()
+        await self.db.commit()
         return OccupantResponse.model_validate(occupant, from_attributes=True).model_dump()
 
     # ============================================================

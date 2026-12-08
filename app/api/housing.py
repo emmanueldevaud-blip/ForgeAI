@@ -57,7 +57,6 @@ from app.schemas.housing import (
 )
 from app.services.housing import HousingService
 from app.services.housing_import import analyze_import, validate_import
-from app.services.housing_import import analyze_import, validate_import
 
 
 router = APIRouter(

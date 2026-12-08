@@ -165,7 +165,12 @@ async def analyze_import(
 ) -> dict:
     """Parse Excel, detect stays, return analysis without writing to DB yet."""
     workbook = openpyxl.load_workbook(BytesIO(file_content), data_only=True)
-    ws = workbook["Occupation_2026"]
+    if "Occupation_2026" in workbook.sheetnames:
+        ws = workbook["Occupation_2026"]
+    elif workbook.sheetnames:
+        ws = workbook[workbook.sheetnames[0]]
+    else:
+        raise ValueError("Fichier Excel vide (aucune feuille)")
     
     # Parse header row
     header = list(ws.iter_rows(min_row=1, max_row=1, values_only=True))[0]

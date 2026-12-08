@@ -723,7 +723,13 @@ async def analyze_import_endpoint(
     if not file.filename or not file.filename.lower().endswith(".xlsx"):
         raise HTTPException(status_code=400, detail="Seuls les fichiers .xlsx sont acceptés")
     content = await file.read()
-    result = await analyze_import(db, content, file.filename, current_user.id)
+    try:
+        result = await analyze_import(db, content, file.filename, current_user.id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.exception("Housing import analyze failed")
+        raise HTTPException(status_code=500, detail="Erreur lors de l'analyse du fichier d'import")
     return result
 
 

@@ -12,7 +12,7 @@ import {
   startDomotiqueCycle,
   stopDomotiqueCycle,
 } from '../services/domotiqueApi.js?v=2';
-import { DomotiqueConfigPage } from './DomotiqueConfigPage.js?v=10';
+import { DomotiqueConfigPage } from './DomotiqueConfigPage.js?v=11';
 import { renderErrorState } from '../components/DataState.js';
 import { TABS, CYCLE_STATUS_LABELS, OUTPUT_ROLES, EXIT_CONDITION_LABELS, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotique/domotiqueShared.js?v=3';
 import { lineChart, outputsChart } from './domotique/domotiqueCharts.js?v=5';

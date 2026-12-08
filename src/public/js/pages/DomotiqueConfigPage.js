@@ -150,7 +150,6 @@ export class DomotiqueConfigPage {
             </div>
           </form>
           <div data-test-result>${this._testResultHtml()}</div>
-          <p class="text-muted"><small>API attendue : GET /state · POST /command · GET /health. Les identifiants sont envoyés en Basic Auth (mot de passe jamais renvoyé par l'API).</small></p>
         </div>
       </section>`;
   }
@@ -208,7 +207,6 @@ export class DomotiqueConfigPage {
             <label>Rétention historique (jours)<input class="form-control" name="retention_days" type="number" min="7" value="${values.retention_days ?? 90}"></label>
             <div class="domo-actions domo-span"><button class="btn btn-primary" type="submit">Enregistrer</button></div>
           </form>
-          <p class="text-muted"><small>Alarme envoyée si l’écart à la consigne de phase dépasse le seuil (en plus ou en moins), ou si le Raspberry ne répond plus depuis le délai indiqué. Anti-spam entre deux notifications.</small></p>
         </div>
       </section>`;
   }
@@ -228,7 +226,6 @@ export class DomotiqueConfigPage {
             </label>
             <div class="domo-actions domo-span"><button class="btn btn-primary" type="submit">Enregistrer</button></div>
           </form>
-          <p class="text-muted"><small>Le compresseur du froid ne démarre pas avant le délai minimum et reste allumé au minimum la durée indiquée : évite les cycles courts.</small></p>
         </div>
       </section>`;
   }
@@ -247,7 +244,6 @@ export class DomotiqueConfigPage {
       <section class="card domo-card">
         <div class="card-header"><div><span class="domo-eyebrow">CAPTEURS</span><h2>Sondes</h2></div></div>
         <div class="card-body">
-          <p class="text-muted">Température et humidité proviennent de la sonde I2C du Raspberry. La balance peut être activée si elle est raccordée.</p>
           ${rows || '<p class="text-muted">Aucun capteur.</p>'}
         </div>
       </section>`;
@@ -269,7 +265,6 @@ export class DomotiqueConfigPage {
       <section class="card domo-card">
         <div class="card-header"><div><span class="domo-eyebrow">ACTIONNEURS</span><h2>8 sorties GPIO</h2></div></div>
         <div class="card-body">
-          <p class="text-muted">Le rôle détermine la régulation automatique (chauffage, refroidissement, humidification, déshumidification). « Ventilation » et « Autre » restent en pilotage manuel.</p>
           ${rows || '<p class="text-muted">Aucune sortie.</p>'}
         </div>
       </section>`;
@@ -339,7 +334,6 @@ export class DomotiqueConfigPage {
           <button class="btn btn-secondary" type="button" data-action="add-phase">Ajouter une phase</button>
           ${draft.is_system ? '' : '<button class="btn btn-danger" type="button" data-action="delete-profile">Supprimer</button>'}
         </div>
-        <small class="text-muted">Transition « Durée » : passage à la phase suivante après la durée max. « Manuelle » : passage via le bouton « Phase suivante » du cycle.</small>
       </form>`;
   }
 

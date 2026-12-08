@@ -196,8 +196,6 @@ export class DomotiquePage {
 
   _viewContent(status) {
     switch (this.view) {
-      case 'history':
-        return this._historyView();
       case 'equipment':
         return this._equipmentView(status);
       case 'config':
@@ -287,6 +285,19 @@ export class DomotiquePage {
   // ------------------------------------------------------------------ #
   // Mises a jour ciblees (polling sans re-render complet)
   // ------------------------------------------------------------------ //
+
+  _eventsTimeline() {
+    const events = this.events || [];
+    if (!events.length) return '<p class="text-muted">Aucun événement pour le moment.</p>';
+    const icons = { sensor_error: '⚠', comm_error: '⚠', offline: '⚠', cycle_started: '▶', cycle_stopped: '■', phase_changed: '→', alert_temperature: '🌡', alert_humidity: '💧' };
+    const rows = events.map((event) => `
+          <li class="domo-event">
+            <span class="domo-event-icon">${icons[event.type] || '•'}</span>
+            <span class="domo-event-time">${this._eventDate(event.created_at)}</span>
+            <span class="domo-event-message">${escapeHtml(event.message)}</span>
+          </li>`).join('');
+    return `<ul class="domo-events">${rows}</ul>`;
+  }
 
   _bindEvents() {
     if (!this.element) return;

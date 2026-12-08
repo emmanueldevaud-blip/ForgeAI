@@ -1219,13 +1219,13 @@ async def get_dashboard(
             "code": device.code,
             "name": device.name,
             "status": device.status,
-            "last_seen_at": device.last_seen_at,
+            "last_seen_at": device.last_seen,
             "base_url_configured": bool(device.base_url),
         },
         "connection": {
             "online": device.status == "online",
             "stale": bool(status.stale),
-            "last_seen_at": device.last_seen_at,
+            "last_seen_at": device.last_seen,
         },
         "sensors": {
             "temperature": {

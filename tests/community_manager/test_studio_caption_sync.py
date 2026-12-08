@@ -135,7 +135,10 @@ class TestStudioCaptionSynchronisation:
         html = preview["preview_html"]
 
         assert updated.title == "Nouveau titre"
-        assert updated.hashtags == "#newtag"
+        # Les hashtags sont mis à jour (les hashtags Garmin par défaut sont garantis)
+        assert "#newtag" in (updated.hashtags or "")
+        assert "#jepepagtrail" in (updated.hashtags or "")
+        assert "#garminfrance" in (updated.hashtags or "")
         assert "Nouveau titre" in html
         assert "#newtag" in html
         assert "Sortie longue" not in html
@@ -163,7 +166,10 @@ class TestStudioCaptionSynchronisation:
         updated = await service.update_draft(pub.id, PublicationDraftUpdate(photo_id=photo.id))
         await db_session.refresh(pub)
 
-        assert updated.hashtags == "#preserve"
+        # hashtags inchangés (hashtags Garmin par défaut garantis)
+        assert "#preserve" in (updated.hashtags or "")
+        assert "#jepepagtrail" in (updated.hashtags or "")
+        assert "#garminfrance" in (updated.hashtags or "")
 
     @pytest.mark.asyncio
     async def test_regenerate_does_not_duplicate_title_or_hashtags(self, db_session, auth_user, monkeypatch):
@@ -280,7 +286,9 @@ class TestPreviewStatsAndReadability:
 
         preview = await service.get_preview(pub.id, "feed")
 
-        assert "color: #111827" in preview["preview_html"]
+        # Le texte doit avoir une couleur explicite lisible (valeur fixe ou variable CSS avec fallback)
+        assert "color:" in preview["preview_html"]
+        assert "var(--color-text-primary" in preview["preview_html"] or "#111827" in preview["preview_html"]
 
     @pytest.mark.asyncio
     async def test_feed_preview_shows_stats_panel_over_photo(self, db_session, auth_user):

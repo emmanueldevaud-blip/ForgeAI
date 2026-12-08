@@ -116,7 +116,11 @@ async def test_ai_chat_rejects_blank_message(client, admin_headers, fake_gateway
 
 
 async def test_ai_chat_sport_question_uses_sport_context(client, admin_headers, fake_gateway, monkeypatch):
-    async def fake_context(db, user):
+    captured = {}
+
+    async def fake_context(db, user, question=None):
+        captured["question"] = question
+        captured["user"] = user
         return {"weekly_summary": {"summary": {"activity_count": 3}}}
 
     class FakeSportProvider:
@@ -139,3 +143,4 @@ async def test_ai_chat_sport_question_uses_sport_context(client, admin_headers, 
     assert data["response"] == "Réponse du coach"
     assert data["model"] == "ai-gateway"
     assert fake_gateway.calls == []
+    assert captured["question"] == "Analyse mon activité sportive de la semaine"

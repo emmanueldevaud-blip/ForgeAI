@@ -18,7 +18,8 @@ from app.services.audit import AuditService
 settings = get_settings()
 
 pwd_context = CryptContext(
-    schemes=["bcrypt", "bcrypt_sha256"],
+    # bcrypt_sha256 évite la limite 72 octets de bcrypt en pré-hashant en SHA-256.
+    schemes=["bcrypt_sha256", "bcrypt"],
     deprecated="auto",
     bcrypt_sha256__rounds=settings.BCRYPT_ROUNDS,
     bcrypt__rounds=settings.BCRYPT_ROUNDS,

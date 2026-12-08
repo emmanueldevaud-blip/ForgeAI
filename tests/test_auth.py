@@ -864,7 +864,7 @@ class _FakeADService:
     def _group_cn(self, group_dn):
         return _RealADService._group_cn(group_dn)
 
-    async def _sync_user_ad_groups(self, user, group_dns, config):
+    async def _sync_user_ad_groups(self, user, group_dns, config, *, prune=True):
         type(self).synced_group_dns = list(group_dns)
 
 

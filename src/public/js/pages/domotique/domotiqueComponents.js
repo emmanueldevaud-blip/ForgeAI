@@ -6,13 +6,16 @@ export function statusStrip(status) {
   const running = cycle && (cycle.status === 'running' || cycle.status === 'paused');
   const phase = cycle && cycle.current_phase_name ? cycle.current_phase_name : '\u2014';
   const since = running && cycle.started_at ? duration(cycle.started_at) : '\u2014';
-  const lastData = lastDataTime(status);
+  const outputs = (status.outputs || []).filter((o) => o.role !== 'other');
+  const outputsHtml = outputs.length
+    ? outputs.map((o) => `<span class="domo-output-indicator"><span class="domo-dot ${o.state ? 'domo-dot--ok' : 'domo-dot--ko'}"></span>${escapeHtml(o.name)}</span>`).join('')
+    : '\u2014';
   return `
       <div class="domo-strip-item"><span class="domo-strip-label">Raspberry</span><strong>${conn}</strong></div>
       <div class="domo-strip-item"><span class="domo-strip-label">Cycle</span><strong>${cycle ? escapeHtml(CYCLE_STATUS_LABELS[cycle.status] || cycle.status) : 'Aucun'}</strong></div>
       <div class="domo-strip-item"><span class="domo-strip-label">Phase</span><strong>${escapeHtml(phase)}</strong></div>
       <div class="domo-strip-item"><span class="domo-strip-label">Depuis</span><strong>${since}</strong></div>
-      <div class="domo-strip-item"><span class="domo-strip-label">Derni\u00e8re donn\u00e9e</span><strong>${lastData}</strong></div>`;
+      <div class="domo-strip-item domo-strip-item--outputs"><span class="domo-strip-label">Sorties</span><strong class="domo-strip-outputs">${outputsHtml}</strong></div>`;
 }
 
 function connectionBadge(status) {
@@ -25,18 +28,6 @@ function connectionBadge(status) {
   return '<span class="domo-dot domo-dot--idle"></span> Inconnu';
 }
 
-function lastDataTime(status) {
-  const times = (status.sensors || [])
-    .filter((sensor) => sensor.enabled && sensor.current_at)
-    .map((sensor) => {
-      const ts = sensor.current_at;
-      const utcTs = ts.endsWith('Z') || ts.includes('+') || ts.includes('-', 10) ? ts : ts + 'Z';
-      return new Date(utcTs).getTime();
-    })
-    .filter((value) => !Number.isNaN(value));
-  if (!times.length) return '\u2014';
-  return relativeTime(Math.max(...times));
-}
 
 export function phaseTarget(status, kind, history) {
   // Les cibles de phase sont exposees via l'historique (consigne superposee).

@@ -122,6 +122,8 @@ def _cycle_payload(
         if phase:
             phase_name = phase.name
             phase_order = phase.order
+    status_val = cycle.status.value if hasattr(cycle.status, "value") else str(cycle.status)
+    status_labels = {"preparing": "Préparation", "running": "En cours", "paused": "En pause", "completed": "Terminé", "failed": "Échec", "cancelled": "Annulé"}
     return DomotiqueCurrentCycleResponse(
         id=cycle.id,
         profile_id=cycle.profile_id,
@@ -129,7 +131,8 @@ def _cycle_payload(
         name=cycle.name,
         product=cycle.product,
         casing_size=cycle.casing_size,
-        status=cycle.status.value if hasattr(cycle.status, "value") else str(cycle.status),
+        status=status_val,
+        status_label=status_labels.get(status_val, status_val),
         current_phase_id=cycle.current_phase_id,
         current_phase_name=phase_name,
         current_phase_order=phase_order,
@@ -720,13 +723,11 @@ def _cycle_full_payload(cycle: DomotiqueCycle, profile: DomotiqueProfile | None)
         "error": "Erreur",
     }
     status = cycle.status.value if hasattr(cycle.status, "value") else str(cycle.status)
-    return DomotiqueCycleResponse(
-        **base.model_dump(),
-        profile_code=profile.code if profile else None,
-        status_label=labels.get(status, status),
-        created_at=cycle.created_at,
-    )
-
+    payload = base.model_dump()
+    payload["profile_code"] = profile.code if profile else None
+    payload["status_label"] = labels.get(status, status)
+    payload["created_at"] = cycle.created_at
+    return DomotiqueCycleResponse(**payload)
 
 @router.get("/cycle", response_model=DomotiqueCycleResponse | None)
 async def get_cycle(

@@ -53,6 +53,7 @@ class DomotiqueCurrentCycleResponse(BaseModel):
     product: Optional[str] = None
     casing_size: Optional[str] = None
     status: str
+    status_label: Optional[str] = None
     current_phase_id: Optional[int] = None
     current_phase_name: Optional[str] = None
     current_phase_order: Optional[int] = None

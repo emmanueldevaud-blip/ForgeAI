@@ -16,7 +16,7 @@ import { DomotiqueConfigPage } from './DomotiqueConfigPage.js?v=10';
 import { renderErrorState } from '../components/DataState.js';
 import { TABS, CYCLE_STATUS_LABELS, OUTPUT_ROLES, EXIT_CONDITION_LABELS, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotique/domotiqueShared.js?v=3';
 import { lineChart, outputsChart } from './domotique/domotiqueCharts.js?v=4';
-import { statusStrip, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=14';
+import { phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=14';
 
 const POLL_INTERVAL_MS = 30000;
 
@@ -183,9 +183,6 @@ export class DomotiquePage {
         `).join('')}
       </div>
 
-      <div class="domo-status-strip" role="status">
-        ${statusStrip(status)}
-      </div>
       ${this.actionMessage ? `<div class="domo-flash">${escapeHtml(this.actionMessage)}</div>` : ''}
       <div data-domo-view>${this._viewContent(status)}</div>`;
     if (this.view === 'config' && this.configPage) {

@@ -1,8 +1,8 @@
-/* Service worker ForgeAI : notifications Web Push (telephone) + cache statique. */
+﻿/* Service worker ForgeAI : notifications Web Push (telephone) + cache statique. */
 
-/* Cache strictement limite aux ressources statiques (CSS/JS/icônes).
+/* Cache strictement limite aux ressources statiques (CSS/JS/icÃ´nes).
    Jamais l'API ni les pages HTML : aucune donnee utilisateur en cache. */
-const STATIC_CACHE = 'forgeai-static-v102';
+const STATIC_CACHE = 'forgeai-static-v103';
 const STATIC_PREFIXES = ['/css/', '/js/', '/icons/'];
 
 self.addEventListener('install', event => {
@@ -97,3 +97,4 @@ self.addEventListener('notificationclick', event => {
     })
   );
 });
+

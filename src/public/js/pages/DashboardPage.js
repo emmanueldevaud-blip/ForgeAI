@@ -12,9 +12,10 @@ const MODULE_META = {
   volunteers: { label: 'Volontaires', icon: 'users', color: 'success', route: '/volunteers' },
   administratif: { label: 'Administratif', icon: 'clipboard', color: 'primary', route: '/administratif' },
   community_manager: { label: 'Community Manager', icon: 'megaphone', color: 'info', route: '/community-manager' },
+  domotique: { label: 'Domotique', icon: 'cpu', color: 'primary', route: '/domotique/dashboard' },
 };
 
-const MODULE_ORDER = ['housing', 'maintenance', 'agenda', 'equipment', 'buildings', 'sport', 'volunteers', 'administratif', 'community_manager'];
+const MODULE_ORDER = ['housing', 'maintenance', 'domotique', 'agenda', 'equipment', 'buildings', 'sport', 'volunteers', 'administratif', 'community_manager'];
 
 const SECTION_EXCLUDED = {
   housing: ['housing.free'],
@@ -55,6 +56,9 @@ const VALUE_KEYS = {
   'community_manager.published_30d': 'published_30d',
   'community_manager.publish_failures': 'publish_failures',
   'community_manager.calendar_gaps': 'calendar_gaps',
+  'domotique.connection': 'connected',
+  'domotique.temperature': 'temperature',
+  'domotique.cycle': 'cycle_name',
 };
 
 const ALERT_RULES = [
@@ -72,6 +76,9 @@ const ALERT_RULES = [
 function formatValue(value, widgetId) {
   if (value === null || value === undefined) return '-';
   if (widgetId === 'housing.occupancy_rate') return `${value} %`;
+  if (widgetId === 'domotique.temperature') return typeof value === 'number' ? `${value.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} °C` : value;
+  if (widgetId === 'domotique.connection') return value ? 'Connecté' : 'Hors ligne';
+  if (widgetId === 'domotique.cycle') return value || 'Aucun cycle';
   if (typeof value === 'number' && value >= 1000) return value.toLocaleString('fr-FR');
   return value;
 }

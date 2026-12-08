@@ -320,6 +320,66 @@ def _get_community_manager_stats():
     return loader
 
 
+def _get_domotique_stats():
+    async def loader(db):
+        from sqlalchemy import select, desc
+        from app.models.domotique import (
+            DomotiqueDevice,
+            DomotiqueSensor,
+            DomotiqueSensorType,
+            DomotiqueCycle,
+            DomotiqueCycleStatus,
+            DomotiqueEvent,
+        )
+        from app.services.domotique.devices import is_device_stale
+
+        device = (await db.execute(
+            select(DomotiqueDevice).order_by(DomotiqueDevice.id).limit(1)
+        )).scalar_one_or_none()
+
+        data = {
+            "connected": False,
+            "stale": False,
+            "temperature": None,
+            "humidity": None,
+            "cycle_active": False,
+            "cycle_status": None,
+            "cycle_name": None,
+            "alerts": 0,
+        }
+        if not device:
+            return data
+
+        data["connected"] = device.status.value == "online"
+        data["stale"] = is_device_stale(device)
+
+        sensors = (await db.execute(
+            select(DomotiqueSensor).where(DomotiqueSensor.device_id == device.id)
+        )).scalars().all()
+        for sensor in sensors:
+            if sensor.type == DomotiqueSensorType.temperature and data["temperature"] is None:
+                data["temperature"] = sensor.last_corrected_value if sensor.last_corrected_value is not None else sensor.last_value
+            if sensor.type == DomotiqueSensorType.humidity and data["humidity"] is None:
+                data["humidity"] = sensor.last_corrected_value if sensor.last_corrected_value is not None else sensor.last_value
+
+        cycle = (await db.execute(
+            select(DomotiqueCycle).where(
+                DomotiqueCycle.status.in_([DomotiqueCycleStatus.running, DomotiqueCycleStatus.paused, DomotiqueCycleStatus.preparing])
+            ).order_by(desc(DomotiqueCycle.id)).limit(1)
+        )).scalar_one_or_none()
+        if cycle:
+            data["cycle_active"] = cycle.status in (DomotiqueCycleStatus.running, DomotiqueCycleStatus.paused)
+            data["cycle_status"] = cycle.status.value
+            data["cycle_name"] = cycle.name
+
+        alerts = (await db.execute(
+            select(DomotiqueEvent.id).where(DomotiqueEvent.level.in_(["warning", "error"])).order_by(desc(DomotiqueEvent.created_at)).limit(20)
+        )).scalars().all()
+        data["alerts"] = len(alerts)
+        return data
+    return loader
+
+
 MODULE_WIDGETS = [
     # ---- Bâtiments ----
     WidgetDefinition(
@@ -676,6 +736,47 @@ MODULE_WIDGETS = [
         link="/community-manager",
         icon="megaphone",
     ),
+    # ---- Domotique ----
+    WidgetDefinition(
+        id="domotique.connection",
+        module="domotique",
+        title="Cave / Domotique",
+        description="Connexion du Raspberry et état du module",
+        permission="domotique.view",
+        widget_type="alert",
+        width="sm",
+        order=0,
+        data_loader=_get_domotique_stats(),
+        link="/domotique",
+        icon="cpu",
+    ),
+    WidgetDefinition(
+        id="domotique.temperature",
+        module="domotique",
+        title="Température cave",
+        description="Dernière température relevée",
+        permission="domotique.view",
+        widget_type="counter",
+        width="sm",
+        order=1,
+        data_loader=_get_domotique_stats(),
+        link="/domotique",
+        icon="thermometer",
+    ),
+    WidgetDefinition(
+        id="domotique.cycle",
+        module="domotique",
+        title="Cycle en cours",
+        description="Cycle de séchage actif",
+        permission="domotique.view",
+        widget_type="counter",
+        width="sm",
+        order=2,
+        data_loader=_get_domotique_stats(),
+        link="/domotique",
+        icon="activity",
+    ),
+
 ]
 
 

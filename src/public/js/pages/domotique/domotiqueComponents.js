@@ -45,44 +45,45 @@ export function phaseTarget(status, kind, history) {
   return history.target_humidity;
 }
 
-export function metricCard(title, cssClass, sensor, unit, target) {
-    const corrected = sensor && sensor.corrected_value != null ? sensor.corrected_value : null;
-    const raw = sensor && sensor.current_value != null ? sensor.current_value : null;
-    const shown = corrected ?? raw;
-    const value = shown != null ? num(shown) : '—';
-    const min = this.history?.min?.[sensor?.key];
-    const max = this.history?.max?.[sensor?.key];
-    const trend = this.history?.trend?.[sensor?.key];
-    const targetLabel = target != null ? `Cible ${num(target)} ${unit}` : 'Aucune consigne active';
-    const trendLabel = trend == null || Math.abs(trend) < 0.05
-      ? 'stable'
-      : trend > 0 ? `↗ +${num(trend)}` : `↘ ${num(trend)}`;
-    return `
+export function metricCard(title, cssClass, sensor, unit, target, history) {
+  const corrected = sensor && sensor.corrected_value != null ? sensor.corrected_value : null;
+  const raw = sensor && sensor.current_value != null ? sensor.current_value : null;
+  const shown = corrected ?? raw;
+  const value = shown != null ? num(shown) : '\u2014';
+  const min = history?.min?.[sensor?.key];
+  const max = history?.max?.[sensor?.key];
+  const trend = history?.trend?.[sensor?.key];
+  const targetLabel = target != null ? `Cible ${num(target)} ${unit}` : 'Aucune consigne active';
+  const trendLabel = trend == null || Math.abs(trend) < 0.05
+    ? 'stable'
+    : trend > 0 ? `\u2197 +${num(trend)}` : `\u2198 ${num(trend)}`;
+  return `
       <section class="card domo-card ${cssClass}">
-        <div class="card-header"><div><span class="domo-eyebrow">MESURE</span><h2>${title}</h2></div></div>
+        <div class="card-header"><div><span class="domo-eyebrow">MESURE</span><h2>${escapeHtml(title)}</h2></div></div>
         <div class="card-body">
-          <div class="domo-big">${value}<small>${unit}</small></div>
+          <div class="domo-big">${value}<small>${escapeHtml(unit)}</small></div>
           <div class="domo-target">${escapeHtml(targetLabel)}</div>
           <div class="domo-range">
-            <span>Min <strong>${min != null ? num(min) : '—'}</strong></span>
-            <span>Max <strong>${max != null ? num(max) : '—'}</strong></span>
-            <span>Tendance <strong>${trendLabel}</strong></span>
+            <span>Min <strong>${min != null ? num(min) : '\u2014'}</strong></span>
+            <span>Max <strong>${max != null ? num(max) : '\u2014'}</strong></span>
+            <span>Tendance <strong>${escapeHtml(trendLabel)}</strong></span>
           </div>
-          ${metricMeta(sensor)}
+          ${metricMeta(sensor, history)}
         </div>
       </section>`;
-  }
+}
 
-export function metricMeta(sensor) {
-    if (!sensor || !sensor.current_at) return '<small class="text-muted">Aucune donnée</small>';
-    let text = `Relevé ${relativeTime(this._parseUTC(sensor.current_at))}`;
-    const corrected = sensor.corrected_value != null ? sensor.corrected_value : null;
-    const raw = sensor.current_value != null ? sensor.current_value : null;
-    if (corrected != null && raw != null && Math.abs(corrected - raw) >= 0.05) {
-      text += ` · Mesure brute ${num(raw)} ${sensor.unit}`;
-    }
-    return `<small class="text-muted" data-live-meta>${text}</small>`;
+export function metricMeta(sensor, history) {
+  if (!sensor) return '<p class="text-muted" data-live-meta>Capteur indisponible.</p>';
+  if (!sensor.current_at && sensor.current_value == null) return '<p class="text-muted" data-live-meta>Capteur indisponible.</p>';
+  const corrected = sensor.corrected_value != null ? sensor.corrected_value : null;
+  const raw = sensor.current_value != null ? sensor.current_value : null;
+  let text = sensor.current_at ? `Relevé ${relativeTime(sensor.current_at)}` : 'Aucune donnée';
+  if (corrected != null && raw != null && Math.abs(corrected - raw) >= 0.05) {
+    text += ` · Mesure brute ${num(raw)} ${sensor.unit || ''}`.trim();
   }
+  return `<p class="text-muted" data-live-meta>${escapeHtml(text)}</p>`;
+}
 
 export function chartCard(title, body) {
     return `

@@ -100,8 +100,9 @@ async def find_or_create_occupant(db: AsyncSession, raw_label: str) -> list[Occu
 
 def parse_room_label(label: str) -> tuple[str, int] | None:
     """Map Excel column label to (housing_name, room_index)."""
-    label = norm(label)
-    
+    raw = str(label or "").strip()
+    n = norm(raw)
+
     mapping = {
         "les sentiers chambre 1": ("Les Sentiers", 0),
         "les sentiers chambre 2": ("Les Sentiers", 1),
@@ -112,8 +113,28 @@ def parse_room_label(label: str) -> tuple[str, int] | None:
         "le pariou chambre 1": ("Le Pariou", 0),
         "le sancy chambre 1": ("Le Sancy", 0),
     }
-    return mapping.get(label)
+    if n in mapping:
+        return mapping[n]
 
+    # Fallback tolérant: "<nom logement> chambre N"
+    m2 = re.search(r"^(.*?)(?:\s+chambre\s*(\d+))$", n)
+    if m2:
+        name = m2.group(1).strip()
+        idx = max(int(m2.group(2)) - 1, 0)
+    else:
+        name = n
+        idx = 0
+    known = {
+        "les sentiers": "Les Sentiers",
+        "le puy de dome": "Le Puy de Dôme",
+        "les sources": "Les Sources",
+        "le pariou": "Le Pariou",
+        "le sancy": "Le Sancy",
+    }
+    for k, v in known.items():
+        if name == k or name.startswith(k + " ") or k in name:
+            return (v, idx)
+    return None
 
 async def get_housing_by_name(db: AsyncSession, name: str) -> Housing | None:
     stmt = select(Housing).join(Room, Room.id == Housing.room_id).join(Building, Building.id == Room.building_id).where(
@@ -186,7 +207,9 @@ async def analyze_import(
             room_mapping[idx] = (housing_name, room_index, label)
     
     if not room_mapping:
-        raise ValueError("Aucune colonne chambre reconnue")
+        labels = [str(h).strip() for _, h in room_cols if str(h).strip()]
+        preview = ", ".join(labels[:12])
+        raise ValueError(f"Aucune colonne chambre reconnue. Colonnes détectées: {preview}")
     
     # Parse all rows, group consecutive nights by (occupant, housing, room_index)
     raw_rows = list(ws.iter_rows(min_row=2, values_only=True))

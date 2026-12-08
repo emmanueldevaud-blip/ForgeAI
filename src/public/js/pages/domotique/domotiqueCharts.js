@@ -1,4 +1,4 @@
-﻿import { escapeHtml, num } from './domotiqueShared.js';
+import { escapeHtml, num } from './domotiqueShared.js';
 
 function parseUTCms(value) {
   if (!value) return NaN;
@@ -94,4 +94,4 @@ export function outputsChart(seriesList, history) {
       <svg class="domo-chart domo-chart--outputs" viewBox="0 0 ${width} ${height}" role="img" aria-label="État des sorties">${lanes.join('')}</svg>
       <div class="domo-chart-labels"><span>${firstLabel}</span><span>haut = ON · bas = OFF</span><span>${lastLabel}</span></div>
     </div>`;
-}
+}

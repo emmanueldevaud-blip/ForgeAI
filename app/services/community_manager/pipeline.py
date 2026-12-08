@@ -51,7 +51,7 @@ def checklist(pub: SportPublication) -> list[str]:
         reasons.append("texte manquant")
     if not (pub.hashtags or "").strip():
         reasons.append("hashtags manquants")
-    has_media = bool(pub.photo_id) or bool(pub.carousel_media_ids) or bool(pub.slide_photo_ids)
+    has_media = bool(pub.photo_id) or bool(getattr(pub, 'carousel_media_ids', None)) or bool(getattr(pub, 'slide_photo_ids', None))
     is_card = (pub.visual_type or "") == "card"
     if not has_media and not is_card:
         reasons.append("média manquant")
@@ -140,7 +140,7 @@ class CommunityManagerPipeline:
         return pub
 
     async def _ensure_media(self, studio: Any, pub: SportPublication) -> None:
-        if pub.photo_id or pub.carousel_media_ids or pub.slide_photo_ids or (pub.visual_type or "") == "card":
+        if pub.photo_id or getattr(pub, 'carousel_media_ids', None) or getattr(pub, 'slide_photo_ids', None) or (pub.visual_type or "") == "card":
             return
         if not pub.activity_id:
             return
@@ -153,7 +153,8 @@ class CommunityManagerPipeline:
         if not photo_id:
             return
         pub.photo_id = int(photo_id)
-        pub.carousel_media_ids = [int(photo_id)]
+        if hasattr(pub, 'carousel_media_ids'):
+            pub.carousel_media_ids = [int(photo_id)]
         # also set editorial default for the chosen media
         try:
             from app.services.sport_publications import SportPublicationService

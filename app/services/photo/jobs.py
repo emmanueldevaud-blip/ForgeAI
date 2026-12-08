@@ -96,11 +96,38 @@ async def enqueue_job(
         available_at=_utcnow() - timedelta(seconds=1),
     )
     db.add(job)
-    if commit:
-        await db.commit()
-        await db.refresh(job)
-    else:
-        await db.flush()
+    try:
+        if commit:
+            await db.commit()
+            await db.refresh(job)
+        else:
+            await db.flush()
+    except IntegrityError:
+        if commit:
+            await db.rollback()
+        else:
+            # L'appelant possède la transaction; il doit décider.
+            raise
+        # Idempotence DB-side (si contrainte unique active): retourner le job actif existant.
+        pub_id = payload.get("publication_id") if isinstance(payload, dict) else None
+        if pub_id is not None:
+            existing = await db.execute(
+                select(PhotoJob)
+                .where(
+                    PhotoJob.type == type,
+                    PhotoJob.status.in_(("pending", "running")),
+                )
+                .order_by(PhotoJob.created_at.desc())
+                .limit(50)
+            )
+            for row in existing.scalars().all():
+                pld = row.payload_json if isinstance(row.payload_json, dict) else {}
+                if str(pld.get("publication_id")) == str(pub_id):
+                    return row
+        existing = await find_active_job(db, type=type, photo_id=photo_id)
+        if existing is not None:
+            return existing
+        raise
     return job
 
 

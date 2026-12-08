@@ -6040,6 +6040,7 @@
 
 /* Domotique */
 .domo-page { display: flex; flex-direction: column; gap: var(--spacing-5); max-width: 1440px; }
+.domo-page [data-domo-view] { display: flex; flex-direction: column; gap: var(--spacing-5); }
 .domo-header { align-items: flex-end; }
 .domo-kicker, .domo-eyebrow { display: block; color: var(--color-primary); font-size: 0.68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .domo-kicker { margin-bottom: var(--spacing-2); }

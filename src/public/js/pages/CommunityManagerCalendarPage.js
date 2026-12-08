@@ -4,6 +4,7 @@
  */
 import { api } from '../services/api.js';
 import { authStore } from '../stores/auth.js';
+import { confirmModal } from '../components/Modal.js';
 import {
   getMonthCalendar,
   getWeekCalendar,
@@ -280,7 +281,14 @@ export class CommunityManagerCalendarPage {
   }
 
   async _deleteEntry(entryId) {
-    if (!confirm('Supprimer cet élément du calendrier ?')) return;
+    const ok = await confirmModal({
+      title: "Supprimer l'élément",
+      message: "Supprimer cet élément du calendrier ?",
+      confirmLabel: 'Supprimer',
+      cancelLabel: 'Annuler',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await deleteCommunityManagerCalendarEntry(entryId);
       this.selectedEntry = null;
@@ -386,7 +394,14 @@ export class CommunityManagerCalendarPage {
   }
 
   async _deleteDraft(draftId) {
-    if (!confirm(`Supprimer le brouillon #${draftId} ?`)) return;
+    const ok = await confirmModal({
+      title: 'Supprimer le brouillon',
+      message: `Supprimer le brouillon #${draftId} ?`,
+      confirmLabel: 'Supprimer',
+      cancelLabel: 'Annuler',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await deleteStudioDraft(draftId);
       this.drafts = (this.drafts || []).filter((d) => d.id !== draftId);

@@ -1,4 +1,5 @@
 import { getSportHealth } from '../services/sportApi.js?v=21';
+import { renderLoadingState, renderErrorState } from '../components/DataState.js';
 
 const PERIODS = [
   { value: 7, label: '7 jours' },
@@ -63,8 +64,8 @@ export class SportHealthPage {
           ${PERIODS.map(item => `<button class="btn btn-sm ${item.value === this.period ? 'btn-primary' : 'btn-secondary'}" data-period="${item.value}" aria-pressed="${item.value === this.period}">${item.label}</button>`).join('')}
         </div>
       </div>
-      ${this.error ? '<div class="card" role="alert"><div class="card-body">Impossible de charger les données de santé.</div></div>' : ''}
-      ${!this.error && this.loading && !this.data ? '<div class="card"><div class="card-body">Chargement…</div></div>' : ''}
+      ${this.error ? `<div class="card"><div class="card-body">${renderErrorState('Impossible de charger les données de santé.')}</div></div>` : ''}
+      ${!this.error && this.loading && !this.data ? `<div class="card"><div class="card-body">${renderLoadingState('Chargement…')}</div></div>` : ''}
       ${!this.error && hasData ? `
         <section class="sport-summary-grid" aria-label="Résumé de la période">
           ${this._statCard('FC repos (moy.)', this._format('heart_rate', summary.resting_hr_avg))}

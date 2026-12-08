@@ -211,7 +211,39 @@ export class AppShell {
   }
 
   _handleSearch(query) {
-    console.log('Recherche:', query);
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return;
+
+    const flatten = (items, out = []) => {
+      for (const item of items || []) {
+        out.push(item);
+        if (Array.isArray(item.children)) flatten(item.children, out);
+      }
+      return out;
+    };
+
+    const items = flatten(this.sidebar?.navigation || []);
+    const match = items.find((item) => {
+      const hay = `${item.name || ''} ${item.code || ''} ${item.route_path || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (match?.route_path) {
+      this.router.navigate(match.route_path);
+      return;
+    }
+
+    // Fallback: quelques routes communes
+    const fallbacks = [
+      { k: ['photo', 'photos', 'média', 'media'], path: '/photos' },
+      { k: ['publier', 'publisher', 'publication', 'story', 'reel'], path: '/publisher' },
+      { k: ['calendrier', 'community', 'cm'], path: '/community-manager/calendar' },
+      { k: ['sport', 'garmin', 'activité'], path: '/sport' },
+      { k: ['utilisateur', 'users'], path: '/administration/users' },
+      { k: ['paramètre', 'settings', 'réglage'], path: '/settings' },
+    ];
+    const fb = fallbacks.find((f) => f.k.some((k) => q.includes(k) || k.includes(q)));
+    if (fb) this.router.navigate(fb.path);
   }
 
   async _handleLogout() {

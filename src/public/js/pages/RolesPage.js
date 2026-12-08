@@ -3,6 +3,8 @@ import { Table } from '../components/Table.js';
 import { UserFilters } from '../components/UserFilters.js';
 import { UserModal } from '../components/UserModal.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
+import { toast as sharedToast } from '../components/Toast.js';
+import { renderLoadingState, renderErrorState } from '../components/DataState.js';
 
 import {
   listRolesAdmin,
@@ -737,62 +739,7 @@ export class RolesPage {
     message,
     type = 'info'
   ) {
-    const toast =
-      document.createElement('div');
-
-    toast.className =
-      `toast toast--${type}`;
-
-    toast.textContent = message;
-
-    toast.setAttribute(
-      'role',
-      'alert'
-    );
-
-    toast.setAttribute(
-      'aria-live',
-      'polite'
-    );
-
-    let container =
-      document.getElementById(
-        'toast-container'
-      );
-
-    if (!container) {
-      container =
-        document.createElement('div');
-
-      container.id =
-        'toast-container';
-
-      container.className =
-        'toast-container';
-
-      document.body.appendChild(
-        container
-      );
-    }
-
-    container.appendChild(toast);
-
-    requestAnimationFrame(() => {
-      toast.classList.add(
-        'toast--visible'
-      );
-    });
-
-    setTimeout(() => {
-      toast.classList.remove(
-        'toast--visible'
-      );
-
-      setTimeout(() => {
-        toast.remove();
-      }, 300);
-
-    }, 3000);
+    sharedToast.show(message, type, 3000);
   }
 
   renderTableState() {
@@ -856,77 +803,14 @@ export class RolesPage {
     }
 
     if (this.loading) {
-      tableContainer.innerHTML = `
-        <div class="table-loading">
-          <div class="spinner"></div>
-          <p>Chargement...</p>
-        </div>
-      `;
+      tableContainer.innerHTML = renderLoadingState('Chargement des rôles...');
 
       return;
     }
 
-    if (this.error) {
-      tableContainer.innerHTML = `
-        <div class="table-error">
-
-          <svg width="48"
-               height="48"
-               viewBox="0 0 24 24"
-               fill="none"
-               stroke="currentColor"
-               stroke-width="2">
-
-            <circle
-              cx="12"
-              cy="12"
-              r="10">
-            </circle>
-
-            <line
-              x1="12"
-              y1="8"
-              x2="12"
-              y2="12">
-            </line>
-
-            <line
-              x1="12"
-              y1="16"
-              x2="12.01"
-              y2="16">
-            </line>
-
-          </svg>
-
-          <h3>Erreur</h3>
-
-          <p>
-            ${this._escapeHtml(
-              this.error
-            )}
-          </p>
-
-          <button
-            class="btn btn-primary"
-            data-action="retry">
-
-            Réessayer
-
-          </button>
-
-        </div>
-      `;
-
-      tableContainer
-        .querySelector(
-          '[data-action="retry"]'
-        )
-        ?.addEventListener(
-          'click',
-          () => this.loadRoles()
-        );
-
+        if (this.error) {
+      tableContainer.innerHTML = renderErrorState(this.error, 'Réessayer');
+      tableContainer.querySelector('[data-action="retry"], [data-retry]')?.addEventListener('click', () => this.loadRoles());
       return;
     }
 

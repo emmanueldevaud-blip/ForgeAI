@@ -1,6 +1,8 @@
 import { Table } from '../components/Table.js';
 import { authStore } from '../stores/auth.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
+import { toast as sharedToast } from '../components/Toast.js';
+import { confirmModal } from '../components/Modal.js';
 import {
   listEquipments,
   getEquipment,
@@ -580,7 +582,7 @@ export class EquipmentPage {
       }
 
       if (!data.name || !data.room_id) {
-        alert('Les champs Désignation et Pièce sont obligatoires');
+        this._showToast('Les champs Désignation et Pièce sont obligatoires', 'error');
         return;
       }
 
@@ -594,7 +596,7 @@ export class EquipmentPage {
         this._loadDataForView();
         this._showToast(isEdit ? 'Équipement modifié' : 'Équipement créé');
       } catch (error) {
-        alert(error.message || 'Erreur lors de la sauvegarde');
+        this._showToast(error.message || 'Erreur lors de la sauvegarde', 'error');
       }
     });
   }
@@ -677,7 +679,7 @@ export class EquipmentPage {
       };
 
       if (!data.name) {
-        alert('Le champ Nom est obligatoire');
+        this._showToast('Le champ Nom est obligatoire', 'error');
         return;
       }
 
@@ -696,19 +698,26 @@ export class EquipmentPage {
         this._loadDataForView();
         this._showToast(isEdit ? 'Type modifié' : 'Type créé');
       } catch (error) {
-        alert(error.message || 'Erreur lors de la sauvegarde');
+        this._showToast(error.message || 'Erreur lors de la sauvegarde', 'error');
       }
     });
   }
 
   async _deactivate(item) {
-    if (!confirm(`Désactiver l'équipement "${item.reference}" ?`)) return;
+          const ok = await confirmModal({
+        title: "Désactiver l'équipement",
+        message: `Désactiver l'équipement "${item.reference}" ?`,
+        confirmLabel: 'Désactiver',
+        cancelLabel: 'Annuler',
+        danger: true,
+      });
+      if (!ok) return;
     try {
       await deactivateEquipment(item.id);
       this._loadDataForView();
       this._showToast('Équipement désactivé');
     } catch (error) {
-      alert(error.message || 'Erreur lors de la désactivation');
+      this._showToast(error.message || 'Erreur lors de la désactivation', 'error');
     }
   }
 
@@ -733,11 +742,7 @@ export class EquipmentPage {
   }
 
   _showToast(message, type = 'success') {
-    const toast = document.createElement('div');
-    toast.className = `toast toast-${type}`;
-    toast.textContent = message;
-    document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 3000);
+    sharedToast.show(message, type, 3000);
   }
 
   _updateButtonVisibility() {

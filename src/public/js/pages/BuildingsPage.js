@@ -1,6 +1,8 @@
 import { authStore } from '../stores/auth.js';
 import { Table } from '../components/Table.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
+import { toast as sharedToast } from '../components/Toast.js';
+import { renderLoadingState, renderErrorState } from '../components/DataState.js';
 import {
   listSites,
   createSite,
@@ -675,13 +677,13 @@ export class BuildingsPage {
     if (!container) return;
 
     if (this.loading) {
-      container.innerHTML = '<div class="table-loading"><div class="spinner"></div><p>Chargement...</p></div>';
+      container.innerHTML = renderLoadingState('Chargement des bâtiments...');
       return;
     }
 
-    if (this.error) {
-       container.innerHTML = '<div class="table-error" role="alert"><h3>Chargement impossible</h3><p>Les données des bâtiments ne sont pas disponibles pour le moment.</p><button class="btn btn-primary" data-action="retry">Réessayer</button></div>';
-      container.querySelector('[data-action="retry"]')?.addEventListener('click', () => this.loadData());
+        if (this.error) {
+      container.innerHTML = renderErrorState('Les données des bâtiments ne sont pas disponibles pour le moment.', 'Réessayer');
+      container.querySelector('[data-action="retry"], [data-retry]')?.addEventListener('click', () => this.loadData());
       return;
     }
 
@@ -732,23 +734,7 @@ export class BuildingsPage {
   _updateButtonVisibility() {}
 
   showToast(message, type = 'info') {
-    const toast = document.createElement('div');
-    toast.className = `toast toast--${type}`;
-    toast.textContent = message;
-    toast.setAttribute('role', 'alert');
-    let container = document.getElementById('toast-container');
-    if (!container) {
-      container = document.createElement('div');
-      container.id = 'toast-container';
-      container.className = 'toast-container';
-      document.body.appendChild(container);
-    }
-    container.appendChild(toast);
-    requestAnimationFrame(() => toast.classList.add('toast--visible'));
-    setTimeout(() => {
-      toast.classList.remove('toast--visible');
-      setTimeout(() => toast.remove(), 300);
-    }, 3000);
+    sharedToast.show(message, type, 3000);
   }
 
   mount(container) {

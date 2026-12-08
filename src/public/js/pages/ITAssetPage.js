@@ -1,6 +1,7 @@
 import { Table } from '../components/Table.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { authStore } from '../stores/auth.js';
+import { toast as sharedToast } from '../components/Toast.js';
 import { listRooms } from '../services/buildingsApi.js';
 import {
   listItAssets,
@@ -1449,7 +1450,7 @@ export class ITAssetPage {
       data.wol_enabled = fd.get('wol_enabled') === 'on';
       if (isEdit) data.is_active = fd.get('is_active') === 'on';
       if (!data.name || !data.asset_type || !data.room_id) {
-        alert('Les champs Nom, Type et Salle sont obligatoires');
+        this._showToast('Les champs Nom, Type et Salle sont obligatoires', 'error');
         return;
       }
       try {
@@ -1462,7 +1463,7 @@ export class ITAssetPage {
         this._showToast(isEdit ? 'Asset mis à jour' : 'Asset créé');
         await this.loadAssets();
       } catch (e) {
-        alert(e.message || 'Erreur lors de l\'enregistrement');
+        this._showToast(e.message || "Erreur lors de l'enregistrement", 'error');
       }
     });
   }
@@ -1553,7 +1554,7 @@ export class ITAssetPage {
       data.is_active = fd.get('is_active') === 'on';
       data.snmp_enabled = fd.get('snmp_enabled') === 'on';
       if (!data.name || !data.cidr) {
-        alert('Les champs Nom et CIDR sont obligatoires');
+        this._showToast('Les champs Nom et CIDR sont obligatoires', 'error');
         return;
       }
       try {
@@ -1567,7 +1568,7 @@ export class ITAssetPage {
         await this.loadNetworkRanges();
         this.render();
       } catch (e) {
-        alert(e.message || 'Erreur lors de l\'enregistrement');
+        this._showToast(e.message || "Erreur lors de l'enregistrement", 'error');
       }
     });
   }
@@ -1672,11 +1673,8 @@ export class ITAssetPage {
   }
 
   _showToast(message, variant = 'success') {
-    const toast = document.createElement('div');
-    toast.className = `toast toast-${variant}`;
-    toast.textContent = message;
-    document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 3000);
+    const map = { success: 'success', error: 'error', warning: 'warning', info: 'info' };
+    sharedToast.show(message, map[variant] || variant || 'info', 3000);
   }
 
   _escape(text) {

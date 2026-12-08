@@ -1,5 +1,8 @@
 import { authStore } from '../stores/auth.js';
 import { modulesApi } from '../services/api.js';
+import { toast as sharedToast } from '../components/Toast.js';
+import { renderLoadingState, renderErrorState } from '../components/DataState.js';
+import { notifyError } from '../utils/uiError.js';
 
 const STATUS_META = {
   active: { label: 'Actif', className: 'status-badge active' },
@@ -35,7 +38,7 @@ export class ModulesPage {
       const response = await modulesApi.get('');
       this.modules = response.modules || [];
     } catch (error) {
-      console.error('Erreur chargement modules:', error);
+      notifyError(error, 'Erreur chargement des modules');
       this.error = error.message || 'Erreur lors du chargement des modules';
       this.modules = [];
     } finally {
@@ -122,26 +125,7 @@ export class ModulesPage {
   }
 
   showToast(message, type = 'info') {
-    const toast = document.createElement('div');
-    toast.className = `toast toast--${type}`;
-    toast.textContent = message;
-    toast.setAttribute('role', 'alert');
-    toast.setAttribute('aria-live', 'polite');
-
-    let container = document.getElementById('toast-container');
-    if (!container) {
-      container = document.createElement('div');
-      container.id = 'toast-container';
-      container.className = 'toast-container';
-      document.body.appendChild(container);
-    }
-
-    container.appendChild(toast);
-    requestAnimationFrame(() => toast.classList.add('toast--visible'));
-    setTimeout(() => {
-      toast.classList.remove('toast--visible');
-      setTimeout(() => toast.remove(), 300);
-    }, 3000);
+    sharedToast.show(message, type, 3000);
   }
 
   renderModules() {
@@ -149,12 +133,7 @@ export class ModulesPage {
     if (!container) return;
 
     if (this.loading) {
-      container.innerHTML = `
-        <div class="table-loading">
-          <div class="spinner"></div>
-          <p>Chargement...</p>
-        </div>
-      `;
+      container.innerHTML = renderLoadingState('Chargement des modules...');
       return;
     }
 

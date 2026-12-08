@@ -1,6 +1,7 @@
 import { authStore } from '../stores/auth.js';
 import { Table } from '../components/Table.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
+import { toast as sharedToast } from '../components/Toast.js';
 import {
   listUsageTypes,
   createUsageType,
@@ -460,23 +461,7 @@ export class BuildingRefsPage {
   }
 
   showToast(message, type = 'info') {
-    const toast = document.createElement('div');
-    toast.className = `toast toast--${type}`;
-    toast.textContent = message;
-    toast.setAttribute('role', 'alert');
-    let container = document.getElementById('toast-container');
-    if (!container) {
-      container = document.createElement('div');
-      container.id = 'toast-container';
-      container.className = 'toast-container';
-      document.body.appendChild(container);
-    }
-    container.appendChild(toast);
-    requestAnimationFrame(() => toast.classList.add('toast--visible'));
-    setTimeout(() => {
-      toast.classList.remove('toast--visible');
-      setTimeout(() => toast.remove(), 300);
-    }, 3000);
+    sharedToast.show(message, type, 3000);
   }
 
   _escapeHtml(text) {

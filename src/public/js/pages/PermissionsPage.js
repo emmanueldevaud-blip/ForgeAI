@@ -3,6 +3,8 @@ import { Table } from '../components/Table.js';
 import { UserFilters } from '../components/UserFilters.js';
 import { UserModal } from '../components/UserModal.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
+import { toast as sharedToast } from '../components/Toast.js';
+import { renderLoadingState, renderErrorState } from '../components/DataState.js';
 import {
   listPermissions,
   createPermission,
@@ -460,62 +462,7 @@ export class PermissionsPage {
     message,
     type = 'info'
   ) {
-    const toast =
-      document.createElement('div');
-
-    toast.className =
-      `toast toast--${type}`;
-
-    toast.textContent =
-      message;
-
-    toast.setAttribute(
-      'role',
-      'alert'
-    );
-
-    toast.setAttribute(
-      'aria-live',
-      'polite'
-    );
-
-    let container =
-      document.getElementById(
-        'toast-container'
-      );
-
-    if (!container) {
-      container =
-        document.createElement('div');
-
-      container.id =
-        'toast-container';
-
-      container.className =
-        'toast-container';
-
-      document.body.appendChild(
-        container
-      );
-    }
-
-    container.appendChild(toast);
-
-    requestAnimationFrame(() => {
-      toast.classList.add(
-        'toast--visible'
-      );
-    });
-
-    setTimeout(() => {
-      toast.classList.remove(
-        'toast--visible'
-      );
-
-      setTimeout(() => {
-        toast.remove();
-      }, 300);
-    }, 3000);
+    sharedToast.show(message, type, 3000);
   }
 
   renderTableState() {
@@ -579,13 +526,7 @@ export class PermissionsPage {
     }
 
     if (this.loading) {
-      tableContainer.innerHTML = `
-        <div class="table-loading">
-          <div class="spinner"></div>
-          <p>Chargement...</p>
-        </div>
-      `;
-
+      tableContainer.innerHTML = renderLoadingState('Chargement des permissions...');
       return;
     }
 

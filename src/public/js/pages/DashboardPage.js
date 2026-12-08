@@ -1,5 +1,6 @@
 import { authStore } from '../stores/auth.js';
 import { getDashboardWidgets, getWidgetData } from '../services/dashboardApi.js';
+import { renderLoadingState, renderErrorState } from '../components/DataState.js';
 
 const MODULE_META = {
   housing: { label: 'Hébergements', icon: 'home', color: 'success', route: '/housing' },
@@ -121,8 +122,24 @@ export class DashboardPage {
       this._renderWidgets();
     } catch (error) {
       console.error('Erreur chargement tableau de bord:', error);
+      this._renderLoadError(error?.message || 'Impossible de charger le tableau de bord.');
     } finally {
       this._loading = false;
+    }
+  }
+
+  _renderLoadError(message) {
+    if (!this.element) return;
+    const loadingEl = this.element.querySelector('[data-loading]');
+    const modulesEl = this.element.querySelector('[data-modules]');
+    if (loadingEl) loadingEl.style.display = 'none';
+    if (modulesEl) {
+      modulesEl.style.display = '';
+      modulesEl.innerHTML = renderErrorState(message, 'Réessayer');
+      modulesEl.querySelector('[data-retry], [data-action="retry"]')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.loadData();
+      });
     }
   }
 
@@ -131,8 +148,7 @@ export class DashboardPage {
     this.element.className = 'page-content dashboard-page';
     this.element.innerHTML = `
       <div class="dashboard-loading" data-loading>
-        <div class="spinner" aria-hidden="true"></div>
-        <p>Préparation de votre tableau de bord...</p>
+        ${renderLoadingState('Préparation de votre tableau de bord...')}
       </div>
       <div class="dashboard-modules" data-modules style="display:none"></div>
     `;

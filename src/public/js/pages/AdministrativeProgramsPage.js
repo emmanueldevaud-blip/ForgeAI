@@ -17,6 +17,8 @@ import {
   validateAdministrativeSession,
   updateAdministrativeAssignment,
 } from '../services/administrativeApi.js';
+import { toast } from '../components/Toast.js';
+import { notifyError } from '../utils/uiError.js';
 
 const MONTHS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 
@@ -130,7 +132,7 @@ export class AdministrativeProgramsPage {
     container.querySelectorAll('[data-action="generate-session"]').forEach(button => button.addEventListener('click', async () => {
       const result = await generateAdministrativeSession(Number(button.dataset.id));
       await this.loadData();
-      if (result.conflicts?.length) alert(`Programme généré avec alertes :\n${result.conflicts.join('\n')}`);
+      if (result.conflicts?.length) toast.warning(`Programme généré avec alertes :\n${result.conflicts.join('\n')}`);
     }));
     container.querySelectorAll('[data-action="validate"]').forEach(button => button.addEventListener('click', () => this._validate(Number(button.dataset.id))));
     container.querySelectorAll('[data-assignment]').forEach(select => select.addEventListener('change', () => this._updateAssignment(select)));
@@ -168,19 +170,19 @@ export class AdministrativeProgramsPage {
       if (result.conflicts?.length) messages.push(`${this.programs.find(item => item.id === programId)?.name}: ${result.conflicts.join(', ')}`);
     }
     await this.loadData();
-    alert(messages.length ? `Programmes générés avec alertes :\n${messages.join('\n')}` : 'Programmes générés. Vous pouvez les contrôler avant validation.');
+    if (messages.length) toast.warning(`Programmes générés avec alertes :\n${messages.join('\n')}`); else toast.success('Programmes générés. Vous pouvez les contrôler avant validation.');
   }
 
   async _validate(id) {
     const result = await validateAdministrativeSession(id);
-    if (!result.valid) alert(`Validation impossible :\n${result.conflicts.join('\n')}`);
-    else { alert('Programme validé.'); await this.loadData(); }
+    if (!result.valid) toast.error(`Validation impossible :\n${result.conflicts.join('\n')}`);
+    else { toast.success('Programme validé.'); await this.loadData(); }
   }
 
   async _updateAssignment(select) {
     if (!select.value) return;
     try { await updateAdministrativeAssignment(Number(select.dataset.assignment), { volunteer_id: Number(select.value) }); await this.loadData(); }
-    catch (error) { alert(error?.data?.detail || error.message || 'Affectation impossible'); await this.loadData(); }
+    catch (error) { notifyError(error, 'Affectation impossible'); await this.loadData(); }
   }
 
   _renderCapabilities(container) {
@@ -197,7 +199,7 @@ export class AdministrativeProgramsPage {
       const set = this.volunteerCapabilities.get(volunteerId) || new Set();
       input.checked ? set.add(capabilityId) : set.delete(capabilityId);
       this.volunteerCapabilities.set(volunteerId, set);
-    } catch (error) { input.checked = !input.checked; alert(error?.data?.detail || error.message || 'Modification impossible'); }
+    } catch (error) { input.checked = !input.checked; notifyError(error, 'Modification impossible'); }
   }
 
   _renderUnavailabilities(container) {
@@ -215,7 +217,7 @@ export class AdministrativeProgramsPage {
         await this.loadData();
         this.activeTab = 'configuration';
         this.renderState();
-      } catch (error) { alert(error?.data?.detail || error.message || 'Création impossible'); }
+      } catch (error) { notifyError(error, 'Création impossible'); }
     });
   }
 

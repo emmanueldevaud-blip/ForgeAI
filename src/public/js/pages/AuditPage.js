@@ -1,5 +1,6 @@
 import { authStore } from '../stores/auth.js';
 import { listAuditLogs, getAuditFilterValues } from '../services/adminApi.js';
+import { renderLoadingState, renderErrorState, renderEmptyState } from '../components/DataState.js';
 
 export class AuditPage {
   constructor(router) {
@@ -416,28 +417,12 @@ export class AuditPage {
     if (!tableContainer) return;
 
     if (this.loading) {
-      tableContainer.innerHTML = `
-        <div class="table-loading">
-          <div class="spinner"></div>
-          <p>Chargement des logs d'audit...</p>
-        </div>
-      `;
+      tableContainer.innerHTML = renderLoadingState("Chargement des logs d'audit...");
       return;
     }
 
     if (this.error) {
-      tableContainer.innerHTML = `
-        <div class="table-error">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="12" y1="8" x2="12" y2="12"></line>
-            <line x1="12" y1="16" x2="12.01" y2="16"></line>
-          </svg>
-          <h3>Erreur de chargement</h3>
-          <p>${this._escapeHtml(this.error)}</p>
-          <button class="btn btn-primary" data-action="retry">Réessayer</button>
-        </div>
-      `;
+      tableContainer.innerHTML = renderErrorState(this.error, 'Réessayer');
       tableContainer.querySelector('[data-action="retry"]')?.addEventListener('click', () => this.loadLogs());
       return;
     }

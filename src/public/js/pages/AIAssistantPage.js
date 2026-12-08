@@ -2,6 +2,8 @@ import { authStore } from '../stores/auth.js';
 import { sendAIMessage, listAIConversations, getAIConversation, getAIOptions, deleteAIConversation } from '../services/aiApi.js';
 import { getDevelopmentStatus, commitDevelopment, deployDevelopment } from '../services/developmentApi.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
+import { confirmModal } from '../components/Modal.js';
+import { toast } from '../components/Toast.js';
 
 function formatTime(dateStr) {
   if (!dateStr) return '';
@@ -1002,7 +1004,14 @@ render() {
   }
 
   async _deleteConversation(convId) {
-    if (!confirm('Supprimer cette conversation ?')) return;
+    const ok = await confirmModal({
+      title: 'Supprimer la conversation',
+      message: 'Supprimer cette conversation ?',
+      confirmLabel: 'Supprimer',
+      cancelLabel: 'Annuler',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await deleteAIConversation(convId);
       // Reload conversations
@@ -1017,7 +1026,7 @@ render() {
       }
     } catch (e) {
       console.error('Erreur suppression conversation:', e);
-      alert('Erreur lors de la suppression');
+      toast.show('Erreur lors de la suppression', 'error');
     }
   }
 

@@ -1,5 +1,6 @@
 import { connectGarmin, disconnectGarmin, generateVapidKeys, getGarminConnection, getSportAthleteProfile, getSportDashboard, getSportNotificationConfig, syncGarmin, updateSportHeartRateConfig, updateSportNotificationConfig } from '../services/sportApi.js?v=21';
 import { enablePhoneNotifications, isPushSupported, sendTestNotification } from '../services/notificationsApi.js?v=2';
+import { confirmModal } from '../components/Modal.js';
 
 export class SportGarminPage {
   constructor() { this.element = null; this.connection = null; this.notifications = null; this.pushSupported = false; this.pushMessage = null; this.profile = null; this.dashboard = null; }
@@ -119,13 +120,26 @@ export class SportGarminPage {
       catch (error) { this._message(error.data?.detail || error.message || 'Synchronisation impossible'); }
     });
     this.element.querySelector('[data-action="sync-history"]')?.addEventListener('click', async () => {
-      if (!window.confirm("Importer tout l'historique Garmin disponible ? Cette opération peut prendre plusieurs minutes.")) return;
+      const confirmed = await confirmModal({
+        title: "Importer l'historique Garmin",
+        message: "Importer tout l'historique Garmin disponible ? Cette opération peut prendre plusieurs minutes.",
+        confirmLabel: 'Importer',
+        cancelLabel: 'Annuler',
+      });
+      if (!confirmed) return;
       this._message("Import de l'historique Garmin en cours...");
       try { const result = await syncGarmin(true); this.connection = await getGarminConnection(); this._message(`${result.imported_count || 0} nouvelle(s) activité(s) importée(s).`); }
       catch (error) { this._message(error.data?.detail || error.message || 'Synchronisation impossible'); }
     });
     this.element.querySelector('[data-action="disconnect"]')?.addEventListener('click', async () => {
-      if (!window.confirm('Déconnecter Garmin et supprimer la session enregistrée ?')) return;
+      const confirmed = await confirmModal({
+        title: 'Déconnecter Garmin',
+        message: 'Déconnecter Garmin et supprimer la session enregistrée ?',
+        confirmLabel: 'Déconnecter',
+        cancelLabel: 'Annuler',
+        danger: true,
+      });
+      if (!confirmed) return;
       try { await disconnectGarmin(); this.connection = { connected: false }; this._rerender(); }
       catch (error) { this._message(error.data?.detail || error.message || 'Déconnexion impossible'); }
     });

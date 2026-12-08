@@ -1,4 +1,5 @@
 import { authStore } from '../stores/auth.js';
+import { confirmModal } from '../components/Modal.js';
 import { createSurveillanceCamera, deleteSurveillanceCamera, listSurveillanceCameras, listSurveillanceEvents, listSurveillanceRecordings, startSurveillanceCapture, stopSurveillanceCapture, testSurveillanceCamera, updateSurveillanceCamera } from '../services/domotiqueApi.js?v=4';
 
 export class SurveillancePage {
@@ -42,7 +43,11 @@ export class SurveillancePage {
     this.element.querySelectorAll('[data-capture]').forEach(b => b.addEventListener('click', async () => { try { const fn = b.dataset.captureAction === 'start' ? startSurveillanceCapture : stopSurveillanceCapture; await fn(b.dataset.capture); await this.initialize(); this.render(); } catch (e) { this.message = e?.data?.detail || e.message; this.render(); } }));
     this.element.querySelectorAll('[data-test]').forEach(b => b.addEventListener('click', async () => { try { const r = await testSurveillanceCamera(b.dataset.test); this.message = r.message; await this.initialize(); this.render(); } catch (e) { this.message = e?.data?.detail || e.message; this.render(); } }));
     this.element.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => this._edit(this.cameras.find(c => c.id === Number(b.dataset.edit)))));
-    this.element.querySelectorAll('[data-delete]').forEach(b => b.addEventListener('click', async () => { if (!confirm('Supprimer cette caméra ? Les enregistrements historiques doivent être conservés.')) return; try { await deleteSurveillanceCamera(b.dataset.delete); await this.initialize(); this.render(); } catch (e) { this.message = e?.data?.detail || e.message; this.render(); } }));
+    this.element.querySelectorAll('[data-delete]').forEach(b => b.addEventListener('click', async () => {
+      const ok = await confirmModal({ title: 'Supprimer la caméra', message: 'Supprimer cette caméra ? Les enregistrements historiques doivent être conservés.', confirmLabel: 'Supprimer', cancelLabel: 'Annuler', danger: true });
+      if (!ok) return;
+      try { await deleteSurveillanceCamera(b.dataset.delete); await this.initialize(); this.render(); } catch (e) { this.message = e?.data?.detail || e.message; this.render(); }
+    }));
   }
   _edit(camera = null) {
     const config = camera?.config_json || {};

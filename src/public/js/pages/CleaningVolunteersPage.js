@@ -1,5 +1,7 @@
 import { Table } from '../components/Table.js';
 import { authStore } from '../stores/auth.js';
+import { confirmModal } from '../components/Modal.js';
+import { toast } from '../components/Toast.js';
 import {
   listVolunteers,
   createVolunteer,
@@ -204,12 +206,19 @@ export class CleaningVolunteersPage {
     if (action === 'edit') {
       this._showFormModal(item);
     } else if (action === 'delete') {
-      if (!confirm(`Supprimer le volontaire "${item.first_name} ${item.last_name}" ?`)) return;
+      const ok = await confirmModal({
+        title: 'Supprimer le volontaire',
+        message: `Supprimer le volontaire "${item.first_name} ${item.last_name}" ?`,
+        confirmLabel: 'Supprimer',
+        cancelLabel: 'Annuler',
+        danger: true,
+      });
+      if (!ok) return;
       try {
         await deleteVolunteer(item.id);
         this.loadData();
       } catch (e) {
-        alert('Erreur: ' + (e.message || 'Suppression échouée'));
+        toast.show('Erreur: ' + (e.message || 'Suppression échouée'), 'error');
       }
     }
   }
@@ -292,11 +301,11 @@ export class CleaningVolunteersPage {
       const communicationPreference = modal.querySelector('#vol-communication-preference').value;
 
       if (!lastname || !firstname) {
-        alert('Nom et prénom requis');
+        toast.show('Nom et prénom requis', 'error');
         return;
       }
       if (!usageType) {
-        alert('Sélectionnez au moins un usage');
+        toast.show('Sélectionnez au moins un usage', 'error');
         return;
       }
 
@@ -317,7 +326,7 @@ export class CleaningVolunteersPage {
         modal.remove();
         this.loadData();
       } catch (e) {
-        alert('Erreur: ' + (e.message || 'Enregistrement échoué'));
+        toast.show('Erreur: ' + (e.message || 'Enregistrement échoué'), 'error');
       }
     });
   }

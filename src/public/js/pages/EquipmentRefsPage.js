@@ -1,6 +1,7 @@
 import { Table } from '../components/Table.js';
 import { authStore } from '../stores/auth.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
+import { toast as sharedToast } from '../components/Toast.js';
 import {
   listEquipmentTypes,
   createEquipmentType,
@@ -281,7 +282,7 @@ export class EquipmentRefsPage {
       };
 
       if (!data.name) {
-        alert('Le champ Nom est obligatoire');
+        this._showToast('Le champ Nom est obligatoire', 'error');
         return;
       }
 
@@ -298,19 +299,15 @@ export class EquipmentRefsPage {
         }
         modal.remove();
         this.loadData();
-        this._showToast(isEdit ? 'Type modifié' : 'Type créé');
+        this._showToast(isEdit ? 'Type modifié' : 'Type créé', 'success');
       } catch (error) {
-        alert(error.message || 'Erreur lors de la sauvegarde');
+        this._showToast(error.message || 'Erreur lors de la sauvegarde', 'error');
       }
     });
   }
 
-  _showToast(message) {
-    const toast = document.createElement('div');
-    toast.className = 'toast toast-success';
-    toast.textContent = message;
-    document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 3000);
+  _showToast(message, type = 'success') {
+    sharedToast.show(message, type, 3000);
   }
 
   mount(container) {

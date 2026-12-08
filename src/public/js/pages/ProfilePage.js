@@ -1,4 +1,5 @@
 import { authStore } from '../stores/auth.js';
+import { toast } from '../components/Toast.js';
 
 export class ProfilePage {
   constructor(router) {
@@ -88,11 +89,11 @@ export class ProfilePage {
 
   _bindEvents() {
     this.element.querySelector('[data-action="edit-profile"]')?.addEventListener('click', () => {
-      alert('La modification du profil sera disponible prochainement.');
+      toast.info('La modification du profil sera disponible prochainement.');
     });
 
     this.element.querySelector('[data-action="change-password"]')?.addEventListener('click', () => {
-      alert('Le changement de mot de passe sera disponible prochainement.');
+      toast.info('Le changement de mot de passe sera disponible prochainement.');
     });
   }
 

@@ -13,6 +13,7 @@ import {
   stopDomotiqueCycle,
 } from '../services/domotiqueApi.js?v=2';
 import { DomotiqueConfigPage } from './DomotiqueConfigPage.js?v=8';
+import { renderErrorState } from '../components/DataState.js';
 
 const TABS = [
   { key: 'details', label: 'Détails', permission: 'domotique.view' },
@@ -199,7 +200,7 @@ export class DomotiquePage {
     if (this.error) {
       this.element.innerHTML = `
         <div class="page-header"><div class="page-header-left"><span class="domo-kicker">DOMOTIQUE</span><h1>La Cave</h1></div></div>
-        <div class="card" role="alert"><div class="card-body"><p>Impossible de charger l'état de la cave : ${this._escape(this.error.message || 'erreur inconnue')}</p><button class="btn btn-secondary" data-action="retry" type="button">Réessayer</button></div></div>`;
+        <div class="card"><div class="card-body">${renderErrorState(`Impossible de charger l'état de la cave : ${this.error.message || 'erreur inconnue'}`, 'Réessayer')}</div></div>`;
       return;
     }
     const status = this.status || {};

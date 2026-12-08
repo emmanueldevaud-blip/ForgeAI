@@ -16,7 +16,7 @@ import { DomotiqueConfigPage } from './DomotiqueConfigPage.js?v=9';
 import { renderErrorState } from '../components/DataState.js';
 import { TABS, CYCLE_STATUS_LABELS, OUTPUT_ROLES, EXIT_CONDITION_LABELS, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotique/domotiqueShared.js?v=3';
 import { lineChart, outputsChart } from './domotique/domotiqueCharts.js?v=4';
-import { statusStrip, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=5';
+import { statusStrip, outputsStatusTable, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=6';
 
 const POLL_INTERVAL_MS = 30000;
 
@@ -222,19 +222,31 @@ export class DomotiquePage {
     ];
 
     return `
-      <div class="domo-cards ${cards.length === 3 ? 'domo-cards--three' : ''}">
-        ${cards.join('')}
+      <div class="domo-details-top">
+        <div class="domo-cards">
+          ${cards.join('')}
+        </div>
+        <section class="card domo-card domo-outputs-card">
+          <div class="card-header">
+            <div><span class="domo-eyebrow">ÉTAT</span><h2>Sorties</h2></div>
+          </div>
+          <div class="card-body">
+            ${outputsStatusTable(status)}
+          </div>
+        </section>
       </div>
 
       <section class="card domo-card">
-        <div class="card-header">
+        <div class="card-header domo-card-header--wrap">
           <div><span class="domo-eyebrow">SUIVI</span><h2>Historique du s\u00e9choir</h2></div>
           ${periodSelector('details', this.period)}
         </div>
-        <div class="card-body domo-chart-grid">
-          ${chartCard('Temp\u00e9rature', lineChart(this.history?.series?.temperature, this.history?.target_temperature, 'domo-line--temp'))}
-          ${chartCard('Humidit\u00e9', lineChart(this.history?.series?.humidity, this.history?.target_humidity, 'domo-line--hum'))}
-          ${chartCard('Sorties', outputsChart(this.history?.outputs, this.history))}
+        <div class="card-body">
+          <div class="domo-charts">
+            ${chartCard('Temp\u00e9rature', lineChart(this.history?.series?.temperature, this.history?.target_temperature, 'domo-line--temp'))}
+            ${chartCard('Humidit\u00e9', lineChart(this.history?.series?.humidity, this.history?.target_humidity, 'domo-line--hum'))}
+            ${chartCard('Sorties', outputsChart(this.history?.outputs, this.history))}
+          </div>
         </div>
       </section>
 

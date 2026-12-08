@@ -6045,28 +6045,32 @@
 .domo-kicker { margin-bottom: var(--spacing-2); }
 .domo-flash { padding: var(--spacing-3) var(--spacing-4); border: 1px solid var(--color-border-light); border-left: 3px solid var(--color-primary); border-radius: var(--radius-md); background: var(--color-bg-secondary); font-size: var(--font-size-sm); }
 .domo-status-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--color-border-light); border-radius: var(--radius-lg); background: var(--color-border-light); }
-.domo-strip-item { display: flex; align-items: center; gap: var(--spacing-2); padding: var(--spacing-3) var(--spacing-4); background: var(--color-bg-secondary); font-size: var(--font-size-sm); }
+.domo-strip-item { display: flex; align-items: center; gap: var(--spacing-2); padding: var(--spacing-3) var(--spacing-4); background: var(--color-bg-secondary); font-size: var(--font-size-sm); min-width: 0; }
 .domo-strip-item strong { color: var(--color-text-primary); }
-.domo-strip-label { color: var(--color-text-tertiary); font-size: var(--font-size-xs); }
-.domo-strip-item--outputs { align-items: flex-start; flex-direction: column; gap: var(--spacing-2); }
-.domo-strip-outputs { width: 100%; }
-.domo-strip-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-xs); }
-.domo-strip-table th, .domo-strip-table td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--color-border, #e5e7eb); }
-.domo-strip-table th { color: var(--color-text-tertiary); font-weight: 600; }
-.domo-strip-table tr:last-child td { border-bottom: none; }
+.domo-strip-label { color: var(--color-text-tertiary); font-size: var(--font-size-xs); white-space: nowrap; }
 .domo-output-indicator { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-xs); font-weight: 600; white-space: nowrap; }
+.domo-details-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--spacing-4); align-items: stretch; }
+.domo-details-top .domo-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.domo-outputs-card .card-body { padding-top: var(--spacing-2); }
+.domo-table-wrap { overflow-x: auto; }
+.domo-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
+.domo-table th, .domo-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--color-border-light, #e5e7eb); vertical-align: middle; }
+.domo-table th { color: var(--color-text-tertiary); font-size: var(--font-size-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.domo-table tr:last-child td { border-bottom: none; }
 .domo-dot { flex: 0 0 9px; width: 9px; height: 9px; border-radius: var(--radius-full); background: var(--color-text-muted); }
 .domo-dot--ok { background: var(--color-success); }
 .domo-dot--warn { background: var(--color-warning); }
 .domo-dot--ko { background: var(--color-danger); }
 .domo-dot--idle { background: var(--color-text-muted); }
-.domo-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--spacing-4); }
+.domo-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-4); }
 .domo-card { min-width: 0; }
 .domo-card--big .domo-big { display: block; margin: var(--spacing-2) 0; color: var(--color-text-primary); font-size: clamp(1.6rem, 3vw, 2.3rem); font-weight: 700; line-height: 1; }
 .domo-range { display: flex; flex-wrap: wrap; gap: var(--spacing-3); color: var(--color-text-tertiary); font-size: var(--font-size-xs); }
 .domo-target { color: var(--color-text-secondary); font-weight: 600; }
-.domo-views, .domo-periods { display: flex; gap: var(--spacing-1); flex-wrap: wrap; }
+.domo-views, .domo-periods, .domo-period { display: flex; gap: var(--spacing-1); flex-wrap: wrap; }
+.domo-card-header--wrap { flex-wrap: wrap; gap: var(--spacing-3); }
 .domo-charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--spacing-4); }
+.domo-chart-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--spacing-4); }
 .domo-chart-wrap { min-height: 180px; }
 .domo-chart { display: block; width: 100%; height: 180px; overflow: visible; }
 .domo-line { fill: none; stroke: var(--color-primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
@@ -6101,11 +6105,11 @@
 .domo-badge--off { background: var(--color-bg-tertiary); color: var(--color-text-tertiary); }
 .domo-badge--auto { background: #dbeafe; color: #1e40af; }
 .domo-badge--manual { background: #fef3c7; color: #92400e; }
-.domo-events { display: grid; gap: 1px; overflow: hidden; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: var(--color-border-light); max-height: 380px; overflow-y: auto; }
-.domo-event { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: var(--spacing-2); padding: var(--spacing-3); background: var(--color-bg-primary); font-size: var(--font-size-sm); }
-.domo-event-icon { font-size: var(--font-size-base); }
-.domo-event-message { color: var(--color-text-primary); }
-.domo-event-time { color: var(--color-text-muted); font-size: var(--font-size-xs); }
+.domo-events { display: grid; gap: 1px; overflow: hidden; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: var(--color-border-light); max-height: 420px; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+.domo-event { display: grid; grid-template-columns: 28px minmax(140px, 180px) minmax(0, 1fr); gap: var(--spacing-3); padding: var(--spacing-3) var(--spacing-4); background: var(--color-bg-primary); font-size: var(--font-size-sm); align-items: start; }
+.domo-event-icon { font-size: var(--font-size-base); line-height: 1.4; }
+.domo-event-time { color: var(--color-text-muted); font-size: var(--font-size-xs); white-space: nowrap; }
+.domo-event-message { color: var(--color-text-primary); min-width: 0; overflow-wrap: break-word; }
 .domo-form { display: grid; gap: var(--spacing-3); }
 .domo-form label, .domo-form--2 label { display: flex; flex-direction: column; gap: var(--spacing-1); color: var(--color-text-secondary); font-size: var(--font-size-xs); font-weight: 600; }
 .domo-form--2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--spacing-3); align-items: end; }
@@ -6121,20 +6125,25 @@
 .domo-test.is-ok { background: #dcfce7; color: #166534; }
 .domo-test.is-ko { background: #fee2e2; color: #991b1b; }
 .domo-profiles .card-header { flex-wrap: wrap; gap: var(--spacing-3); }
-.domo-table-wrap { overflow-x: auto; margin: var(--spacing-4) 0; }
-.domo-table { width: 100%; min-width: 980px; border-collapse: collapse; font-size: var(--font-size-xs); }
-.domo-table th { padding: var(--spacing-2); border-bottom: 2px solid var(--color-border-light); color: var(--color-text-tertiary); font-weight: 700; text-align: left; text-transform: uppercase; letter-spacing: .05em; }
-.domo-table td { padding: var(--spacing-2); border-bottom: 1px solid var(--color-border-light); }
-.domo-table td .form-control { min-width: 74px; padding: 6px var(--spacing-2); font-size: var(--font-size-xs); }
-.domo-table td:nth-child(2) .form-control { min-width: 140px; }
+.domo-profiles .domo-table-wrap, .domo-config-host .domo-table-wrap { overflow-x: auto; margin: var(--spacing-4) 0; }
+.domo-profiles .domo-table, .domo-config-host .domo-table { width: 100%; min-width: 980px; border-collapse: collapse; font-size: var(--font-size-xs); }
+.domo-profiles .domo-table th, .domo-config-host .domo-table th { padding: var(--spacing-2); border-bottom: 2px solid var(--color-border-light); color: var(--color-text-tertiary); font-weight: 700; text-align: left; text-transform: uppercase; letter-spacing: .05em; }
+.domo-profiles .domo-table td, .domo-config-host .domo-table td { padding: var(--spacing-2); border-bottom: 1px solid var(--color-border-light); }
+.domo-profiles .domo-table td .form-control, .domo-config-host .domo-table td .form-control { min-width: 74px; padding: 6px var(--spacing-2); font-size: var(--font-size-xs); }
+.domo-profiles .domo-table td:nth-child(2) .form-control, .domo-config-host .domo-table td:nth-child(2) .form-control { min-width: 140px; }
 
 @media (max-width: 1023px) {
-  .domo-cards, .domo-charts, .domo-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .domo-details-top { grid-template-columns: 1fr; }
+  .domo-cards, .domo-charts, .domo-chart-grid, .domo-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .domo-cycle-grid { grid-template-columns: 1fr; }
+  .domo-status-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 639px) {
-  .domo-status-strip, .domo-cards, .domo-charts, .domo-config-grid { grid-template-columns: 1fr; }
+  .domo-status-strip, .domo-cards, .domo-charts, .domo-chart-grid, .domo-config-grid, .domo-details-top .domo-cards { grid-template-columns: 1fr; }
   .domo-output { flex-wrap: wrap; }
+  .domo-event { grid-template-columns: 24px minmax(0, 1fr); gap: var(--spacing-1) var(--spacing-2); }
+  .domo-event-time { grid-column: 2; }
+  .domo-event-message { grid-column: 2; }
 }
 
 .domo-big small { margin-left: 4px; color: var(--color-text-tertiary); font-size: var(--font-size-sm); font-weight: 600; }

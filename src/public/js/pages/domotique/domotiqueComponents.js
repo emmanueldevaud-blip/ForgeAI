@@ -6,25 +6,30 @@ export function statusStrip(status) {
   const running = cycle && (cycle.status === 'running' || cycle.status === 'paused');
   const phase = cycle && cycle.current_phase_name ? cycle.current_phase_name : '\u2014';
   const since = running && cycle.started_at ? duration(cycle.started_at) : '\u2014';
-  const outputs = (status.outputs || []).filter((o) => o.role !== 'other');
-  const outputsHtml = outputs.length
-    ? `<table class="domo-strip-table">
-        <thead><tr><th>Sortie</th><th>État</th></tr></thead>
-        <tbody>
-          ${outputs.map((o) => `
-            <tr>
-              <td>${escapeHtml(o.name)}</td>
-              <td><span class="domo-output-indicator"><span class="domo-dot ${o.state ? 'domo-dot--ok' : 'domo-dot--ko'}"></span>${o.state ? 'ON' : 'OFF'}</span></td>
-            </tr>`).join('')}
-        </tbody>
-      </table>`
-    : '<span class="text-muted">\u2014</span>';
   return `
       <div class="domo-strip-item"><span class="domo-strip-label">Raspberry</span><strong>${conn}</strong></div>
       <div class="domo-strip-item"><span class="domo-strip-label">Cycle</span><strong>${cycle ? escapeHtml(CYCLE_STATUS_LABELS[cycle.status] || cycle.status) : 'Aucun'}</strong></div>
       <div class="domo-strip-item"><span class="domo-strip-label">Phase</span><strong>${escapeHtml(phase)}</strong></div>
-      <div class="domo-strip-item"><span class="domo-strip-label">Depuis</span><strong>${since}</strong></div>
-      <div class="domo-strip-item domo-strip-item--outputs"><span class="domo-strip-label">Sorties</span><div class="domo-strip-outputs">${outputsHtml}</div></div>`;
+      <div class="domo-strip-item"><span class="domo-strip-label">Depuis</span><strong>${since}</strong></div>`;
+}
+
+export function outputsStatusTable(status) {
+  const outputs = (status.outputs || []).filter((o) => o.role !== 'other');
+  if (!outputs.length) return '<p class="text-muted">Aucune sortie configurée.</p>';
+  return `
+    <div class="domo-table-wrap">
+      <table class="domo-table">
+        <thead><tr><th>Sortie</th><th>Rôle</th><th>État</th></tr></thead>
+        <tbody>
+          ${outputs.map((o) => `
+            <tr>
+              <td data-label="Sortie">${escapeHtml(o.name)}</td>
+              <td data-label="Rôle">${escapeHtml(OUTPUT_ROLES[o.role] || o.role || '—')}</td>
+              <td data-label="État"><span class="domo-output-indicator"><span class="domo-dot ${o.state ? 'domo-dot--ok' : 'domo-dot--ko'}"></span>${o.state ? 'ON' : 'OFF'}</span></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
 }
 
 function connectionBadge(status) {

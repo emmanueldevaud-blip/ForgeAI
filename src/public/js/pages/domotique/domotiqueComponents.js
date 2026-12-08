@@ -115,17 +115,24 @@ export function periodSelector(_view, currentPeriod) {
 }
 
 export function cycleCard(cycle, active, { canControl } = {}) {
+    const total = cycle.phases_total || 0;
+    const current = cycle.current_phase_order || 0;
     const phases = [];
-    if (cycle.phases_total && cycle.current_phase_order) {
-      for (let order = 1; order <= cycle.phases_total; order += 1) {
-        const state = order < cycle.current_phase_order ? 'done' : order === cycle.current_phase_order ? 'current' : 'todo';
-        phases.push(`<span class="domo-phase domo-phase--${state}">${order}</span>`);
-      }
+    for (let order = 1; order <= total; order += 1) {
+      const state = order < current ? 'done' : order === current ? 'current' : 'todo';
+      const icon = state === 'done' ? '✓' : String(order);
+      const label = state === 'current' ? `Phase ${order}<span class="domo-step-now">En cours</span>` : `Phase ${order}`;
+      phases.push(`
+        <div class="domo-step domo-step--${state}">
+          <div class="domo-step-dot" aria-hidden="true">${icon}</div>
+          <div class="domo-step-label">${label}</div>
+        </div>`);
     }
     const started = cycle.started_at
       ? parseUTCToLocale(cycle.started_at, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
       : '—';
-      return `
+    const progressPct = total > 0 ? Math.round((Math.max(0, current - 1) / total) * 100) : 0;
+    return `
       <section class="card domo-card">
         <div class="card-header">
           <div><span class="domo-eyebrow">CYCLE ${active ? 'EN COURS' : ''}</span><h2>${escapeHtml(cycle.name || 'Cycle')}</h2></div>
@@ -135,10 +142,19 @@ export function cycleCard(cycle, active, { canControl } = {}) {
           <div class="domo-cycle-grid">
             <div><span>Profil</span><strong>${escapeHtml(cycle.profile_name || '—')}</strong></div>
             <div><span>Démarré le</span><strong>${started}</strong></div>
-            <div><span>Phase</span><strong>${escapeHtml(cycle.current_phase_name || '—')}</strong></div>
+            <div><span>Phase</span><strong>${escapeHtml(cycle.current_phase_name || '—')}${total ? ` <span class="text-muted">(${current}/${total})</span>` : ''}</strong></div>
             <div><span>En phase depuis</span><strong>${cycle.phase_started_at ? duration(cycle.phase_started_at) : '—'}</strong></div>
           </div>
-          ${phases.length ? `<div class="domo-phase-track">${phases.join('')}</div>` : ''}
+          ${phases.length ? `
+          <div class="domo-progress">
+            <div class="domo-progress-meta">
+              <span>Avancement</span>
+              <strong>Phase ${current || '—'} sur ${total}</strong>
+            </div>
+            <div class="domo-stepper" role="list" aria-label="Progression des phases">
+              ${phases.join('')}
+            </div>
+          </div>` : ''}
           ${canControl ? `
             <div class="domo-actions">
               ${cycle.status === 'preparing' ? '<button class="btn btn-primary" type="button" data-cycle-action="start">Démarrer</button>' : ''}

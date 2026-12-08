@@ -300,9 +300,10 @@ def _desired_states(
 ) -> dict[int, bool]:
     """Calcule l'etat desire (auto) pour chaque sortie en mode automatique.
 
-    Seules les roles dotées d'une regle sont pilotees automatiquement :
-    heater / cooler / humidifier / dehumidifier. Les roles fan et other
-    restent en pilotage manuel (aucune regle inventee).
+    Roles pilotes automatiquement :
+    - heater / cooler / humidifier / dehumidifier : regulation selon consignes.
+    - fan (ventilation) : ON pendant un cycle en cours.
+    - other : jamais pilote automatiquement.
 
     L'humidite utilisee par humidificateur / deshumidificateur est corrigee
     de la temperature du capteur (cf. `_corrected_humidity`) pour eviter
@@ -320,7 +321,9 @@ def _desired_states(
     for output in outputs:
         if output.mode != OutputMode.AUTO or output.role == "other":
             continue
-        if output.role == "heater" and target_t is not None and temperature is not None:
+        if output.role == "fan":
+            desired[output.index] = True
+        elif output.role == "heater" and target_t is not None and temperature is not None:
             if temperature < target_t - tol_t / 2:
                 desired[output.index] = True
             elif temperature >= target_t:
@@ -744,12 +747,12 @@ async def poll_device(db: AsyncSession, device: DomotiqueDevice) -> None:
         sensors = await _persist_sensor_values(db, device, state)
         await _sync_output_states(db, device, state["outputs"])
 
-    # Hors cycle actif : aucune sortie automatique ne doit rester sous tension.
-    # Chaque poll reessaie l'arret jusqu'a ce que le Raspberry confirme l'OFF
-    # (rattrape un arret rate a l'arret du cycle ou une remise en marche
-    # intempestive).
-    if state is not None and cycle is None:
-        await _all_auto_outputs_off(db, device, None)
+    # Hors cycle actif (pas de cycle, ou cycle non "running") : aucune sortie
+    # automatique ne doit rester sous tension. Chaque poll reessaie l'arret
+    # jusqu'a ce que le Raspberry confirme l'OFF (rattrape un arret rate ou
+    # une remise en marche intempestive).
+    if state is not None and (cycle is None or cycle.status != CycleStatus.RUNNING):
+        await _all_auto_outputs_off(db, device, cycle)
 
     # Cycle : poids + phases + regulation (uniquement en cours de cycle actif)
     if cycle is not None and cycle.status == CycleStatus.RUNNING and state is not None:

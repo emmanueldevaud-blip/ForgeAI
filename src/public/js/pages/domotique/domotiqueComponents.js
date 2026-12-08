@@ -8,14 +8,23 @@ export function statusStrip(status) {
   const since = running && cycle.started_at ? duration(cycle.started_at) : '\u2014';
   const outputs = (status.outputs || []).filter((o) => o.role !== 'other');
   const outputsHtml = outputs.length
-    ? outputs.map((o) => `<span class="domo-output-indicator"><span class="domo-dot ${o.state ? 'domo-dot--ok' : 'domo-dot--ko'}"></span>${escapeHtml(o.name)}</span>`).join('')
-    : '\u2014';
+    ? `<table class="domo-strip-table">
+        <thead><tr><th>Sortie</th><th>État</th></tr></thead>
+        <tbody>
+          ${outputs.map((o) => `
+            <tr>
+              <td>${escapeHtml(o.name)}</td>
+              <td><span class="domo-output-indicator"><span class="domo-dot ${o.state ? 'domo-dot--ok' : 'domo-dot--ko'}"></span>${o.state ? 'ON' : 'OFF'}</span></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+    : '<span class="text-muted">\u2014</span>';
   return `
       <div class="domo-strip-item"><span class="domo-strip-label">Raspberry</span><strong>${conn}</strong></div>
       <div class="domo-strip-item"><span class="domo-strip-label">Cycle</span><strong>${cycle ? escapeHtml(CYCLE_STATUS_LABELS[cycle.status] || cycle.status) : 'Aucun'}</strong></div>
       <div class="domo-strip-item"><span class="domo-strip-label">Phase</span><strong>${escapeHtml(phase)}</strong></div>
       <div class="domo-strip-item"><span class="domo-strip-label">Depuis</span><strong>${since}</strong></div>
-      <div class="domo-strip-item domo-strip-item--outputs"><span class="domo-strip-label">Sorties</span><strong class="domo-strip-outputs">${outputsHtml}</strong></div>`;
+      <div class="domo-strip-item domo-strip-item--outputs"><span class="domo-strip-label">Sorties</span><div class="domo-strip-outputs">${outputsHtml}</div></div>`;
 }
 
 function connectionBadge(status) {

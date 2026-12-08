@@ -6048,8 +6048,12 @@
 .domo-strip-item { display: flex; align-items: center; gap: var(--spacing-2); padding: var(--spacing-3) var(--spacing-4); background: var(--color-bg-secondary); font-size: var(--font-size-sm); }
 .domo-strip-item strong { color: var(--color-text-primary); }
 .domo-strip-label { color: var(--color-text-tertiary); font-size: var(--font-size-xs); }
-.domo-strip-item--outputs { flex-wrap: wrap; }
-.domo-strip-outputs { display: flex; flex-wrap: wrap; gap: var(--spacing-2) var(--spacing-3); align-items: center; }
+.domo-strip-item--outputs { align-items: flex-start; flex-direction: column; gap: var(--spacing-2); }
+.domo-strip-outputs { width: 100%; }
+.domo-strip-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-xs); }
+.domo-strip-table th, .domo-strip-table td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--color-border, #e5e7eb); }
+.domo-strip-table th { color: var(--color-text-tertiary); font-weight: 600; }
+.domo-strip-table tr:last-child td { border-bottom: none; }
 .domo-output-indicator { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-xs); font-weight: 600; white-space: nowrap; }
 .domo-dot { flex: 0 0 9px; width: 9px; height: 9px; border-radius: var(--radius-full); background: var(--color-text-muted); }
 .domo-dot--ok { background: var(--color-success); }

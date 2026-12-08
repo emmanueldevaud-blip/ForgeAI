@@ -6089,10 +6089,13 @@
 .domo-phase--active { border-color: var(--color-primary); background: var(--color-primary-light); }
 .domo-phase--done { opacity: .65; }
 .domo-phase--pending { color: var(--color-text-muted); }
-.domo-cycle-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: var(--spacing-4); }
+.domo-cycle-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--spacing-3); }
+.domo-cycle-grid > div { display: flex; flex-direction: column; gap: 2px; padding: var(--spacing-2) 0; min-width: 0; }
+.domo-cycle-grid > div span { color: var(--color-text-tertiary); font-size: var(--font-size-xs); }
+.domo-cycle-grid > div strong { color: var(--color-text-primary); font-size: var(--font-size-sm); overflow-wrap: break-word; }
 .domo-outputs { display: grid; gap: var(--spacing-3); }
-.domo-output { display: flex; align-items: center; gap: var(--spacing-3); padding: var(--spacing-3); border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: var(--color-bg-secondary); }
-.domo-output-main { min-width: 0; flex: 1; }
+.domo-output { display: flex; align-items: center; gap: var(--spacing-3); padding: var(--spacing-3) var(--spacing-4); border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: var(--color-bg-secondary); flex-wrap: wrap; }
+.domo-output-main { min-width: 160px; flex: 1; }
 .domo-output-main strong, .domo-output-main small { display: block; }
 .domo-output-main small { color: var(--color-text-tertiary); font-size: var(--font-size-xs); }
 .domo-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-full); background: var(--color-bg-tertiary); color: var(--color-text-secondary); font-size: var(--font-size-xs); font-weight: 700; text-transform: capitalize; }

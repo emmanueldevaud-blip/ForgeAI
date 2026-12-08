@@ -16,7 +16,7 @@ import { DomotiqueConfigPage } from './DomotiqueConfigPage.js?v=9';
 import { renderErrorState } from '../components/DataState.js';
 import { TABS, CYCLE_STATUS_LABELS, OUTPUT_ROLES, EXIT_CONDITION_LABELS, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotique/domotiqueShared.js?v=3';
 import { lineChart, outputsChart } from './domotique/domotiqueCharts.js?v=4';
-import { statusStrip, outputsStatusTable, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=6';
+import { statusStrip, outputsStatusTable, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=7';
 
 const POLL_INTERVAL_MS = 30000;
 
@@ -266,7 +266,7 @@ export class DomotiquePage {
         <div class="domo-output ${output.state ? 'is-on' : ''}">
           <div class="domo-output-main">
             <strong>${escapeHtml(output.name)}</strong>
-            <span class="text-muted">${escapeHtml(OUTPUT_ROLES[output.role] || output.role)} �� GPIO ${output.index}</span>
+            <span class="text-muted">${escapeHtml(OUTPUT_ROLES[output.role] || output.role)} · GPIO ${output.index}</span>
           </div>
           <span class="domo-badge ${output.state ? 'domo-badge--on' : 'domo-badge--off'}">${output.state ? 'ON' : 'OFF'}</span>
           <span class="domo-badge ${manual ? 'domo-badge--manual' : 'domo-badge--auto'}">${manual ? 'Manuel' : 'Auto'}</span>
@@ -281,7 +281,7 @@ export class DomotiquePage {
 
     const cycleHtml = cycle
       ? cycleCard(cycle, active, { canControl: this.canControl })
-      : (this.canControl ? newCycleForm(status, this.profiles) : '');
+      : newCycleForm(status, this.profiles, { canControl: this.canControl });
 
     return `
       ${cycleHtml}

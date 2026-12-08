@@ -154,7 +154,7 @@ export function cycleCard(cycle, active, { canControl } = {}) {
       </section>`;
   }
 
-export function newCycleForm(status, profiles) {
+export function newCycleForm(status, profiles, { canControl } = {}) {
     const options = (profiles || []).map((profile) => `
       <option value="${profile.id}">${escapeHtml(profile.name)}</option>`).join('');
     const selected = (profiles || [])[0];
@@ -182,7 +182,7 @@ export function newCycleForm(status, profiles) {
             <div class="domo-actions">
               <button class="btn btn-primary" type="submit">Démarrer</button>
             </div>
-            <small class="text-muted">Les phases du profil sélectionné sont affichées ci-dessus ; modifiables depuis Domotique → Configuration.</small>
+            <small class="text-muted">Les phases du profil sélectionné sont affichées ci-dessus ; modifiables depuis la configuration.</small>
           </form>` : '<p class="text-muted">Permission « domotique.control » requise pour créer un cycle.</p>'}
         </div>
       </section>`;
@@ -202,7 +202,7 @@ function durationLabel(minHours, maxHours) {
     return minHours === maxHours ? fmt(minHours) : `${fmt(minHours)} - ${fmt(maxHours)}`;
   }
   if (maxHours != null) return fmt(maxHours);
-  return `d\u00e8s ${fmt(minHours)}`;
+  return `dès ${fmt(minHours)}`;
 }
 
 export function profilePreview(profile) {

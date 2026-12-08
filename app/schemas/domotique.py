@@ -35,6 +35,16 @@ class DomotiqueOutputResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class DomotiqueCyclePhaseSummary(BaseModel):
+    id: int
+    order: int
+    name: str
+    min_duration_hours: Optional[int] = None
+    max_duration_hours: Optional[int] = None
+    target_temperature: Optional[float] = None
+    target_humidity: Optional[float] = None
+
+
 class DomotiqueCurrentCycleResponse(BaseModel):
     id: int
     profile_id: int
@@ -55,6 +65,7 @@ class DomotiqueCurrentCycleResponse(BaseModel):
     weight_loss_pct: Optional[float] = None
     manual_outputs: bool = False
     phases_total: int = 0
+    phases: list[DomotiqueCyclePhaseSummary] = Field(default_factory=list)
 
 
 class DomotiqueDeviceStatusResponse(BaseModel):

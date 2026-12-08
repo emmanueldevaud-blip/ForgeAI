@@ -142,6 +142,18 @@ def _cycle_payload(
         weight_loss_pct=cycle.weight_loss_pct,
         manual_outputs=cycle.manual_outputs,
         phases_total=len(phase_list),
+        phases=[
+            {
+                "id": p.id,
+                "order": p.order,
+                "name": p.name,
+                "min_duration_hours": p.min_duration_hours,
+                "max_duration_hours": p.max_duration_hours,
+                "target_temperature": p.target_temperature,
+                "target_humidity": p.target_humidity,
+            }
+            for p in phase_list
+        ],
     )
 
 

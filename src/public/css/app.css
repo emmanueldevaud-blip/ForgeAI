@@ -6094,7 +6094,13 @@
 .domo-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--spacing-2); text-align: center; min-width: 90px; flex: 1 1 0; }
 .domo-step-dot { width: 36px; height: 36px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--font-size-sm); font-weight: 700; border: 2px solid var(--color-border-light); background: var(--color-bg-secondary); color: var(--color-text-tertiary); position: relative; z-index: 2; }
 .domo-step-label { font-size: var(--font-size-xs); color: var(--color-text-tertiary); line-height: 1.3; display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.domo-step-days { font-size: 10px; color: var(--color-text-muted); font-weight: 500; }
 .domo-step-now { display: inline-flex; padding: 2px 8px; border-radius: 999px; background: rgba(37,99,235,.10); color: var(--color-primary, #2563eb); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.domo-step-bar { width: calc(100% - 20px); height: 6px; background: var(--color-border-light); border-radius: 999px; overflow: hidden; margin-top: 2px; }
+.domo-step-bar > i { display: block; height: 100%; border-radius: inherit; background: #94a3b8; width: 0; transition: width .3s ease; }
+.domo-step--done .domo-step-bar > i { background: #22c55e; }
+.domo-step--current .domo-step-bar > i { background: var(--color-primary, #2563eb); }
+.domo-step--todo .domo-step-bar > i { background: #cbd5e1; width: 0 !important; }
 .domo-step:not(:last-child)::after { content: ''; position: absolute; top: 18px; left: 50%; width: 100%; height: 4px; background: var(--color-border-light); border-radius: 999px; z-index: 1; }
 .domo-step--done .domo-step-dot { background: #dcfce7; border-color: #22c55e; color: #166534; }
 .domo-step--done .domo-step-label { color: #166534; font-weight: 600; }

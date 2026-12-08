@@ -262,7 +262,7 @@ export class DomotiqueConfigPage {
         <button class="btn btn-sm btn-secondary" type="button" data-output-save="${output.id}">Enregistrer</button>
       </div>`).join('');
     return `
-      <section class="card domo-card">
+      <section class="card domo-card domo-config-full">
         <div class="card-header"><div><span class="domo-eyebrow">ACTIONNEURS</span><h2>8 sorties GPIO</h2></div></div>
         <div class="card-body">
           ${rows || '<p class="text-muted">Aucune sortie.</p>'}

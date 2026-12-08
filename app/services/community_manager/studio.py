@@ -1273,9 +1273,9 @@ class CommunityManagerStudioService:
             f"Historique des publications précédentes (à éviter) :\n{prev_ctx}\n\n"
             f"Génère {count} variantes de texte distinctes pour ce même sujet. "
             f"Pour chaque variante retourne : title, content, hashtags, format, idee_visuelle, objectif. "
-            f"Ton obligatoire : autod?rision et humour (varie al?atoirement entre sec et absurde). "
+            f"Ton obligatoire : autodérision et humour (varie aléatoirement entre sec et absurde). "
             f"Ne donne aucun conseil. Ne te vante pas, ne mets pas en avant de performance. "
-            f"Raconte simplement ce qui a ?t? fait avec du recul et de l'autod?rision. "
+            f"Raconte simplement ce qui a été fait avec du recul et de l'autodérision. "
             f"N'invente AUCUNE donn?e. "
             f"IMPORTANT : le texte (content + hashtags combinés) ne doit PAS dépasser {self.INSTAGRAM_CAPTION_MAX_LENGTH} caractères au total. "
             f"Réponds uniquement en JSON avec la clé 'proposals'."
@@ -1470,9 +1470,9 @@ class CommunityManagerStudioService:
             f"{length_instruction}{title_instruction}\n\n"
             f"Génère UNE SEULE proposition de texte. "
             f"Pour chaque proposition retourne : title, content, hashtags. "
-            f"Ton obligatoire : autod?rision et humour (varie al?atoirement entre sec et absurde). "
+            f"Ton obligatoire : autodérision et humour (varie aléatoirement entre sec et absurde). "
             f"Ne donne aucun conseil. Ne te vante pas, ne mets pas en avant de performance. "
-            f"Raconte simplement ce qui a ?t? fait avec du recul et de l'autod?rision. "
+            f"Raconte simplement ce qui a été fait avec du recul et de l'autodérision. "
             f"N'invente AUCUNE donn?e. "
             f"IMPORTANT : le texte (content + hashtags combinés) ne doit PAS dépasser {self.INSTAGRAM_CAPTION_MAX_LENGTH} caractères au total. "
             f"Réponds uniquement en JSON avec la clé 'proposal'."
@@ -1633,21 +1633,21 @@ class CommunityManagerStudioService:
     async def schedule_publication(
         self, publication_id: int, scheduled_at: datetime
     ) -> Optional[SportPublication]:
-        """Planifie une publication valid?e (A04).
+        """Planifie une publication validée (A04, contrat normalisé).
 
-        La publication reste alidated (gate humaine respect?e) avec scheduled_at.
-        Le scheduler _cm_publish_loop publie automatiquement ? l'?ch?ance.
+        La publication passe en statut ``scheduled`` (gate humaine déjà validée)
+        avec ``scheduled_at`` renseigné. Le scheduler ``_cm_publish_loop`` publie
+        automatiquement à l'échéance.
         """
         pub = await self.pub_service.get_publication(publication_id)
         if not pub:
             return None
 
-        if pub.status != "validated":
-            raise ValueError("Seules les publications valid?es peuvent ?tre planifi?es")
+        if pub.status not in ("validated", "scheduled"):
+            raise ValueError("Seules les publications validées ou planifiées peuvent être planifiées")
 
         pub.scheduled_at = scheduled_at
-        if pub.status != "validated":
-            pub.status = "validated"
+        pub.status = "scheduled"
         await self.db.commit()
         await self.db.refresh(pub)
         return pub

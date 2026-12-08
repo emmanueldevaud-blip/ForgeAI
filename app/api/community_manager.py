@@ -136,11 +136,10 @@ def _normalize_story_platforms(values: List[str]) -> List[str]:
 # Lot 1 / A04 : la programmation n'est pas exécutée (aucun worker ne consomme
 # le statut « scheduled »). Le code de service est conservé pour un futur
 # scheduler idempotent, mais l'endpoint et l'export client sont désactivés.
-SCHEDULING_DISABLED_MESSAGE = (
-    "La programmation de publications est désactivée : aucun worker n'exécute les "
-    "publications planifiées. Utilisez « Publier maintenant » ou attendez un "
-    "scheduler idempotent (Europe/Paris)."
-)
+# A04 (accepté, normalisé) : planification active via `_cm_publish_loop`.
+# Contrat: schedule_publication met le brouillon en statut `scheduled` + `scheduled_at`.
+# Le worker accepte aussi l'héritage `validated + scheduled_at` pour compatibilité transitoire.
+# Constante legacy supprimée: SCHEDULING_DISABLED_MESSAGE.
 
 logger = logging.getLogger(__name__)
 
@@ -898,6 +897,7 @@ async def render_montage(
 ):
     """Lance le rendu vid?o cin?matique (asynchrone, job)."""
     from app.services.photo.jobs import enqueue_job, run_pending_jobs_now
+    from app.models.photo import PhotoJob
 
     publication = await service.pub_service.get_publication(publication_id)
     if not publication:
@@ -906,7 +906,17 @@ async def render_montage(
     montage = design.get("montage") or {}
     photo_ids = montage.get("photos") or ([publication.photo_id] if publication.photo_id else [])
     if not photo_ids:
-        raise HTTPException(status_code=422, detail="Aucune photo s?lectionn?e pour le montage")
+        raise HTTPException(status_code=422, detail="Aucune photo sélectionnée pour le montage")
+
+    if not force and publication.companion_video_job_id:
+        existing = await service.db.get(PhotoJob, publication.companion_video_job_id)
+        if existing and existing.status in ("pending", "running"):
+            return {
+                "job_id": existing.id,
+                "publication_id": publication_id,
+                "status": existing.status,
+                "deduped": True,
+            }
     montage["status"] = "rendering"
     publication.design = {**design, "montage": montage}
     publication.companion_video_status = "pending"
@@ -1011,6 +1021,21 @@ async def publish_draft(
         from app.services.photo.jobs import enqueue_job, run_pending_jobs_now
         from app.models.photo import PhotoJob
 
+        # verrou best-effort sur la publication pour limiter les doubles enqueues (Q8, sans migration)
+        try:
+            lock_result = service.db.execute(
+                select(SportPublication.id).where(SportPublication.id == publication_id).with_for_update()
+            )
+            if hasattr(lock_result, "__await__"):
+                await lock_result
+        except Exception:
+            # SQLite/tests/mocks: FOR UPDATE non supporté => on garde le check applicatif.
+            try:
+                rb = service.db.rollback()
+                if hasattr(rb, "__await__"):
+                    await rb
+            except Exception:
+                pass
         publication = await service.pub_service.get_publication(publication_id)
         if not publication:
             raise HTTPException(status_code=404, detail="Publication introuvable")
@@ -1753,6 +1778,51 @@ async def publish_story_draft(
         raise HTTPException(status_code=422, detail="Chaque Story doit avoir un design enregistré")
     if any(not slide.get("published_photo_id") for slide in slides):
         raise HTTPException(status_code=422, detail="Préparez et validez le rendu de chaque Story avant publication")
+    # Dédup basique: éviter la double file sur double-clic/retry pendant qu'une publication Story est déjà active.
+    # Verrou best-effort sur la publication (Q8, sans migration) ; fallback SQLite/mocks.
+    try:
+        lock_result = orchestrator.db.execute(
+            select(SportPublication.id).where(SportPublication.id == draft_id).with_for_update()
+        )
+        if hasattr(lock_result, "__await__"):
+            await lock_result
+    except Exception:
+        try:
+            rb = orchestrator.db.rollback()
+            if hasattr(rb, "__await__"):
+                await rb
+        except Exception:
+            pass
+    active_jobs_result = orchestrator.db.execute(
+        select(PhotoJob).where(
+            PhotoJob.type == "community_publish",
+            PhotoJob.status.in_(("pending", "running")),
+        )
+    )
+    active_jobs = await active_jobs_result if hasattr(active_jobs_result, "__await__") else active_jobs_result
+    existing_story_jobs = []
+    scalars = active_jobs.scalars() if hasattr(active_jobs, "scalars") else None
+    rows = scalars.all() if scalars and hasattr(scalars, "all") else []
+    for job in rows:
+        payload = job.payload or {}
+        if payload.get("kind") == "story_slide_publish" and int(payload.get("draft_id") or 0) == int(draft_id):
+            existing_story_jobs.append({
+                "slide_index": payload.get("slide_index"),
+                "platform": payload.get("platform"),
+                "job_id": job.id,
+                "status": job.status,
+            })
+    if existing_story_jobs:
+        return {
+            "draft_id": draft_id,
+            "published_slides": len(slides),
+            "job_count": len(existing_story_jobs),
+            "platforms": platforms,
+            "jobs": existing_story_jobs,
+            "deduped": True,
+            "message": "Publication(s) Story déjà en cours pour ce brouillon.",
+        }
+
     # Un job indépendant par couple (slide, plateforme) : un échec Facebook ne
     # rejoue pas une Story Instagram déjà publiée, et chaque job garde son propre
     # statut pour le polling frontend.

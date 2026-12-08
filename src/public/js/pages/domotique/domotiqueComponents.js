@@ -1,0 +1,234 @@
+import { CYCLE_STATUS_LABELS, EXIT_CONDITION_LABELS, OUTPUT_ROLES, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotiqueShared.js';
+
+export function statusStrip(status) {
+  const conn = connectionBadge(status);
+  const cycle = status.cycle;
+  const running = cycle && (cycle.status === 'running' || cycle.status === 'paused');
+  const phase = cycle && cycle.current_phase_name ? cycle.current_phase_name : '\u2014';
+  const since = running && cycle.started_at ? duration(cycle.started_at) : '\u2014';
+  const lastData = lastDataTime(status);
+  return `
+      <div class="domo-strip-item"><span class="domo-strip-label">Raspberry</span><strong>${conn}</strong></div>
+      <div class="domo-strip-item"><span class="domo-strip-label">Cycle</span><strong>${cycle ? escapeHtml(CYCLE_STATUS_LABELS[cycle.status] || cycle.status) : 'Aucun'}</strong></div>
+      <div class="domo-strip-item"><span class="domo-strip-label">Phase</span><strong>${escapeHtml(phase)}</strong></div>
+      <div class="domo-strip-item"><span class="domo-strip-label">Depuis</span><strong>${since}</strong></div>
+      <div class="domo-strip-item"><span class="domo-strip-label">Derni\u00e8re donn\u00e9e</span><strong>${lastData}</strong></div>`;
+}
+
+function connectionBadge(status) {
+  if (status.stale && status.status === 'online') {
+    return '<span class="domo-dot domo-dot--warn"></span> Donn\u00e9es obsol\u00e8tes';
+  }
+  if (status.status === 'online') return '<span class="domo-dot domo-dot--ok"></span> Connect\u00e9';
+  if (status.status === 'offline') return '<span class="domo-dot domo-dot--ko"></span> D\u00e9connect\u00e9';
+  if (status.status === 'error') return '<span class="domo-dot domo-dot--warn"></span> En erreur';
+  return '<span class="domo-dot domo-dot--idle"></span> Inconnu';
+}
+
+function lastDataTime(status) {
+  const times = (status.sensors || [])
+    .filter((sensor) => sensor.enabled && sensor.current_at)
+    .map((sensor) => {
+      const ts = sensor.current_at;
+      const utcTs = ts.endsWith('Z') || ts.includes('+') || ts.includes('-', 10) ? ts : ts + 'Z';
+      return new Date(utcTs).getTime();
+    })
+    .filter((value) => !Number.isNaN(value));
+  if (!times.length) return '\u2014';
+  return relativeTime(Math.max(...times));
+}
+
+export function phaseTarget(status, kind, history) {
+  // Les cibles de phase sont exposees via l'historique (consigne superposee).
+  if (!history) return null;
+  if (kind === 'temperature') return history.target_temperature;
+  return history.target_humidity;
+}
+
+export function metricCard(title, cssClass, sensor, unit, target) {
+    const corrected = sensor && sensor.corrected_value != null ? sensor.corrected_value : null;
+    const raw = sensor && sensor.current_value != null ? sensor.current_value : null;
+    const shown = corrected ?? raw;
+    const value = shown != null ? num(shown) : '—';
+    const min = this.history?.min?.[sensor?.key];
+    const max = this.history?.max?.[sensor?.key];
+    const trend = this.history?.trend?.[sensor?.key];
+    const targetLabel = target != null ? `Cible ${num(target)} ${unit}` : 'Aucune consigne active';
+    const trendLabel = trend == null || Math.abs(trend) < 0.05
+      ? 'stable'
+      : trend > 0 ? `↗ +${num(trend)}` : `↘ ${num(trend)}`;
+    return `
+      <section class="card domo-card ${cssClass}">
+        <div class="card-header"><div><span class="domo-eyebrow">MESURE</span><h2>${title}</h2></div></div>
+        <div class="card-body">
+          <div class="domo-big">${value}<small>${unit}</small></div>
+          <div class="domo-target">${escapeHtml(targetLabel)}</div>
+          <div class="domo-range">
+            <span>Min <strong>${min != null ? num(min) : '—'}</strong></span>
+            <span>Max <strong>${max != null ? num(max) : '—'}</strong></span>
+            <span>Tendance <strong>${trendLabel}</strong></span>
+          </div>
+          ${metricMeta(sensor)}
+        </div>
+      </section>`;
+  }
+
+export function metricMeta(sensor) {
+    if (!sensor || !sensor.current_at) return '<small class="text-muted">Aucune donnée</small>';
+    let text = `Relevé ${relativeTime(this._parseUTC(sensor.current_at))}`;
+    const corrected = sensor.corrected_value != null ? sensor.corrected_value : null;
+    const raw = sensor.current_value != null ? sensor.current_value : null;
+    if (corrected != null && raw != null && Math.abs(corrected - raw) >= 0.05) {
+      text += ` · Mesure brute ${num(raw)} ${sensor.unit}`;
+    }
+    return `<small class="text-muted" data-live-meta>${text}</small>`;
+  }
+
+export function chartCard(title, body) {
+    return `
+      <section class="card domo-card domo-chart-card">
+        <div class="card-header"><div><span class="domo-eyebrow">COURBES</span><h2>${title}</h2></div></div>
+        <div class="card-body">${body}</div>
+      </section>`;
+  }
+
+export function periodSelector(_view, currentPeriod) {
+  const periods = [
+    { value: '1h', label: '1 h' },
+    { value: '3h', label: '3 h' },
+    { value: '10h', label: '10 h' },
+    { value: '24h', label: '24 h' },
+    { value: '3d', label: '3 j' },
+    { value: '7d', label: '7 j' },
+    { value: 'cycle', label: 'Cycle' },
+  ];
+
+  return `
+      <div class="domo-period">
+        ${periods.map((item) => `<button class="btn btn-sm ${currentPeriod === item.value ? 'btn-primary' : 'btn-secondary'}" type="button" data-period="${item.value}">${item.label}</button>`).join('')}
+      </div>`;
+}
+
+export function cycleCard(cycle, active, { canControl } = {}) {
+    const phases = [];
+    if (cycle.phases_total && cycle.current_phase_order) {
+      for (let order = 1; order <= cycle.phases_total; order += 1) {
+        const state = order < cycle.current_phase_order ? 'done' : order === cycle.current_phase_order ? 'current' : 'todo';
+        phases.push(`<span class="domo-phase domo-phase--${state}">${order}</span>`);
+      }
+    }
+    const started = cycle.started_at
+      ? parseUTCToLocale(cycle.started_at, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+      : '—';
+      return `
+      <section class="card domo-card">
+        <div class="card-header">
+          <div><span class="domo-eyebrow">CYCLE ${active ? 'EN COURS' : ''}</span><h2>${escapeHtml(cycle.name || 'Cycle')}</h2></div>
+          <span class="domo-badge domo-badge--${cycle.status}">${escapeHtml(cycle.status_label || CYCLE_STATUS_LABELS[cycle.status] || cycle.status)}</span>
+        </div>
+        <div class="card-body">
+          <div class="domo-cycle-grid">
+            <div><span>Profil</span><strong>${escapeHtml(cycle.profile_name || '—')}</strong></div>
+            <div><span>Produit</span><strong>${escapeHtml(cycle.product || '—')}</strong></div>
+            <div><span>Boyau</span><strong>${escapeHtml(cycle.casing_size || '—')}</strong></div>
+            <div><span>Démarré le</span><strong>${started}</strong></div>
+            <div><span>Phase</span><strong>${escapeHtml(cycle.current_phase_name || '—')}</strong></div>
+            <div><span>En phase depuis</span><strong>${cycle.phase_started_at ? duration(cycle.phase_started_at) : '—'}</strong></div>
+          </div>
+          ${phases.length ? `<div class="domo-phase-track">${phases.join('')}</div>` : ''}
+          ${canControl ? `
+            <div class="domo-actions">
+              ${cycle.status === 'preparing' ? '<button class="btn btn-primary" type="button" data-cycle-action="start">Démarrer</button>' : ''}
+              ${cycle.status === 'running' ? '<button class="btn btn-secondary" type="button" data-cycle-action="pause">Pause</button>' : ''}
+              ${cycle.status === 'paused' ? '<button class="btn btn-primary" type="button" data-cycle-action="start">Reprendre</button>' : ''}
+              ${active ? '<button class="btn btn-secondary" type="button" data-cycle-action="advance">Phase suivante</button>' : ''}
+              ${active ? '<button class="btn btn-danger" type="button" data-cycle-action="stop">Arrêter</button>' : ''}
+            </div>` : ''}
+        </div>
+      </section>`;
+  }
+
+export function newCycleForm(status, profiles) {
+    const options = (profiles || []).map((profile) => `
+      <option value="${profile.id}">${escapeHtml(profile.name)}</option>`).join('');
+    const selected = (profiles || [])[0];
+    const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+    const startValue = now.toISOString().slice(0, 16);
+    return `
+      <section class="card domo-card">
+        <div class="card-header"><div><span class="domo-eyebrow">NOUVEAU</span><h2>Démarrer un cycle</h2></div></div>
+        <div class="card-body">
+          ${canControl ? `
+          <form class="domo-form" data-new-cycle-form>
+            <label>Profil
+              <select class="form-control" name="profile_id" required>${options}</select>
+            </label>
+            <div class="domo-profile-preview" data-profile-preview>${profilePreview(selected)}</div>
+            <label>Produit
+              <input class="form-control" name="product" type="text" value="Saucisson" maxlength="100">
+            </label>
+            <label>Diamètre / boyau
+              <input class="form-control" name="casing_size" type="text" value="40 mm" maxlength="50">
+            </label>
+            <label>Date de début
+              <input class="form-control" name="started_at" type="datetime-local" value="${startValue}">
+            </label>
+            <div class="domo-actions">
+              <button class="btn btn-primary" type="submit">Démarrer</button>
+            </div>
+            <small class="text-muted">Les phases du profil sélectionné sont affichées ci-dessus ; modifiables depuis Domotique → Configuration.</small>
+          </form>` : '<p class="text-muted">Permission « domotique.control » requise pour créer un cycle.</p>'}
+        </div>
+      </section>`;
+}
+
+function durationLabel(minHours, maxHours) {
+  const fmt = (hours) => {
+    if (hours % 24 === 0) return `${num(hours / 24)} j`;
+    if (hours > 24) {
+      const days = Math.floor(hours / 24);
+      const rest = hours % 24;
+      return rest ? `${days} j ${rest} h` : `${days} j`;
+    }
+    return `${num(hours)} h`;
+  };
+  if (minHours != null && maxHours != null) {
+    return minHours === maxHours ? fmt(minHours) : `${fmt(minHours)} - ${fmt(maxHours)}`;
+  }
+  if (maxHours != null) return fmt(maxHours);
+  return `d\u00e8s ${fmt(minHours)}`;
+}
+
+export function profilePreview(profile) {
+    if (!profile) return '<p class="text-muted">Aucun profil disponible.</p>';
+    const phases = [...(profile.phases || [])].sort((a, b) => a.order - b.order);
+    const targets = [];
+      targets.push(`<span>Phases <strong>${phases.length}</strong></span>`);
+    const rows = phases.map((phase, index) => {
+      const details = [];
+      if (phase.target_temperature != null) {
+        details.push(`${num(phase.target_temperature)} °C ± ${num(phase.tolerance_temperature ?? 0)} °C`);
+      }
+      if (phase.target_humidity != null) {
+        details.push(`${num(phase.target_humidity)} %HR ± ${num(phase.tolerance_humidity ?? 0)} %`);
+      }
+      if (phase.min_duration_hours != null || phase.max_duration_hours != null) {
+        details.push(durationLabel(phase.min_duration_hours, phase.max_duration_hours));
+      }
+      details.push(`transition ${EXIT_CONDITION_LABELS[phase.exit_condition] || phase.exit_condition}`);
+      return `
+        <div class="domo-preview-phase">
+          <span class="domo-preview-phase-num">${index + 1}</span>
+          <strong>${escapeHtml(phase.name)}</strong>
+          <span class="domo-preview-phase-detail">${escapeHtml(details.join(' · '))}</span>
+        </div>`;
+    }).join('');
+    return `
+      ${profile.description ? `<p class="domo-preview-description">${escapeHtml(profile.description)}</p>` : ''}
+      <div class="domo-preview-targets">${targets.join('')}</div>
+      <div class="domo-preview-phases">${rows || '<span class="text-muted">Aucune phase.</span>'}</div>`;
+  }
+
+  // ------------------------------------------------------------------ #
+  // Vue Équipements
+  // ------------------------------------------------------------------ //

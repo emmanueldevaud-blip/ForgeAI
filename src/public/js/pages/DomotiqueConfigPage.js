@@ -10,21 +10,7 @@ import {
   updateDomotiqueProfile,
   updateDomotiqueSensor,
 } from '../services/domotiqueApi.js?v=2';
-
-const OUTPUT_ROLES = [
-  { value: 'heater', label: 'Chauffage' },
-  { value: 'cooler', label: 'Refroidissement' },
-  { value: 'fan', label: 'Ventilation' },
-  { value: 'humidifier', label: 'Humidificateur' },
-  { value: 'dehumidifier', label: 'Déshumidificateur' },
-  { value: 'other', label: 'Autre' },
-];
-
-const EXIT_CONDITIONS = [
-  { value: 'time', label: 'Durée' },
-  { value: 'weight', label: 'Perte de poids' },
-  { value: 'manual', label: 'Manuelle' },
-];
+import { OUTPUT_ROLE_OPTIONS as OUTPUT_ROLES, EXIT_CONDITIONS, escapeHtml, num } from './domotique/domotiqueShared.js';
 
 const EMPTY_PHASE = () => ({
   order: 1,
@@ -35,7 +21,6 @@ const EMPTY_PHASE = () => ({
   tolerance_humidity: 2,
   min_duration_hours: null,
   max_duration_hours: null,
-  weight_loss_target_pct: null,
   exit_condition: 'time',
 });
 
@@ -322,7 +307,7 @@ export class DomotiqueConfigPage {
         <td><input class="form-control" data-phase-field="tolerance_temperature" data-phase-index="${index}" type="number" step="0.1" value="${phase.tolerance_temperature ?? ''}"></td>
         <td><input class="form-control" data-phase-field="tolerance_humidity" data-phase-index="${index}" type="number" step="0.1" value="${phase.tolerance_humidity ?? ''}"></td>
         <td><input class="form-control" data-phase-field="max_duration_hours" data-phase-index="${index}" type="number" step="0.5" min="0" value="${phase.max_duration_hours ?? ''}"></td>
-        <td><input class="form-control" data-phase-field="weight_loss_target_pct" data-phase-index="${index}" type="number" step="0.1" value="${phase.weight_loss_target_pct ?? ''}"></td>
+        
         <td>
           <select class="form-control" data-phase-field="exit_condition" data-phase-index="${index}">
             ${EXIT_CONDITIONS.map((exit) => `<option value="${exit.value}" ${phase.exit_condition === exit.value ? 'selected' : ''}>${exit.label}</option>`).join('')}
@@ -335,9 +320,6 @@ export class DomotiqueConfigPage {
         <div class="domo-form--2">
           <label>Code<input class="form-control" name="code" value="${this._escape(draft.code)}" pattern="[a-z0-9-]+" required></label>
           <label>Nom<input class="form-control" name="name" value="${this._escape(draft.name)}" required></label>
-          <label>Objectif perte (%)<input class="form-control" name="target_weight_loss_pct" type="number" step="0.1" value="${draft.target_weight_loss_pct ?? ''}"></label>
-          <label>Plage min (%)<input class="form-control" name="weight_loss_min_pct" type="number" step="0.1" value="${draft.weight_loss_min_pct ?? ''}"></label>
-          <label>Plage max (%)<input class="form-control" name="weight_loss_max_pct" type="number" step="0.1" value="${draft.weight_loss_max_pct ?? ''}"></label>
           <label class="domo-span">Description<input class="form-control" name="description" value="${this._escape(draft.description || '')}"></label>
         </div>
         <div class="domo-table-wrap">
@@ -356,7 +338,7 @@ export class DomotiqueConfigPage {
           <button class="btn btn-secondary" type="button" data-action="add-phase">Ajouter une phase</button>
           ${draft.is_system ? '' : '<button class="btn btn-danger" type="button" data-action="delete-profile">Supprimer</button>'}
         </div>
-        <small class="text-muted">Transition « Durée » : passage à la phase suivante après la durée indiquée. « Perte de poids » : lorsque le seuil de perte est atteint (laisser vide pour transition manuelle). « Manuelle » : passage via le bouton « Phase suivante » du cycle.</small>
+        <small class="text-muted">Transition « Durée » : passage à la phase suivante après la durée max. « Manuelle » : passage via le bouton « Phase suivante » du cycle.</small>
       </form>`;
   }
 
@@ -504,9 +486,6 @@ export class DomotiqueConfigPage {
           code: 'nouveau-profil',
           name: 'Nouveau profil',
           description: '',
-          target_weight_loss_pct: 38,
-          weight_loss_min_pct: 35,
-          weight_loss_max_pct: 40,
           is_system: false,
           phases: [{ ...EMPTY_PHASE(), id: null }],
         };
@@ -544,9 +523,6 @@ export class DomotiqueConfigPage {
           code: draft.code,
           name: draft.name,
           description: draft.description || null,
-          target_weight_loss_pct: draft.target_weight_loss_pct,
-          weight_loss_min_pct: draft.weight_loss_min_pct,
-          weight_loss_max_pct: draft.weight_loss_max_pct,
           phases: draft.phases.map((phase) => ({
             id: phase.id ?? null,
             order: Number(phase.order),
@@ -559,7 +535,6 @@ export class DomotiqueConfigPage {
             max_duration_hours: phase.max_duration_hours != null
               ? Number(phase.max_duration_hours) * 24
               : null,
-            weight_loss_target_pct: phase.weight_loss_target_pct,
             exit_condition: phase.exit_condition,
           })),
         };
@@ -616,9 +591,6 @@ export class DomotiqueConfigPage {
       const value = Number(raw);
       return Number.isNaN(value) ? null : value;
     };
-    this.draftProfile.target_weight_loss_pct = numeric('target_weight_loss_pct');
-    this.draftProfile.weight_loss_min_pct = numeric('weight_loss_min_pct');
-    this.draftProfile.weight_loss_max_pct = numeric('weight_loss_max_pct');
     this.element.querySelectorAll('[data-phase-field]').forEach((field) => {
       const index = Number(field.dataset.phaseIndex);
       const key = field.dataset.phaseField;
@@ -638,16 +610,11 @@ export class DomotiqueConfigPage {
   // ------------------------------------------------------------------ #
 
   _escape(value) {
-    return String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+    return escapeHtml(value);
   }
 
   _num(value) {
-    if (value == null || Number.isNaN(Number(value))) return '—';
-    return Number(value).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+    return num(value);
   }
 }
 

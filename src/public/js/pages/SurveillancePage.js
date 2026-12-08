@@ -1,6 +1,6 @@
 import { authStore } from '../stores/auth.js';
 import { confirmModal } from '../components/Modal.js';
-import { createSurveillanceCamera, deleteSurveillanceCamera, listSurveillanceCameras, listSurveillanceEvents, listSurveillanceRecordings, startSurveillanceCapture, stopSurveillanceCapture, testSurveillanceCamera, updateSurveillanceCamera } from '../services/domotiqueApi.js?v=4';
+import { createSurveillanceCamera, deleteSurveillanceCamera, listSurveillanceCameras, listSurveillanceEvents, listSurveillanceRecordings, startSurveillanceCapture, stopSurveillanceCapture, testSurveillanceCamera, updateSurveillanceCamera } from '../services/surveillanceApi.js?v=1';
 
 export class SurveillancePage {
   constructor() { this.element = null; this.cameras = []; this.events = []; this.recordings = []; this.error = ''; this.message = ''; this.snapshotTimer = null; }

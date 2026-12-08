@@ -34,18 +34,25 @@ class DomotiqueModule(BaseModule):
         children = []
         if "*" in permissions or "domotique.view" in permissions:
             children.append({
+                "code": "domotique-dashboard",
+                "name": "Tableau de bord",
+                "icon": "layout-dashboard",
+                "route": "/domotique/dashboard",
+                "order": 0,
+            })
+            children.append({
                 "code": "domotique-sechoir",
                 "name": "La Cave",
                 "icon": "thermometer",
                 "route": "/domotique",
-                "order": 0,
+                "order": 1,
             })
             children.append({
                 "code": "domotique-surveillance",
                 "name": "Surveillance",
                 "icon": "camera",
                 "route": "/domotique/surveillance",
-                "order": 1,
+                "order": 2,
             })
 
         return [{

@@ -38,8 +38,8 @@ import { createAgendaPage } from './pages/AgendaPage.js?v=77';
 import { createAgendaSettingsPage } from './pages/AgendaSettingsPage.js?v=4';
 import { createAgendaImportPage } from './pages/AgendaImportPage.js?v=1';
 import { createHousingImportPage } from './pages/HousingImportPage.js?v=1';
-import { createDomotiquePage } from './pages/DomotiquePage.js?v=8';
-import { createDomotiqueConfigPage } from './pages/DomotiqueConfigPage.js?v=8';
+import { createDomotiquePage } from './pages/DomotiquePage.js?v=9';
+import { createDomotiqueDashboardPage } from './pages/DomotiqueDashboardPage.js?v=1';
 import { createSurveillancePage } from './pages/SurveillancePage.js?v=5';
 import { createPhotosPage } from './pages/PhotosPage.js?v=10';
 import { createPhotosDashboardPage } from './pages/PhotosDashboardPage.js';
@@ -113,7 +113,7 @@ let sportGoalsPage = null;
 let agendaPage = null;
 let agendaSettingsPage = null;
 let domotiquePage = null;
-let domotiqueConfigPage = null;
+let domotiqueDashboardPage = null;
 let surveillancePage = null;
 let photosPage = null;
 let photosDashboardPage = null;
@@ -126,7 +126,7 @@ void (function() {
   const _refs = [
     createHousingPage, createHousingImportPage,
     createAgendaPage, createAgendaImportPage, createAgendaSettingsPage,
-    createDomotiquePage, createDomotiqueConfigPage, createSurveillancePage,
+    createDomotiquePage, createDomotiqueDashboardPage, createSurveillancePage,
     createPhotosPage, createSouvenirsPage, createITAssetPage,
     createSportDashboardPage, createSportActivitiesPage, createSportGarminPage,
     createSportHealthPage, createSportGoalsPage,
@@ -303,6 +303,9 @@ async function initializeApp() {
     .addRoute('/sport/health', async (route) => {
       await showSportHealthPage(route);
     }, { requiresAuth: true, permissions: ['sport.access'], module: 'sport' })
+    .addRoute('/domotique/dashboard', async (route) => {
+      await showDomotiqueDashboardPage(route);
+    }, { requiresAuth: true, permissions: ['domotique.view'], module: 'domotique' })
     .addRoute('/domotique', async (route) => {
       await showDomotiquePage(route);
     }, { requiresAuth: true, permissions: ['domotique.view'], module: 'domotique' })
@@ -816,19 +819,32 @@ async function ensureDomotiquePage() {
   return domotiquePage;
 }
 
-async function ensureDomotiqueConfigPage() {
-  if (!domotiqueConfigPage) {
-    domotiqueConfigPage = createDomotiqueConfigPage(router);
+async function ensureDomotiqueDashboardPage() {
+  if (!domotiqueDashboardPage) {
+    domotiqueDashboardPage = createDomotiqueDashboardPage(router);
   }
-  await domotiqueConfigPage.initialize();
-  return domotiqueConfigPage;
+  await domotiqueDashboardPage.initialize();
+  return domotiqueDashboardPage;
 }
 
-async function showDomotiquePage(route) {
+async function showDomotiqueDashboardPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    const page = await ensureDomotiqueDashboardPage();
+    appShell.showContent(page.render());
+  } catch (error) {
+    console.error('Erreur affichage dashboard Domotique:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showDomotiquePage(route, options = {}) {
   if (!appShell) return;
   appShell.showLoading();
   try {
     const page = await ensureDomotiquePage();
+    if (options.view) await page.setView(options.view);
     appShell.showContent(page.render());
   } catch (error) {
     console.error('Erreur affichage Domotique:', error);
@@ -837,15 +853,9 @@ async function showDomotiquePage(route) {
 }
 
 async function showDomotiqueConfigPage(route) {
-  if (!appShell) return;
-  appShell.showLoading();
-  try {
-    const page = await ensureDomotiqueConfigPage();
-    appShell.showContent(page.render());
-  } catch (error) {
-    console.error('Erreur affichage configuration Domotique:', error);
-    appShell.showError(error);
-  }
+  // Point d'entrée historique: on réutilise la page principale (onglet Paramètres)
+  // pour éviter deux instances de configuration.
+  return showDomotiquePage(route, { view: 'config' });
 }
 
 async function showSurveillancePage(route) {

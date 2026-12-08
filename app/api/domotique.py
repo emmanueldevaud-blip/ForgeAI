@@ -1191,3 +1191,75 @@ async def test_connection(
         latency_ms=result["latency_ms"],
         state=result.get("state"),
     )
+
+@router.get("/dashboard")
+async def get_dashboard(
+    code: str = Query(default=_DEFAULT_DEVICE_CODE),
+    current_user=Depends(require_permission("domotique.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    device = await _get_device(db, code)
+    status = await get_status(code=code, current_user=current_user, db=db)
+
+    events_q = await db.execute(
+        select(DomotiqueEvent)
+        .where(DomotiqueEvent.device_id == device.id)
+        .order_by(DomotiqueEvent.created_at.desc())
+        .limit(5)
+    )
+    events = events_q.scalars().all()
+
+    sensors = {s.key: s for s in (status.sensors or [])}
+    temp = sensors.get("temperature")
+    hum = sensors.get("humidity")
+    cycle = status.cycle
+
+    return {
+        "device": {
+            "code": device.code,
+            "name": device.name,
+            "status": device.status,
+            "last_seen_at": device.last_seen_at,
+            "base_url_configured": bool(device.base_url),
+        },
+        "connection": {
+            "online": device.status == "online",
+            "stale": bool(status.stale),
+            "last_seen_at": device.last_seen_at,
+        },
+        "sensors": {
+            "temperature": {
+                "value": temp.current_value if temp else None,
+                "corrected_value": temp.corrected_value if temp else None,
+                "unit": temp.unit if temp else "C",
+                "at": temp.current_at if temp else None,
+                "enabled": bool(temp.enabled) if temp else False,
+            },
+            "humidity": {
+                "value": hum.current_value if hum else None,
+                "corrected_value": hum.corrected_value if hum else None,
+                "unit": hum.unit if hum else "%",
+                "at": hum.current_at if hum else None,
+                "enabled": bool(hum.enabled) if hum else False,
+            },
+        },
+        "cycle": {
+            "active": bool(cycle and cycle.status in ("running", "paused", "preparing")),
+            "status": cycle.status if cycle else None,
+            "status_label": cycle.status_label if cycle else None,
+            "name": cycle.name if cycle else None,
+            "profile_name": cycle.profile_name if cycle else None,
+            "current_phase_name": cycle.current_phase_name if cycle else None,
+            "started_at": cycle.started_at if cycle else None,
+        },
+        "recent_events": [
+            {
+                "id": e.id,
+                "level": e.level,
+                "type": e.type,
+                "message": e.message,
+                "created_at": e.created_at,
+            }
+            for e in events
+        ],
+    }

@@ -8,6 +8,7 @@ import { createRegisterPage } from './pages/RegisterPage.js';
 import { createAdministrationPage } from './pages/AdministrationPage.js?v=6';
 import { createBuildingsPage } from './pages/BuildingsPage.js?v=5';
 import { createIntendanceExpensesPage } from './pages/IntendanceExpensesPage.js?v=8';
+import { createIntendanceDashboardPage } from './pages/IntendanceDashboardPage.js?v=1';
 import { createBuildingRefsPage } from './pages/BuildingRefsPage.js';
 import { createEquipmentPage } from './pages/EquipmentPage.js?v=2';
 import { createEquipmentRefsPage } from './pages/EquipmentRefsPage.js';
@@ -22,6 +23,7 @@ import { createMaintenanceCalendarPage } from './pages/MaintenanceCalendarPage.j
 import { createMaintenanceDashboardPage } from './pages/MaintenanceDashboardPage.js';
 import { createAIAssistantPage } from './pages/AIAssistantPage.js?v=31';
 import { createHousingPage } from './pages/HousingPage.js?v=1';
+import { createHousingDashboardPage } from './pages/HousingDashboardPage.js?v=1';
 import { createProfilePage } from './pages/ProfilePage.js?v=3';
 import { createSettingsPage } from './pages/UserSettingsPage.js?v=19';
 import { createCommunityManagerCalendarPage } from './pages/CommunityManagerCalendarPage.js?v=32';
@@ -101,6 +103,7 @@ let maintenanceCalendarPage = null;
 let maintenanceDashboardPage = null;
 let aiAssistantPage = null;
 let housingPage = null;
+let housingDashboardPage = null;
 let housingImportPage = null;
 let volunteersPage = null;
 let administrativeProgramsPage = null;
@@ -114,6 +117,7 @@ let agendaPage = null;
 let agendaSettingsPage = null;
 let domotiquePage = null;
 let domotiqueDashboardPage = null;
+let intendanceDashboardPage = null;
 let surveillancePage = null;
 let photosPage = null;
 let photosDashboardPage = null;
@@ -124,7 +128,7 @@ let communityPublisherPage = null;
 // Force inclusion - side effect at module evaluation time
 void (function() {
   const _refs = [
-    createHousingPage, createHousingImportPage,
+    createHousingPage, createHousingDashboardPage, createHousingImportPage,
     createAgendaPage, createAgendaImportPage, createAgendaSettingsPage,
     createDomotiquePage, createDomotiqueDashboardPage, createSurveillancePage,
     createPhotosPage, createSouvenirsPage, createITAssetPage,
@@ -134,7 +138,7 @@ void (function() {
     createDashboardPage, createMaintenanceRequestsPage, createMaintenanceWorkOrdersPage,
     createMaintenancePreventivePage, createMaintenanceProvidersPage, createMaintenanceContractsPage,
     createMaintenanceRefsPage, createMaintenanceCalendarPage,
-    createAIAssistantPage, createIntendanceExpensesPage, createBuildingRefsPage,
+    createAIAssistantPage, createIntendanceExpensesPage, createIntendanceDashboardPage, createBuildingRefsPage,
     createAdministrationPage, createModulePlaceholderPage, createLoginPage, createRegisterPage,
     createProfilePage, createSettingsPage, createCleaningVolunteersPage,
     createAdministrativeProgramsPage, createCommunityManagerCalendarPage,
@@ -282,6 +286,9 @@ async function initializeApp() {
     .addRoute('/ai', async (route) => {
       await showAIAssistantPage(route);
     }, { requiresAuth: true, permissions: ['ai.use'], module: 'ai_assistant' })
+    .addRoute('/housing/dashboard', async (route) => {
+      await showHousingDashboardPage(route);
+    }, { requiresAuth: true, permissions: ['housing.view'], module: ['housing', 'gestion_bureaux'] })
     .addRoute('/housing', async (route) => {
       await showHousingPage(route);
     }, { requiresAuth: true, permissions: ['housing.view'], module: ['housing', 'gestion_bureaux'] })
@@ -827,6 +834,26 @@ async function ensureDomotiqueDashboardPage() {
   return domotiqueDashboardPage;
 }
 
+async function ensureIntendanceDashboardPage() {
+  if (!intendanceDashboardPage) {
+    intendanceDashboardPage = createIntendanceDashboardPage(router);
+  }
+  if (intendanceDashboardPage.initialize) await intendanceDashboardPage.initialize();
+  return intendanceDashboardPage;
+}
+
+async function showIntendanceDashboardPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    const page = await ensureIntendanceDashboardPage();
+    appShell.showContent(page.render());
+  } catch (error) {
+    console.error('Erreur affichage dashboard Intendance:', error);
+    appShell.showError(error);
+  }
+}
+
 async function showDomotiqueDashboardPage(route) {
   if (!appShell) return;
   appShell.showLoading();
@@ -1171,6 +1198,26 @@ async function showAIAssistantPage(route) {
     page.loadData({ module });
   } catch (error) {
     console.error('Erreur affichage assistant IA:', error);
+    appShell.showError(error);
+  }
+}
+
+async function ensureHousingDashboardPage() {
+  if (!housingDashboardPage) {
+    housingDashboardPage = createHousingDashboardPage(router);
+  }
+  if (housingDashboardPage.initialize) await housingDashboardPage.initialize();
+  return housingDashboardPage;
+}
+
+async function showHousingDashboardPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    const page = await ensureHousingDashboardPage();
+    appShell.showContent(page.render());
+  } catch (error) {
+    console.error('Erreur affichage dashboard Housing:', error);
     appShell.showError(error);
   }
 }

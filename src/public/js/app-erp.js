@@ -41,7 +41,7 @@ import { createAgendaSettingsPage } from './pages/AgendaSettingsPage.js?v=4';
 import { createAgendaImportPage } from './pages/AgendaImportPage.js?v=1';
 import { createHousingImportPage } from './pages/HousingImportPage.js?v=1';
 import { createDomotiquePage } from './pages/DomotiquePage.js?v=37';
-import { createDomotiqueDashboardPage } from './pages/DomotiqueDashboardPage.js?v=1';
+import { createDomotiqueDashboardPage } from './pages/DomotiqueDashboardPage.js?v=2';
 import { createSurveillancePage } from './pages/SurveillancePage.js?v=5';
 import { createPhotosPage } from './pages/PhotosPage.js?v=10';
 import { createPhotosDashboardPage } from './pages/PhotosDashboardPage.js';

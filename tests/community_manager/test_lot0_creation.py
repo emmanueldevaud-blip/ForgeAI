@@ -38,10 +38,18 @@ def athlete():
 
 
 async def test_create_standalone_draft_service(studio_service, athlete):
-    """Le service crée un SportPublication « standalone » sans entrée de calendrier."""
+    """Le service crée un brouillon standalone rattaché au calendrier du jour."""
     studio_service._get_athlete_and_strategy = AsyncMock(
-        return_value=(athlete, MagicMock())
+        return_value=(athlete, MagicMock(id=99))
     )
+
+    # Simule un flush DB qui attribue un id à l'entrée calendrier.
+    async def _flush_side_effect():
+        for call in studio_service.db.add.call_args_list:
+            obj = call.args[0]
+            if getattr(obj, "__tablename__", None) == "editorial_calendar_entries" and getattr(obj, "id", None) is None:
+                obj.id = 77
+    studio_service.db.flush = AsyncMock(side_effect=_flush_side_effect)
 
     pub = await studio_service.create_standalone_draft(
         PublicationDraftCreateRequest(visual_type="carousel")
@@ -52,14 +60,14 @@ async def test_create_standalone_draft_service(studio_service, athlete):
     assert pub.status == "draft"
     assert pub.created_from == "standalone"
     assert pub.visual_type == "carousel"
-    assert pub.calendar_entry_id is None
+    assert pub.calendar_entry_id is not None
     assert pub.activity_id is None
-    studio_service.db.add.assert_called_once_with(pub)
-    studio_service.db.flush.assert_awaited_once()
+    assert pub.scheduled_at is not None
+    # 2 adds: entrée calendrier + publication
+    assert studio_service.db.add.call_count == 2
+    assert studio_service.db.flush.await_count == 2
     studio_service.db.commit.assert_awaited_once()
-    # Régression MissingGreenlet : les colonnes `server_default` (created_at /
-    # updated_at) restent expirées après le commit ; sans refresh, la réponse
-    # Pydantic les lit en synchrone et renvoie 422 au lieu du brouillon créé.
+    # Régression MissingGreenlet : refresh après commit pour created_at/updated_at.
     studio_service.db.refresh.assert_awaited_once_with(pub)
 
 
@@ -128,6 +136,7 @@ async def test_create_standalone_draft_endpoint_success():
     )
     service = MagicMock()
     service.create_standalone_draft = AsyncMock(return_value=pub)
+    service.get_draft = AsyncMock(return_value=pub)
 
     result = await create_standalone_draft(
         PublicationDraftCreateRequest(visual_type="photo"), service=service

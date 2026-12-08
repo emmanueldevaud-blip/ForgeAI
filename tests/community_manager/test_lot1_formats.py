@@ -56,22 +56,22 @@ def _story_draft():
 # ============================================================
 
 
-async def test_schedule_endpoint_is_disabled_without_writing_status():
-    """L'endpoint refuse explicitement la programmation (aucun worker ne la consomme)."""
+async def test_schedule_endpoint_schedules_validated_publication():
+    """A04: l'endpoint planifie une publication validée (le worker A04 la publiera à l'échéance)."""
     service = MagicMock()
-    service.schedule_publication = AsyncMock()
+    service.schedule_publication = AsyncMock(
+        return_value=SimpleNamespace(id=12, status="scheduled", scheduled_at=datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc))
+    )
 
-    with pytest.raises(HTTPException) as exc_info:
-        await schedule_draft(
-            publication_id=12,
-            scheduled_at=datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc),
-            service=service,
-        )
+    result = await schedule_draft(
+        publication_id=12,
+        scheduled_at=datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc),
+        service=service,
+    )
 
-    assert exc_info.value.status_code == 503
-    assert "désactivée" in exc_info.value.detail
-    assert "worker" in exc_info.value.detail
-    service.schedule_publication.assert_not_awaited()
+    assert result["publication_id"] == 12
+    assert result["status"] == "scheduled"
+    service.schedule_publication.assert_awaited_once_with(12, datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc))
 
 
 def test_schedule_service_method_is_kept_for_future_scheduler():

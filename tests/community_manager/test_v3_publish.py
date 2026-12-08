@@ -1267,18 +1267,19 @@ class TestCommunityManagerStudioServicePublish:
 
     @pytest.mark.asyncio
     async def test_publish_to_instagram_not_validated(self, service):
-        """Test publication refusée si pas validée."""
+        """Test publication refusée si statut non publiable (pas auto-validable)."""
         pub = MagicMock()
         pub.activity_id = None
         pub.calendar_entry = None
         pub.calendar_entry_id = None
-        pub.status = "scheduled"
+        pub.status = "shared"
         pub.title = None
         pub.hashtags = None
+        pub.content = "Texte"
         
         service.pub_service.get_publication = AsyncMock(return_value=pub)
         
-        with pytest.raises(ValueError, match="Seules les publications validées"):
+        with pytest.raises(ValueError, match="Seules les publications"):
             await service.publish_to_instagram(1, MagicMock(confirm=True))
 
     @pytest.mark.asyncio
@@ -1441,6 +1442,7 @@ class TestCommunityManagerStudioServiceValidate:
         db.flush = AsyncMock()
         db.commit = AsyncMock()
         db.refresh = AsyncMock()
+        db.get = AsyncMock(return_value=None)
         db.add = MagicMock()
         db.delete = AsyncMock()
         return db
@@ -1596,6 +1598,8 @@ class TestCommunityManagerStudioServiceValidate:
     async def test_validate_empty_content_fails(self, service, mock_publication_garmin):
         """Validation échoue si le contenu est vide, statut reste draft."""
         mock_publication_garmin.content = ""
+        mock_publication_garmin.title = ""
+        mock_publication_garmin.hashtags = ""
         service.pub_service.get_publication = AsyncMock(return_value=mock_publication_garmin)
         with pytest.raises(ValueError, match="Le texte de la publication est vide"):
             await service.validate_for_publication(1, MagicMock(confirm=True))
@@ -1666,49 +1670,61 @@ class TestPublishAPI:
 
     @pytest.mark.asyncio
     async def test_publish_draft_success(self):
-        """Test endpoint publication réussi."""
+        """Test endpoint publication: mise en file r?ussie (contrat actuel = job asynchrone)."""
+        from unittest.mock import patch
         from app.api.community_manager import publish_draft
         from app.schemas.sport import PublicationPublishRequest
-        
+
         mock_service = MagicMock()
         mock_pub = MagicMock()
         mock_pub.id = 1
-        mock_pub.status = "shared"
-        mock_pub.instagram_media_id = "media_123"
-        mock_pub.instagram_permalink = "https://instagram.com/p/abc"
-        mock_pub.shared_at = datetime.now(timezone.utc)
+        mock_pub.status = "validated"
+        mock_pub.instagram_media_id = None
+        mock_pub.instagram_permalink = None
+        mock_pub.facebook_media_id = None
+        mock_pub.facebook_permalink = None
+        mock_pub.shared_at = None
         mock_pub.error_message = None
-        
-        mock_service.publish_to_instagram = AsyncMock(return_value=MagicMock(
-            id=1, status="shared", instagram_media_id="media_123",
-            instagram_permalink="https://instagram.com/p/abc",
-            shared_at=datetime.now(timezone.utc), error_message=None
-        ))
-        
+
+        mock_service.pub_service.get_publication = AsyncMock(return_value=mock_pub)
+        mock_service.assert_publishable_format = MagicMock()
+        mock_service.current_user.id = 1
+
+        active_result = MagicMock()
+        active_result.scalars.return_value.all.return_value = []
+        mock_service.db.execute = AsyncMock(return_value=active_result)
+
+        fake_job = MagicMock()
+        fake_job.id = "42"
+        fake_job.status = "pending"
+
         data = PublicationPublishRequest(publication_id=1, confirm=True)
-        result = await publish_draft(publication_id=1, data=data, service=mock_service)
-        
+        with patch("app.services.photo.jobs.enqueue_job", new=AsyncMock(return_value=fake_job)), \
+             patch("app.services.photo.jobs.run_pending_jobs_now", new=AsyncMock()):
+            result = await publish_draft(publication_id=1, data=data, background_tasks=MagicMock(), service=mock_service)
+
         assert result.publication_id == 1
-        assert result.status == "shared"
-        assert result.instagram_media_id == "media_123"
+        assert result.status == "queued"
+        assert result.job_id == "42"
 
     @pytest.mark.asyncio
     async def test_publish_draft_validation_error(self):
-        """Test endpoint publication erreur validation."""
+        """Test endpoint publication erreur validation (format non publiable => 422)."""
         from app.api.community_manager import publish_draft
         from app.schemas.sport import PublicationPublishRequest
         from fastapi import HTTPException
-        
+
         mock_service = MagicMock()
-        mock_service.publish_to_instagram = AsyncMock(
-            side_effect=ValueError("Publication non validée")
-        )
-        
+        mock_pub = MagicMock()
+        mock_pub.id = 1
+        mock_service.pub_service.get_publication = AsyncMock(return_value=mock_pub)
+        mock_service.assert_publishable_format = MagicMock(side_effect=ValueError("Publication non valid?e"))
+
         data = PublicationPublishRequest(publication_id=1, confirm=True)
-        
+
         with pytest.raises(HTTPException) as exc_info:
-            await publish_draft(publication_id=1, data=data, service=mock_service)
-        
+            await publish_draft(publication_id=1, data=data, background_tasks=MagicMock(), service=mock_service)
+
         assert exc_info.value.status_code == 422
 
 
@@ -1822,6 +1838,7 @@ class TestInstagramCaptionLength:
         db.flush = AsyncMock()
         db.commit = AsyncMock()
         db.refresh = AsyncMock()
+        db.get = AsyncMock(return_value=None)
         db.add = MagicMock()
         db.delete = AsyncMock()
         return db
@@ -1830,7 +1847,7 @@ class TestInstagramCaptionLength:
     def service(self, mock_db, mock_user):
         return CommunityManagerStudioService(mock_db, mock_user)
 
-    def _make_pub(self, status="validated", content="", hashtags="", source="garmin", content_type="publication_sportive"):
+    def _make_pub(self, status="validated", content="", hashtags="", source="garmin", content_type="publication_sportive", visual_type="photo", title="Test"):
         pub = MagicMock(spec=SportPublication)
         pub.id = 1
         pub.athlete_id = 10
@@ -1838,23 +1855,31 @@ class TestInstagramCaptionLength:
         pub.content = content
         pub.hashtags = hashtags
         pub.photo_id = 123
-        pub.visual_type = "photo"
+        pub.visual_type = visual_type
         pub.visual_generation_prompt = None
-        pub.title = "Test"
+        pub.title = title
         pub.calendar_entry_id = None
+        pub.activity_id = None
+        pub.calendar_entry = None
         pub.source = source
         pub.content_type = content_type
         pub.validated_at = None
         pub.title_locked = False
         pub.content_locked = False
         pub.photo_locked = False
+        pub.companion_video_status = None
+        pub.companion_video_path = None
+        pub.design = {}
         return pub
 
     # Test 1 : 2 199 caractères — doit passer
     @pytest.mark.asyncio
     async def test_caption_2199_chars_ok(self, service, mock_db):
-        pub = self._make_pub(content="x" * 2199)
+        # Sc?nario photo classique (non sport/garmin) : l'intention du test est de valider la limite de l?gende.
+        # Contrat actuel: la l?gende Instagram = titre + hashtags (l'accroche/content n'est pas dans la l?gende).
+        pub = self._make_pub(title="x" * 2199, content="Accroche courte", source="manual", content_type="post")
         service.pub_service.get_publication = AsyncMock(return_value=pub)
+        service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, persist_overlay=False: pub)
         mock_athlete = MagicMock(id=10, user_id=1)
         mock_strategy = MagicMock(athlete_id=10)
         async def mock_execute(query):
@@ -1873,7 +1898,7 @@ class TestInstagramCaptionLength:
                 mock_photo.is_public = False
                 result.scalar_one_or_none.return_value = mock_photo
             else:
-                result.scalar_one_or_none.return_value = MagicMock()
+                result.scalar_one_or_none.return_value = None
             return result
         mock_db.execute.side_effect = mock_execute
         with patch('app.services.sport_instagram_publish.MetaPublishService') as MockMetaService, \
@@ -1905,8 +1930,11 @@ class TestInstagramCaptionLength:
     # Test 2 : 2 200 caractères — doit passer (limite exacte)
     @pytest.mark.asyncio
     async def test_caption_2200_chars_ok(self, service, mock_db):
-        pub = self._make_pub(content="x" * 2200)
+        # Sc?nario photo classique (non sport/garmin) : l'intention du test est de valider la limite de l?gende.
+        # Contrat actuel: la l?gende Instagram = titre + hashtags (l'accroche/content n'est pas dans la l?gende).
+        pub = self._make_pub(title="x" * 2200, content="Accroche courte", source="manual", content_type="post")
         service.pub_service.get_publication = AsyncMock(return_value=pub)
+        service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, persist_overlay=False: pub)
         mock_athlete = MagicMock(id=10, user_id=1)
         mock_strategy = MagicMock(athlete_id=10)
         async def mock_execute(query):
@@ -1925,7 +1953,7 @@ class TestInstagramCaptionLength:
                 mock_photo.is_public = False
                 result.scalar_one_or_none.return_value = mock_photo
             else:
-                result.scalar_one_or_none.return_value = MagicMock()
+                result.scalar_one_or_none.return_value = None
             return result
         mock_db.execute.side_effect = mock_execute
         with patch('app.services.sport_instagram_publish.MetaPublishService') as MockMetaService, \
@@ -1957,17 +1985,22 @@ class TestInstagramCaptionLength:
     # Test 3 : 2 201 caractères — doit échouer
     @pytest.mark.asyncio
     async def test_caption_2201_chars_rejected(self, service):
-        pub = self._make_pub(content="x" * 2201)
+        # Contrat actuel: la l?gende Instagram = titre + hashtags.
+        pub = self._make_pub(title="x" * 2201, content="Accroche courte")
         service.pub_service.get_publication = AsyncMock(return_value=pub)
+        service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, persist_overlay=False: pub)
         with pytest.raises(ValueError, match="dépasse la limite"):
             await service.publish_to_instagram(1, MagicMock(confirm=True))
 
     # Test 4 : Texte avec emojis
     @pytest.mark.asyncio
     async def test_caption_with_emojis(self, service, mock_db):
-        content = "Sortie trail 🏔️🏃‍♂️⛰️ 13,2 km dans l'Alsace ! 🇫🇷"
-        pub = self._make_pub(content=content)
+        # Sc?nario photo classique (non sport/garmin) : l'intention du test est de valider la limite de l?gende.
+        # Contrat actuel: la l?gende Instagram = titre + hashtags (l'accroche/content n'est pas dans la l?gende).
+        title = "Sortie trail 🏔️🏃‍♂️⛰️ 13,2 km dans l'Alsace ! 🇫🇷"
+        pub = self._make_pub(title=title, content="Accroche courte", source="manual", content_type="post")
         service.pub_service.get_publication = AsyncMock(return_value=pub)
+        service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, persist_overlay=False: pub)
         mock_athlete = MagicMock(id=10, user_id=1)
         mock_strategy = MagicMock(athlete_id=10)
         async def mock_execute(query):
@@ -1986,7 +2019,7 @@ class TestInstagramCaptionLength:
                 mock_photo.is_public = False
                 result.scalar_one_or_none.return_value = mock_photo
             else:
-                result.scalar_one_or_none.return_value = MagicMock()
+                result.scalar_one_or_none.return_value = None
             return result
         mock_db.execute.side_effect = mock_execute
         with patch('app.services.sport_instagram_publish.MetaPublishService') as MockMetaService, \
@@ -2018,30 +2051,36 @@ class TestInstagramCaptionLength:
     # Test 5 : Texte avec hashtags (comptés dans la légende)
     @pytest.mark.asyncio
     async def test_caption_with_hashtags_counted(self, service):
-        content = "Belle sortie running aujourd'hui."
+        # Contrat actuel: la l?gende Instagram = titre + hashtags.
+        title = "Belle sortie running aujourd'hui."
         hashtags = "#running #trail #alsace #sport #motivation #fitness #outdoor"
-        pub = self._make_pub(content=content, hashtags=hashtags)
+        pub = self._make_pub(title=title, content="Accroche courte", hashtags=hashtags)
         service.pub_service.get_publication = AsyncMock(return_value=pub)
-        expected_len = len(content + "\n\n" + hashtags)
-        assert expected_len <= 2200, f"Fixture trop long: {expected_len} caractères"
-        with pytest.raises(ValueError, match="dépasse la limite"):
-            # Forcer un dépassement en ajoutant beaucoup de hashtags
+        service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, persist_overlay=False: pub)
+        expected_len = len(title + "\n\n" + hashtags)
+        assert expected_len <= 2200, f"Fixture trop long: {expected_len} caract??res"
+        with pytest.raises(ValueError, match="d?passe la limite"):
+            # Forcer un d?passement en ajoutant beaucoup de hashtags
             pub.hashtags = "#a" * 3000
             await service.publish_to_instagram(1, MagicMock(confirm=True))
 
     # Test 6 : Texte vide
     @pytest.mark.asyncio
     async def test_caption_empty_rejected(self, service):
-        pub = self._make_pub(content="")
+        # Scénario photo classique (non sport/garmin) : l'intention est de vérifier le rejet d'un contenu vide.
+        pub = self._make_pub(content="", title="", hashtags="", source="manual", content_type="post")
         service.pub_service.get_publication = AsyncMock(return_value=pub)
+        service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, persist_overlay=False: pub)
         with pytest.raises(ValueError, match="contenu de la publication est vide"):
             await service.publish_to_instagram(1, MagicMock(confirm=True))
 
     # Test 7 : Publication sportive Garmin
     @pytest.mark.asyncio
     async def test_garmin_publication_caption_limit(self, service, mock_db):
-        pub = self._make_pub(source="garmin", content_type="publication_sportive", content="x" * 2201)
+        # Contrat actuel: la l?gende Instagram = titre + hashtags.
+        pub = self._make_pub(source="garmin", content_type="publication_sportive", title="x" * 2201, content="Accroche courte")
         service.pub_service.get_publication = AsyncMock(return_value=pub)
+        service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, persist_overlay=False: pub)
         with pytest.raises(ValueError, match="dépasse la limite"):
             await service.publish_to_instagram(1, MagicMock(confirm=True))
 
@@ -2053,10 +2092,12 @@ class TestInstagramCaptionLength:
         entry.source = "suggestion"
         entry.content_type = "story_souvenir"
         entry.status = "accepted"
-        pub = self._make_pub(source="suggestion", content_type="story_souvenir", content="x" * 2201)
+        # Contrat actuel: la l?gende Instagram = titre + hashtags.
+        pub = self._make_pub(source="suggestion", content_type="story_souvenir", title="x" * 2201, content="Accroche courte")
         pub.calendar_entry_id = 50
         pub.calendar_entry = entry
         service.pub_service.get_publication = AsyncMock(return_value=pub)
+        service._ensure_sport_defaults = AsyncMock(side_effect=lambda pub, persist_overlay=False: pub)
         with pytest.raises(ValueError, match="dépasse la limite"):
             await service.publish_to_instagram(1, MagicMock(confirm=True))
 
@@ -2108,6 +2149,7 @@ class TestInstagramCaptionLengthAIGeneration:
         db.flush = AsyncMock()
         db.commit = AsyncMock()
         db.refresh = AsyncMock()
+        db.get = AsyncMock(return_value=None)
         db.add = MagicMock()
         db.delete = AsyncMock()
         return db
@@ -2131,16 +2173,14 @@ class TestInstagramCaptionLengthAIGeneration:
     # Helper pour mocker les appels DB communs
     async def _setup_common_db_mocks(self, mock_db, mock_athlete, mock_strategy, mock_calendar_entry):
         """Configure les mocks DB communs pour generate_text_variants et generate_text."""
-        call_sequence = []
-
-        async def mock_execute(query):
+        def mock_execute(query):
             query_str = str(query).lower()
             result = MagicMock()
             if "sport_athlete" in query_str:
                 result.scalar_one_or_none.return_value = mock_athlete
             elif "community_manager_strategy" in query_str:
                 result.scalar_one_or_none.return_value = mock_strategy
-            elif "editorial_calendar_entry" in query_str:
+            elif "editorial_calendar" in query_str:
                 result.scalar_one_or_none.return_value = mock_calendar_entry
             elif "sport_activity" in query_str:
                 activities_result = MagicMock()
@@ -2151,7 +2191,7 @@ class TestInstagramCaptionLengthAIGeneration:
                 prev_result.scalars.return_value.all.return_value = []
                 return prev_result
             else:
-                result.scalar_one_or_none.return_value = MagicMock()
+                result.scalar_one_or_none.return_value = None
             return result
 
         mock_db.execute.side_effect = mock_execute
@@ -2166,6 +2206,10 @@ class TestInstagramCaptionLengthAIGeneration:
         pub = MagicMock(spec=SportPublication)
         pub.id = 1
         pub.athlete_id = 10
+        pub.source = "manual"
+        pub.content_type = "post"
+        pub.activity_id = None
+        pub.calendar_entry = None
         pub.status = "draft"
         pub.content = ""
         pub.hashtags = None
@@ -2181,8 +2225,20 @@ class TestInstagramCaptionLengthAIGeneration:
         pub.tone_used = "professional"
         pub.custom_instructions = None
 
+        mock_athlete = MagicMock(id=10, user_id=1)
+        mock_strategy = MagicMock()
+        mock_strategy.athlete_id = 10
+        mock_strategy.brand_identity = "TestBrand"
+        mock_strategy.tone = ["professional", "inspirational"]
+        mock_strategy.target_audience = "Athl?tes endurance 25-45 ans"
+        mock_strategy.objectives = ["engagement", "visibility"]
+        mock_strategy.themes = ["running", "recovery"]
+        mock_strategy.rules = ["Pas de r?sultats invent?s"]
+        mock_strategy.forbidden_topics = ["politique"]
         service.pub_service.get_publication = AsyncMock(return_value=pub)
-        await self._setup_common_db_mocks(mock_db, MagicMock(id=10, user_id=1), MagicMock(athlete_id=10), mock_calendar_entry)
+        service.pub_service.get_or_create_athlete = AsyncMock(return_value=mock_athlete)
+        service._get_athlete_and_strategy = AsyncMock(return_value=(mock_athlete, mock_strategy))
+        await self._setup_common_db_mocks(mock_db, mock_athlete, mock_strategy, mock_calendar_entry)
 
         # L'IA retourne un contenu trop long (3000 caractères)
         long_content = "x" * 3000
@@ -2203,7 +2259,8 @@ class TestInstagramCaptionLengthAIGeneration:
 
         assert len(variants) == 1
         variant = variants[0]
-        full_caption = variant["content"] + "\n\n" + variant["hashtags"]
+        hashtags = variant.get("hashtags") or ""
+        full_caption = (variant.get("content") or "") + ("\n\n" + hashtags if hashtags else "")
         assert len(full_caption) <= 2200, f"Variante tronquée trop longue: {len(full_caption)} caractères"
 
     # Test IA 2 : Génération texte unique avec contenu trop long → tronqué
@@ -2217,6 +2274,10 @@ class TestInstagramCaptionLengthAIGeneration:
         pub = MagicMock(spec=SportPublication)
         pub.id = 1
         pub.athlete_id = 10
+        pub.source = "manual"
+        pub.content_type = "post"
+        pub.activity_id = None
+        pub.calendar_entry = None
         pub.status = "draft"
         pub.content = ""
         pub.hashtags = None
@@ -2231,8 +2292,20 @@ class TestInstagramCaptionLengthAIGeneration:
         pub.tone_used = "professional"
         pub.custom_instructions = None
 
+        mock_athlete = MagicMock(id=10, user_id=1)
+        mock_strategy = MagicMock()
+        mock_strategy.athlete_id = 10
+        mock_strategy.brand_identity = "TestBrand"
+        mock_strategy.tone = ["professional", "inspirational"]
+        mock_strategy.target_audience = "Athl?tes endurance 25-45 ans"
+        mock_strategy.objectives = ["engagement", "visibility"]
+        mock_strategy.themes = ["running", "recovery"]
+        mock_strategy.rules = ["Pas de r?sultats invent?s"]
+        mock_strategy.forbidden_topics = ["politique"]
         service.pub_service.get_publication = AsyncMock(return_value=pub)
-        await self._setup_common_db_mocks(mock_db, MagicMock(id=10, user_id=1), MagicMock(athlete_id=10), mock_calendar_entry)
+        service.pub_service.get_or_create_athlete = AsyncMock(return_value=mock_athlete)
+        service._get_athlete_and_strategy = AsyncMock(return_value=(mock_athlete, mock_strategy))
+        await self._setup_common_db_mocks(mock_db, mock_athlete, mock_strategy, mock_calendar_entry)
 
         long_content = "x" * 3000
         fake_response = MagicMock()
@@ -2261,6 +2334,10 @@ class TestInstagramCaptionLengthAIGeneration:
         pub = MagicMock(spec=SportPublication)
         pub.id = 1
         pub.athlete_id = 10
+        pub.source = "manual"
+        pub.content_type = "post"
+        pub.activity_id = None
+        pub.calendar_entry = None
         pub.status = "draft"
         pub.content = ""
         pub.hashtags = None
@@ -2275,8 +2352,20 @@ class TestInstagramCaptionLengthAIGeneration:
         pub.tone_used = "professional"
         pub.custom_instructions = None
 
+        mock_athlete = MagicMock(id=10, user_id=1)
+        mock_strategy = MagicMock()
+        mock_strategy.athlete_id = 10
+        mock_strategy.brand_identity = "TestBrand"
+        mock_strategy.tone = ["professional", "inspirational"]
+        mock_strategy.target_audience = "Athl?tes endurance 25-45 ans"
+        mock_strategy.objectives = ["engagement", "visibility"]
+        mock_strategy.themes = ["running", "recovery"]
+        mock_strategy.rules = ["Pas de r?sultats invent?s"]
+        mock_strategy.forbidden_topics = ["politique"]
         service.pub_service.get_publication = AsyncMock(return_value=pub)
-        await self._setup_common_db_mocks(mock_db, MagicMock(id=10, user_id=1), MagicMock(athlete_id=10), mock_calendar_entry)
+        service.pub_service.get_or_create_athlete = AsyncMock(return_value=mock_athlete)
+        service._get_athlete_and_strategy = AsyncMock(return_value=(mock_athlete, mock_strategy))
+        await self._setup_common_db_mocks(mock_db, mock_athlete, mock_strategy, mock_calendar_entry)
 
         good_content = "Belle sortie running dans l'Alsace aujourd'hui !"
         good_hashtags = "#running #trail #alsace"

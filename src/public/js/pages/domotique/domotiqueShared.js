@@ -1,6 +1,5 @@
 export const TABS = [
   { key: 'details', label: 'Suivi', permission: 'domotique.view' },
-  { key: 'equipment', label: 'Équipements', permission: 'domotique.view' },
   { key: 'config', label: 'Paramètres', permission: 'domotique.configure' },
 ];
 

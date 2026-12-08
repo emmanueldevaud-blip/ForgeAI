@@ -16,7 +16,7 @@ import { DomotiqueConfigPage } from './DomotiqueConfigPage.js?v=9';
 import { renderErrorState } from '../components/DataState.js';
 import { TABS, CYCLE_STATUS_LABELS, OUTPUT_ROLES, EXIT_CONDITION_LABELS, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotique/domotiqueShared.js?v=3';
 import { lineChart, outputsChart } from './domotique/domotiqueCharts.js?v=4';
-import { statusStrip, outputsStatusTable, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=9';
+import { statusStrip, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=10';
 
 const POLL_INTERVAL_MS = 30000;
 
@@ -196,8 +196,6 @@ export class DomotiquePage {
 
   _viewContent(status) {
     switch (this.view) {
-      case 'equipment':
-        return this._equipmentView(status);
       case 'config':
         return '<div class="domo-config-host" data-domo-config></div>';
       default:
@@ -214,51 +212,16 @@ export class DomotiquePage {
     const temp = (status.sensors || []).find((sensor) => sensor.key === 'temperature');
     const hum = (status.sensors || []).find((sensor) => sensor.key === 'humidity');
     const cycle = status.cycle;
+    const active = cycle && (cycle.status === 'running' || cycle.status === 'paused');
     const cards = [
       metricCard('Temp\u00e9rature', 'domo-temp', temp, '\u00b0C',
         cycle && cycle.current_phase_name ? phaseTarget(status, 'temperature', this.history) : null, this.history),
       metricCard('Humidit\u00e9', 'domo-hum', hum, '% HR',
         cycle && cycle.current_phase_name ? phaseTarget(status, 'humidity', this.history) : null, this.history),
     ];
-
-    return `
-      <div class="domo-details-top">
-        <div class="domo-cards">
-          ${cards.join('')}
-        </div>
-        <section class="card domo-card domo-outputs-card">
-          <div class="card-header">
-            <div><span class="domo-eyebrow">ÉTAT</span><h2>Sorties</h2></div>
-          </div>
-          <div class="card-body">
-            ${outputsStatusTable(status)}
-          </div>
-        </section>
-      </div>
-
-      <section class="card domo-card">
-        <div class="card-header domo-card-header--wrap">
-          <div><span class="domo-eyebrow">SUIVI</span><h2>Historique du s\u00e9choir</h2></div>
-          ${periodSelector('details', this.period)}
-        </div>
-        <div class="card-body">
-          <div class="domo-charts">
-            ${chartCard('Temp\u00e9rature', lineChart(this.history?.series?.temperature, this.history?.target_temperature, 'domo-line--temp'))}
-            ${chartCard('Humidit\u00e9', lineChart(this.history?.series?.humidity, this.history?.target_humidity, 'domo-line--hum'))}
-            ${chartCard('Sorties', outputsChart(this.history?.outputs, this.history))}
-          </div>
-        </div>
-      </section>
-
-      <section class="card domo-card">
-        <div class="card-header"><div><span class="domo-eyebrow">JOURNAL</span><h2>\u00c9v\u00e9nements</h2></div></div>
-        <div class="card-body">${this._eventsTimeline()}</div>
-      </section>`;
-  }
-
-  _equipmentView(status) {
-    const cycle = status.cycle;
-    const active = cycle && (cycle.status === 'running' || cycle.status === 'paused');
+    const cycleHtml = cycle
+      ? cycleCard(cycle, active, { canControl: this.canControl })
+      : newCycleForm(status, this.profiles, { canControl: this.canControl });
     const outputs = status.outputs || [];
     const rows = outputs.map((output) => {
       const manual = output.mode === 'manual';
@@ -279,18 +242,40 @@ export class DomotiquePage {
         </div>`;
     }).join('');
 
-    const cycleHtml = cycle
-      ? cycleCard(cycle, active, { canControl: this.canControl })
-      : newCycleForm(status, this.profiles, { canControl: this.canControl });
-
     return `
       ${cycleHtml}
+
+      <div class="domo-cards">
+        ${cards.join('')}
+      </div>
+
       <section class="card domo-card">
-        <div class="card-header"><div><span class="domo-eyebrow">SORTIES RASPBERRY</span><h2>Équipements</h2></div></div>
+        <div class="card-header">
+          <div><span class="domo-eyebrow">SORTIES RASPBERRY</span><h2>Sorties</h2></div>
+        </div>
         <div class="card-body">
           <p class="text-muted">Les sorties en mode automatique sont pilotées par le cycle actif. Les commandes manuelles sont possibles après bascule en mode manuel.</p>
           <div class="domo-outputs">${rows || '<p class="text-muted">Aucune sortie configurée.</p>'}</div>
         </div>
+      </section>
+
+      <section class="card domo-card">
+        <div class="card-header domo-card-header--wrap">
+          <div><span class="domo-eyebrow">SUIVI</span><h2>Historique du s\u00e9choir</h2></div>
+          ${periodSelector('details', this.period)}
+        </div>
+        <div class="card-body">
+          <div class="domo-charts">
+            ${chartCard('Temp\u00e9rature', lineChart(this.history?.series?.temperature, this.history?.target_temperature, 'domo-line--temp'))}
+            ${chartCard('Humidit\u00e9', lineChart(this.history?.series?.humidity, this.history?.target_humidity, 'domo-line--hum'))}
+            ${chartCard('Sorties', outputsChart(this.history?.outputs, this.history))}
+          </div>
+        </div>
+      </section>
+
+      <section class="card domo-card">
+        <div class="card-header"><div><span class="domo-eyebrow">JOURNAL</span><h2>\u00c9v\u00e9nements</h2></div></div>
+        <div class="card-body">${this._eventsTimeline()}</div>
       </section>`;
   }
 

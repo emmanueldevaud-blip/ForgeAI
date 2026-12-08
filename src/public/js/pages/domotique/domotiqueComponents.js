@@ -170,7 +170,7 @@ export function metricMeta(sensor, history) {
 
   if (corrected != null && raw != null && Math.abs(corrected - raw) >= 0.05) {
 
-    text += ` Â· Mesure brute ${num(raw)} ${sensor.unit || ''}`.trim();
+    text += ` · Mesure brute ${num(raw)} ${sensor.unit || ''}`.trim();
 
   }
 

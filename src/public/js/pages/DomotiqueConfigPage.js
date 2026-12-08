@@ -10,7 +10,7 @@ import {
   updateDomotiqueProfile,
   updateDomotiqueSensor,
 } from '../services/domotiqueApi.js?v=2';
-import { OUTPUT_ROLE_OPTIONS as OUTPUT_ROLES, EXIT_CONDITIONS, escapeHtml, num } from './domotique/domotiqueShared.js';
+import { OUTPUT_ROLE_OPTIONS as OUTPUT_ROLES, EXIT_CONDITIONS, escapeHtml, num } from './domotique/domotiqueShared.js?v=4';
 
 const EMPTY_PHASE = () => ({
   order: 1,

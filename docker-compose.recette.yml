@@ -1,0 +1,93 @@
+# Environnement de recette ForgeAI (ISOLÉ)
+# - N'utilise PAS docker-compose.override.yml (lancer avec -f uniquement)
+# - N'utilise PAS le .env existant
+# - Aucune connexion NAS/Meta/SMTP/prod
+# - Données et volumes dédiés
+#
+# Usage:
+#   docker compose -p forgeai-recette -f docker-compose.recette.yml up -d --build
+#   docker compose -p forgeai-recette -f docker-compose.recette.yml exec app python scripts/seed_recette.py
+#   Ouvrir http://127.0.0.1:8001
+
+services:
+  db:
+    image: mysql:8.4
+    container_name: forgeai-recette-db
+    environment:
+      MYSQL_ROOT_PASSWORD: recette_root_password
+      MYSQL_DATABASE: forgeai_recette
+      MYSQL_USER: forgeai_recette
+      MYSQL_PASSWORD: recette_password
+    # Pas de port hôte exposé (évite conflit 3306). Accès interne uniquement.
+    volumes:
+      - recette_mysql_data:/var/lib/mysql
+      - ./mysql-conf:/etc/mysql/conf.d:ro
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-precette_root_password"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    container_name: forgeai-recette-app
+    environment:
+      - DATABASE_URL=mysql://forgeai_recette:recette_password@db:3306/forgeai_recette
+      - SECRET_KEY=recette-local-only-not-a-real-secret
+      - DEBUG=false
+      - CORS_ORIGINS=["http://127.0.0.1:8001","http://localhost:8001"]
+      - AUTH_LOCAL_ENABLED=true
+      - AD_ENABLED=false
+      - AD_SSO_ENABLED=false
+      - RATE_LIMIT_ENABLED=false
+      - PHOTO_ENABLED=true
+      - PHOTO_STORAGE_BACKEND=local
+      - PHOTO_STORAGE_PATH=data/photos
+      - PHOTO_THUMBNAIL_PATH=
+      - PHOTO_SCAN_ENABLED=false
+      - PHOTO_NAS_SCAN_ENABLED=false
+      - STORY_MUSIC_CACHE_DIR=/app/data/story-music-cache
+      - SURVEILLANCE_STORAGE_PATH=data/surveillance
+      - AI_GATEWAY_ENABLED=false
+      - GROQ_ENABLED=false
+      - GEMINI_ENABLED=false
+      - OPENROUTER_ENABLED=false
+      - WEB_SEARCH_ENABLED=false
+      - DEVELOPMENT_AGENT_ENABLED=false
+      - OPENCODE_ENABLED=false
+      - SPORT_AI_PROVIDER=gateway
+      - SPORT_AI_API_KEY=
+      - META_APP_ID=
+      - META_APP_SECRET=
+      - META_REDIRECT_URI=
+      - META_VERIFY_TOKEN=
+      - NOTIFICATION_VAPID_PUBLIC_KEY=
+      - NOTIFICATION_VAPID_PRIVATE_KEY=
+      - NOTIFICATION_VAPID_SUBJECT=
+      - PUBLIC_URL=http://127.0.0.1:8001
+      - MUSIC_LIBRARY_PATH=
+      - DOMOTIQUE_ENABLED=false
+      - DOMOTIQUE_POLL_INTERVAL_S=0
+    ports:
+      - "127.0.0.1:8001:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      # Code courant (worktree) pour recette sur l'état réel local
+      - ./app:/app/app
+      - ./alembic:/app/alembic
+      - ./alembic.ini:/app/alembic.ini
+      - ./src/public:/app/src/public
+      - ./scripts:/app/scripts
+      # Données recette isolées (PAS ./data réel)
+      - recette_app_data:/app/data
+
+volumes:
+  recette_mysql_data:
+    name: forgeai_recette_mysql_data
+  recette_app_data:
+    name: forgeai_recette_app_data

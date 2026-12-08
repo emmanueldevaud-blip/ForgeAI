@@ -1288,7 +1288,7 @@ async def get_dashboard(
         "recent_events": [
             {
                 "id": e.id,
-                "level": e.level,
+                "level": getattr(e, "level", None) or ("warning" if e.type in ("alarm", "alert", "drift", "disconnect") else "info"),
                 "type": e.type,
                 "message": e.message,
                 "created_at": e.created_at,

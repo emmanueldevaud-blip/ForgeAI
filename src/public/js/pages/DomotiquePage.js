@@ -248,7 +248,7 @@ export class DomotiquePage {
 
       <section class="card domo-card">
         <div class="card-header domo-card-header--wrap">
-          <div><span class="domo-eyebrow">SUIVI</span><h2>Historique du s\u00e9choir</h2></div>
+          <div><span class="domo-eyebrow">SUIVI</span><h2>Historique</h2></div>
           ${periodSelector('details', this.period)}
         </div>
         <div class="card-body">

@@ -102,13 +102,23 @@ async def _get_device(db: AsyncSession, code: str) -> DomotiqueDevice:
     return device
 
 
-def _cycle_payload(cycle: DomotiqueCycle | None, profile: DomotiqueProfile | None = None) -> DomotiqueCurrentCycleResponse | None:
+def _cycle_payload(
+    cycle: DomotiqueCycle | None,
+    profile: DomotiqueProfile | None = None,
+    phases: list[DomotiquePhase] | None = None,
+) -> DomotiqueCurrentCycleResponse | None:
     if cycle is None:
         return None
     phase_name = None
     phase_order = None
-    if profile and cycle.current_phase_id:
-        phase = next((p for p in profile.phases if p.id == cycle.current_phase_id), None)
+    phase_list = phases if phases is not None else []
+    if not phase_list and profile is not None:
+        # Avoid async lazy-load; only use phases if already loaded in instance dict.
+        loaded = profile.__dict__.get("phases")
+        if isinstance(loaded, list):
+            phase_list = loaded
+    if cycle.current_phase_id:
+        phase = next((p for p in phase_list if p.id == cycle.current_phase_id), None)
         if phase:
             phase_name = phase.name
             phase_order = phase.order
@@ -131,7 +141,7 @@ def _cycle_payload(cycle: DomotiqueCycle | None, profile: DomotiqueProfile | Non
         target_weight_loss_pct=cycle.target_weight_loss_pct,
         weight_loss_pct=cycle.weight_loss_pct,
         manual_outputs=cycle.manual_outputs,
-        phases_total=len(profile.phases) if profile else 0,
+        phases_total=len(phase_list),
     )
 
 
@@ -166,8 +176,17 @@ async def get_status(
     ).scalars().all()
     cycle = await _active_cycle(db, device)
     profile = None
+    phases: list[DomotiquePhase] = []
     if cycle:
         profile = await db.get(DomotiqueProfile, cycle.profile_id)
+        if profile:
+            phases = (
+                await db.execute(
+                    select(DomotiquePhase)
+                    .where(DomotiquePhase.profile_id == profile.id)
+                    .order_by(DomotiquePhase.order)
+                )
+            ).scalars().all()
 
     from app.services.domotique.engine import (  # volontairement local
         _as_utc,
@@ -186,10 +205,8 @@ async def get_status(
 
     sensor_payloads = []
     phase = None
-    if cycle and profile:
-        phase = next(
-            (p for p in profile.phases if p.id == cycle.current_phase_id), None
-        )
+    if cycle:
+        phase = next((p for p in phases if p.id == cycle.current_phase_id), None)
     corrected_humidity = None
     if phase is not None and phase.target_temperature is not None:
         temp_value = next(
@@ -219,7 +236,7 @@ async def get_status(
         stale=stale,
         sensors=sensor_payloads,
         outputs=[DomotiqueOutputResponse.model_validate(o) for o in outputs],
-        cycle=_cycle_payload(cycle, profile),
+        cycle=_cycle_payload(cycle, profile, phases),
         config=device.config_json or {},
     )
 

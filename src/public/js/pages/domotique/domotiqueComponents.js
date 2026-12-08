@@ -19,12 +19,11 @@ export function outputsStatusTable(status) {
   return `
     <div class="domo-table-wrap">
       <table class="domo-table">
-        <thead><tr><th>Sortie</th><th>Rôle</th><th>État</th></tr></thead>
+        <thead><tr><th>Sortie</th><th>État</th></tr></thead>
         <tbody>
           ${outputs.map((o) => `
             <tr>
               <td data-label="Sortie">${escapeHtml(o.name)}</td>
-              <td data-label="Rôle">${escapeHtml(OUTPUT_ROLES[o.role] || o.role || '—')}</td>
               <td data-label="État"><span class="domo-output-indicator"><span class="domo-dot ${o.state ? 'domo-dot--ok' : 'domo-dot--ko'}"></span>${o.state ? 'ON' : 'OFF'}</span></td>
             </tr>`).join('')}
         </tbody>

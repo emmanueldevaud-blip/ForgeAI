@@ -116,12 +116,14 @@ export function periodSelector(_view, currentPeriod) {
 
 export function cycleCard(cycle, active, { canControl } = {}) {
     const total = cycle.phases_total || 0;
-    const current = cycle.current_phase_order || 0;
+    let current = cycle.current_phase_order || 0;
+    if (!current && total > 0 && (cycle.status === 'running' || cycle.status === 'paused')) current = 1;
     const phases = [];
     for (let order = 1; order <= total; order += 1) {
       const state = order < current ? 'done' : order === current ? 'current' : 'todo';
       const icon = state === 'done' ? '✓' : String(order);
-      const label = state === 'current' ? `Phase ${order}<span class="domo-step-now">En cours</span>` : `Phase ${order}`;
+      const phaseName = (state === 'current' && cycle.current_phase_name) ? escapeHtml(cycle.current_phase_name) : `Phase ${order}`;
+      const label = state === 'current' ? `${phaseName}<span class="domo-step-now">En cours</span>` : `Phase ${order}`;
       phases.push(`
         <div class="domo-step domo-step--${state}">
           <div class="domo-step-dot" aria-hidden="true">${icon}</div>

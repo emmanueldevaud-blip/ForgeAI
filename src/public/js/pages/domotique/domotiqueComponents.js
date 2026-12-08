@@ -245,26 +245,25 @@ export function cycleCard(cycle, active, { canControl } = {}) {
       const startMs = new Date(cycle.phase_started_at).getTime();
       if (!Number.isNaN(startMs)) elapsedCurrentHours = Math.max(0, (Date.now() - startMs) / 3600000);
     }
-    const phases = [];
     const count = phaseList.length || total;
+    const segments = [];
+    const labels = [];
     for (let i = 0; i < count; i += 1) {
       const p = phaseList[i] || { order: i + 1, name: `Phase ${i + 1}` };
       const order = p.order || (i + 1);
       const state = order < current ? 'done' : order === current ? 'current' : 'todo';
-      const icon = state === 'done' ? '✓' : String(order);
       const hours = phaseHours(p);
       const daysLabel = hours % 24 === 0 ? `${hours / 24} j` : `${hours} h`;
       const phaseName = escapeHtml(p.name || `Phase ${order}`);
-      let fillPct = state === 'done' ? 100 : state === 'todo' ? 0 : Math.max(4, Math.min(100, (elapsedCurrentHours / hours) * 100));
-      if (state === 'current' && (cycle.status === 'paused')) fillPct = Math.max(4, Math.min(100, (elapsedCurrentHours / hours) * 100));
-      const label = state === 'current'
-        ? `${phaseName}<span class="domo-step-now">En cours</span><span class="domo-step-days">${daysLabel}</span>`
-        : `${phaseName}<span class="domo-step-days">${daysLabel}</span>`;
-      phases.push(`
-        <div class="domo-step domo-step--${state}" style="flex-grow:${hours};flex-basis:0;min-width:90px;">
-          <div class="domo-step-dot" aria-hidden="true">${icon}</div>
-          <div class="domo-step-label">${label}</div>
-          <div class="domo-step-bar" aria-hidden="true"><i style="width:${fillPct}%"></i></div>
+      let fillPct = state === 'done' ? 100 : state === 'todo' ? 0 : Math.max(0, Math.min(100, (elapsedCurrentHours / hours) * 100));
+      segments.push(`
+        <div class="domo-tl-seg domo-tl-seg--${state}" style="flex-grow:${hours};flex-basis:0;min-width:70px;" aria-label="Phase ${order}">
+          <div class="domo-tl-fill" style="width:${fillPct}%"></div>
+        </div>`);
+      labels.push(`
+        <div class="domo-tl-label domo-tl-label--${state}" style="flex-grow:${hours};flex-basis:0;min-width:70px;">
+          <span class="domo-tl-name">${phaseName}</span>
+          <span class="domo-tl-meta">${daysLabel}${state === 'current' ? ' · <strong>En cours</strong>' : state === 'done' ? ' · Terminé' : ''}</span>
         </div>`);
     }
     const started = cycle.started_at
@@ -287,14 +286,15 @@ export function cycleCard(cycle, active, { canControl } = {}) {
             <div><span>Phase</span><strong>${escapeHtml(cycle.current_phase_name || '—')}${total ? ` <span class="text-muted">(${current}/${total})</span>` : ''}</strong></div>
             <div><span>En phase depuis</span><strong>${cycle.phase_started_at ? duration(cycle.phase_started_at) : '—'}</strong></div>
           </div>
-          ${phases.length ? `
+          ${segments.length ? `
           <div class="domo-cycle-progress">
             <div class="domo-cycle-progress-meta">
               <span>Avancement</span>
               <strong>Phase ${current || '—'} sur ${total} · ${Math.round(overallPct)}%</strong>
             </div>
-            <div class="domo-stepper" role="list" aria-label="Progression des phases">
-              ${phases.join('')}
+            <div class="domo-timeline">
+              <div class="domo-tl-bar" role="list" aria-label="Progression des phases">${segments.join('')}</div>
+              <div class="domo-tl-labels">${labels.join('')}</div>
             </div>
           </div>` : ''}
           ${canControl ? `

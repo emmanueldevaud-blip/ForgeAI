@@ -134,10 +134,6 @@ export function cycleCard(cycle, active, { canControl } = {}) {
     const progressPct = total > 0 ? Math.round((Math.max(0, current - 1) / total) * 100) : 0;
     return `
       <section class="card domo-card">
-        <div class="card-header">
-          <div><span class="domo-eyebrow">CYCLE ${active ? 'EN COURS' : ''}</span><h2>${escapeHtml(cycle.name || 'Cycle')}</h2></div>
-          <span class="domo-badge domo-badge--${cycle.status}">${escapeHtml(cycle.status_label || CYCLE_STATUS_LABELS[cycle.status] || cycle.status)}</span>
-        </div>
         <div class="card-body">
           <div class="domo-cycle-grid">
             <div><span>Profil</span><strong>${escapeHtml(cycle.profile_name || '—')}</strong></div>

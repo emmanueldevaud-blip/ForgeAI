@@ -794,7 +794,9 @@ async def poll_device(db: AsyncSession, device: DomotiqueDevice) -> None:
                 await _apply_desired_states(db, device, desired, cycle)
 
     if state is not None:
-        await _check_safety(db, device, cycle, sensors)
+        # Alertes sécurité (temp/hum hors limites) uniquement quand un cycle est actif.
+        if cycle is not None:
+            await _check_safety(db, device, cycle, sensors)
         await _check_sensor_staleness(db, device, sensors)
 
     # Rétention : purge des mesures hors fenetre.

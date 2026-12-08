@@ -15,7 +15,7 @@ import {
 import { DomotiqueConfigPage } from './DomotiqueConfigPage.js?v=9';
 import { renderErrorState } from '../components/DataState.js';
 import { TABS, CYCLE_STATUS_LABELS, OUTPUT_ROLES, EXIT_CONDITION_LABELS, escapeHtml, num, parseUTCToLocale, relativeTime, duration } from './domotique/domotiqueShared.js?v=3';
-import { lineChart, outputsChart } from './domotique/domotiqueCharts.js?v=3';
+import { lineChart, outputsChart } from './domotique/domotiqueCharts.js?v=4';
 import { statusStrip, phaseTarget, metricCard, metricMeta, chartCard, periodSelector, cycleCard, newCycleForm, profilePreview } from './domotique/domotiqueComponents.js?v=3';
 
 const POLL_INTERVAL_MS = 30000;
@@ -234,7 +234,7 @@ export class DomotiquePage {
         <div class="card-body domo-chart-grid">
           ${chartCard('Temp\u00e9rature', lineChart(this.history?.series?.temperature, this.history?.target_temperature, 'domo-line--temp'))}
           ${chartCard('Humidit\u00e9', lineChart(this.history?.series?.humidity, this.history?.target_humidity, 'domo-line--hum'))}
-          ${chartCard('Sorties', outputsChart(this.history?.outputs))}
+          ${chartCard('Sorties', outputsChart(this.history?.outputs, this.history))}
         </div>
       </section>
 

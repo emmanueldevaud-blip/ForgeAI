@@ -265,7 +265,6 @@ export class DomotiquePage {
           <div><span class="domo-eyebrow">SORTIES RASPBERRY</span><h2>Sorties</h2></div>
         </div>
         <div class="card-body">
-          <p class="text-muted">Les sorties en mode automatique sont pilotées par le cycle actif. Les commandes manuelles sont possibles après bascule en mode manuel.</p>
           <div class="domo-outputs">${rows || '<p class="text-muted">Aucune sortie configurée.</p>'}</div>
         </div>
       </section>

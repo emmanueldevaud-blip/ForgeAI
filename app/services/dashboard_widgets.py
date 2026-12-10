@@ -320,18 +320,34 @@ def _get_community_manager_stats():
     return loader
 
 
+# Evenements domotiques consideres comme des alertes : la table
+# ``domotique_events`` n'a pas de colonne ``level``, le type porte l'information.
+_DOMOTIQUE_ALERT_TYPES = (
+    "alert_temperature",
+    "alert_humidity",
+    "out_of_range_temperature",
+    "out_of_range_humidity",
+    "sensor_stale",
+    "comm_disconnect",
+    "command_error",
+)
+
+
 def _get_domotique_stats():
     async def loader(db):
-        from sqlalchemy import select, desc
+        from datetime import datetime, timedelta, timezone
+
+        from sqlalchemy import desc, func, select
+
         from app.models.domotique import (
-            DomotiqueDevice,
-            DomotiqueSensor,
-            DomotiqueSensorType,
+            CycleStatus,
+            DeviceStatus,
             DomotiqueCycle,
-            DomotiqueCycleStatus,
+            DomotiqueDevice,
             DomotiqueEvent,
+            DomotiqueSensor,
         )
-        from app.services.domotique.devices import is_device_stale
+        from app.services.domotique.engine import _device_config
 
         device = (await db.execute(
             select(DomotiqueDevice).order_by(DomotiqueDevice.id).limit(1)
@@ -350,32 +366,53 @@ def _get_domotique_stats():
         if not device:
             return data
 
-        data["connected"] = device.status.value == "online"
-        data["stale"] = is_device_stale(device)
+        # SQLEnum restitue le membre de l'enum ; on normalise vers la valeur
+        # ("online"/"offline") pour rester insensible au type retourné.
+        status = str(getattr(device.status, "value", device.status)).lower()
+        data["connected"] = status == DeviceStatus.ONLINE.value
+
+        now = datetime.now(timezone.utc)
+        last_seen = device.last_seen
+        if last_seen is not None and last_seen.tzinfo is None:
+            last_seen = last_seen.replace(tzinfo=timezone.utc)
+        stale_after = timedelta(seconds=int(_device_config(device)["comm_timeout_s"]))
+        data["stale"] = last_seen is None or (now - last_seen) > stale_after
 
         sensors = (await db.execute(
             select(DomotiqueSensor).where(DomotiqueSensor.device_id == device.id)
         )).scalars().all()
         for sensor in sensors:
-            if sensor.type == DomotiqueSensorType.temperature and data["temperature"] is None:
-                data["temperature"] = sensor.last_corrected_value if sensor.last_corrected_value is not None else sensor.last_value
-            if sensor.type == DomotiqueSensorType.humidity and data["humidity"] is None:
-                data["humidity"] = sensor.last_corrected_value if sensor.last_corrected_value is not None else sensor.last_value
+            if not sensor.enabled or sensor.current_value is None:
+                continue
+            if sensor.key == "temperature" and data["temperature"] is None:
+                data["temperature"] = sensor.current_value
+            elif sensor.key == "humidity" and data["humidity"] is None:
+                data["humidity"] = sensor.current_value
 
         cycle = (await db.execute(
             select(DomotiqueCycle).where(
-                DomotiqueCycle.status.in_([DomotiqueCycleStatus.running, DomotiqueCycleStatus.paused, DomotiqueCycleStatus.preparing])
+                DomotiqueCycle.status.in_([CycleStatus.RUNNING, CycleStatus.PAUSED])
             ).order_by(desc(DomotiqueCycle.id)).limit(1)
         )).scalar_one_or_none()
-        if cycle:
-            data["cycle_active"] = cycle.status in (DomotiqueCycleStatus.running, DomotiqueCycleStatus.paused)
-            data["cycle_status"] = cycle.status.value
+        if cycle is not None:
+            cycle_status = str(getattr(cycle.status, "value", cycle.status)).lower()
+            data["cycle_active"] = cycle_status in (
+                CycleStatus.RUNNING.value,
+                CycleStatus.PAUSED.value,
+            )
+            data["cycle_status"] = cycle_status
             data["cycle_name"] = cycle.name
 
-        alerts = (await db.execute(
-            select(DomotiqueEvent.id).where(DomotiqueEvent.level.in_(["warning", "error"])).order_by(desc(DomotiqueEvent.created_at)).limit(20)
-        )).scalars().all()
-        data["alerts"] = len(alerts)
+        data["alerts"] = (
+            await db.execute(
+                select(func.count(DomotiqueEvent.id)).where(
+                    DomotiqueEvent.device_id == device.id,
+                    DomotiqueEvent.type.in_(_DOMOTIQUE_ALERT_TYPES),
+                    DomotiqueEvent.created_at >= now - timedelta(hours=24),
+                )
+            )
+        ).scalar_one()
+
         return data
     return loader
 

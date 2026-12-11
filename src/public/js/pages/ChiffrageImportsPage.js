@@ -1,5 +1,5 @@
 ﻿import { chiffrageApi } from '../services/chiffrageApi.js';
-import { showToast } from '../components/Toast.js';
+import { toast } from '../components/Toast.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 
 function escapeHtml(value) {
@@ -36,7 +36,7 @@ export function createChiffrageImportsPage() {
       const res = await chiffrageApi.listBudgets(projectId);
       const budgets = res.items || [];
       setState({ budgets, budgetId: budgets[0]?.id ? String(budgets[0].id) : '' });
-    } catch (e) { showToast(e?.message || 'Erreur chargement budgets', 'error'); }
+    } catch (e) { toast.show(e?.message || 'Erreur chargement budgets', 'error'); }
   }
   async function loadBatches() {
     try {
@@ -54,21 +54,21 @@ export function createChiffrageImportsPage() {
         chiffrageApi.getImportRows(batchId, { limit: 200 }),
       ]);
       setState({ selectedBatch: batch, rows: rowsRes.items || [] });
-    } catch (e) { showToast(e?.message || 'Erreur chargement du lot', 'error'); }
+    } catch (e) { toast.show(e?.message || 'Erreur chargement du lot', 'error'); }
   }
 
   async function analyze() {
-    if (!state.projectId) { showToast('Sélectionnez un projet.', 'error'); return; }
-    if (!state.budgetId) { showToast('Sélectionnez un budget.', 'error'); return; }
-    if (!state.file) { showToast('Sélectionnez un fichier .xlsx.', 'error'); return; }
+    if (!state.projectId) { toast.show('Sélectionnez un projet.', 'error'); return; }
+    if (!state.budgetId) { toast.show('Sélectionnez un budget.', 'error'); return; }
+    if (!state.file) { toast.show('Sélectionnez un fichier .xlsx.', 'error'); return; }
     setState({ uploading: true, error: null });
     try {
       const batch = await chiffrageApi.analyzeImport({ projectId: state.projectId, budgetId: state.budgetId, file: state.file });
-      showToast('Fichier analysé. Vérifiez le staging avant validation.', 'success');
+      toast.show('Fichier analysé. Vérifiez le staging avant validation.', 'success');
       await loadBatches();
       await selectBatch(batch.id);
     } catch (e) {
-      showToast(e?.message || "Erreur lors de l'analyse", 'error');
+      toast.show(e?.message || "Erreur lors de l'analyse", 'error');
     } finally {
       setState({ uploading: false });
     }
@@ -81,17 +81,17 @@ export function createChiffrageImportsPage() {
     const note = window.prompt('Note de résolution (optionnel) :', '') || '';
     try {
       await chiffrageApi.resolveImportRow(b.id, rowId, { imported_value: val, note });
-      showToast('Anomalie marquée résolue.', 'success');
+      toast.show('Anomalie marquée résolue.', 'success');
       await loadBatches();
       await selectBatch(b.id);
-    } catch (e) { showToast(e?.message || 'Résolution impossible', 'error'); }
+    } catch (e) { toast.show(e?.message || 'Résolution impossible', 'error'); }
   }
 
   async function validateSelected() {
     const b = state.selectedBatch;
     if (!b) return;
-    if (b.rows_blocking > 0) { showToast('Validation impossible: anomalies bloquantes présentes.', 'error'); return; }
-    if (b.status === 'integrated' || b.status === 'validated') { showToast('Ce lot est déjà validé.', 'warning'); return; }
+    if (b.rows_blocking > 0) { toast.show('Validation impossible: anomalies bloquantes présentes.', 'error'); return; }
+    if (b.status === 'integrated' || b.status === 'validated') { toast.show('Ce lot est déjà validé.', 'warning'); return; }
     const ok = await ConfirmDialog.confirm({
       title: 'Valider l\'import',
       message: `Valider le lot ${b.reference} et créer une nouvelle version de budget ? (aucun écrasement, baseline inchangée)`,
@@ -102,7 +102,7 @@ export function createChiffrageImportsPage() {
     if (!ok) return;
     try {
       const res = await chiffrageApi.validateImport(b.id);
-      showToast(res.message || 'Import validé.', 'success');
+      toast.show(res.message || 'Import validé.', 'success');
       await loadBatches();
       await selectBatch(b.id);
       if (res && res.version_id) {
@@ -111,7 +111,7 @@ export function createChiffrageImportsPage() {
         render();
       }
     } catch (e) {
-      showToast(e?.message || 'Erreur validation import', 'error');
+      toast.show(e?.message || 'Erreur validation import', 'error');
     }
   }
 

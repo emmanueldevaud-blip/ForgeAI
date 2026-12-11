@@ -1,5 +1,5 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
-import { showToast } from '../components/Toast.js';
+import { toast } from '../components/Toast.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -14,8 +14,8 @@ function escapeHtml(value) {
 export function createChiffrageReferencesPage(){
   let container=null; let state={ratios:[],articles:[],q:'',territory:'',file:null,loading:false,tab:'ratios'};
   function setState(p){ state={...state,...p}; render(); }
-  async function load(){ setState({loading:true}); try{ const [r,a]=await Promise.all([chiffrageApi.listRatioReferences({q:state.q||undefined,limit:500}), chiffrageApi.listArticleReferences({q:state.q||undefined,territory:state.territory||undefined,limit:500})]); setState({ratios:r.items||[],articles:a.items||[],loading:false}); }catch(e){ setState({loading:false}); showToast(e?.message||'Erreur chargement références','error'); } }
-  async function doImport(){ if(!state.file){ showToast('Sélectionnez un fichier XLSX.','error'); return; } try{ const r=await chiffrageApi.importReferences(state.file,false); showToast(`Import références: ratios=${r.ratios}, articles=${r.articles}`,'success'); await load(); }catch(e){ showToast(e?.message||'Erreur import références','error'); } }
+  async function load(){ setState({loading:true}); try{ const [r,a]=await Promise.all([chiffrageApi.listRatioReferences({q:state.q||undefined,limit:500}), chiffrageApi.listArticleReferences({q:state.q||undefined,territory:state.territory||undefined,limit:500})]); setState({ratios:r.items||[],articles:a.items||[],loading:false}); }catch(e){ setState({loading:false}); toast.show(e?.message||'Erreur chargement références','error'); } }
+  async function doImport(){ if(!state.file){ toast.show('Sélectionnez un fichier XLSX.','error'); return; } try{ const r=await chiffrageApi.importReferences(state.file,false); toast.show(`Import références: ratios=${r.ratios}, articles=${r.articles}`,'success'); await load(); }catch(e){ toast.show(e?.message||'Erreur import références','error'); } }
   function bind(){
     container.querySelector('#ref-q')?.addEventListener('input',e=>state.q=e.target.value);
     container.querySelector('#ref-ter')?.addEventListener('input',e=>state.territory=e.target.value);

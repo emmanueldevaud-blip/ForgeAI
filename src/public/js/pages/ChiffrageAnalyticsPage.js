@@ -1,5 +1,5 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
-import { showToast } from '../components/Toast.js';
+import { toast } from '../components/Toast.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -17,7 +17,7 @@ function sevClass(s){ if(s==='critical') return 'badge-danger'; if(s==='warning'
 export function createChiffrageAnalyticsPage(){
   let container=null; let state={projectId:null, data:null, loading:false};
   function setState(p){ state={...state,...p}; render(); }
-  async function load(projectId){ if(!projectId) return; setState({loading:true, projectId}); try{ const data = await chiffrageApi.getProjectAnalytics(projectId); setState({data, loading:false}); } catch(e){ setState({loading:false}); showToast(e?.message||'Erreur analytics','error'); } }
+  async function load(projectId){ if(!projectId) return; setState({loading:true, projectId}); try{ const data = await chiffrageApi.getProjectAnalytics(projectId); setState({data, loading:false}); } catch(e){ setState({loading:false}); toast.show(e?.message||'Erreur analytics','error'); } }
   function bind(){
     container.querySelector('#ana-project-id')?.addEventListener('change', e=> state.projectId = Number(e.target.value)||null);
     container.querySelector('#ana-load')?.addEventListener('click', ()=> load(state.projectId || Number(container.querySelector('#ana-project-id')?.value)));

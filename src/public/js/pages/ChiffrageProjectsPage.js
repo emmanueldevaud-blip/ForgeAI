@@ -1,5 +1,5 @@
 ﻿import { chiffrageApi } from '../services/chiffrageApi.js';
-import { showToast } from '../components/Toast.js';
+import { toast } from '../components/Toast.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 
 function escapeHtml(value) {
@@ -101,20 +101,20 @@ export function createChiffrageProjectsPage() {
   async function saveForm() {
     const form = state.editing;
     if (!form) return;
-    if (!form.name || !form.name.trim()) { showToast('Le nom du projet est obligatoire.', 'error'); return; }
+    if (!form.name || !form.name.trim()) { toast.show('Le nom du projet est obligatoire.', 'error'); return; }
     const payload = normalizePayload(form);
     try {
       if (form._mode === 'edit') {
         await chiffrageApi.updateProject(form.id, payload);
-        showToast('Projet mis à jour.', 'success');
+        toast.show('Projet mis à jour.', 'success');
       } else {
         await chiffrageApi.createProject(payload);
-        showToast('Projet créé.', 'success');
+        toast.show('Projet créé.', 'success');
       }
       closeForm();
       await load();
     } catch (e) {
-      showToast(e?.message || 'Erreur lors de l\'enregistrement.', 'error');
+      toast.show(e?.message || 'Erreur lors de l\'enregistrement.', 'error');
     }
   }
 
@@ -130,9 +130,9 @@ export function createChiffrageProjectsPage() {
     if (!ok) return;
     try {
       await chiffrageApi.archiveProject(p.id, archived);
-      showToast(archived ? 'Projet archivé.' : 'Projet restauré.', 'success');
+      toast.show(archived ? 'Projet archivé.' : 'Projet restauré.', 'success');
       await load();
-    } catch (e) { showToast(e?.message || 'Erreur.', 'error'); }
+    } catch (e) { toast.show(e?.message || 'Erreur.', 'error'); }
   }
 
   function renderForm() {

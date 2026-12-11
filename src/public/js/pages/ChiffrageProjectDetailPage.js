@@ -1,5 +1,5 @@
 ﻿import { chiffrageApi } from '../services/chiffrageApi.js';
-import { showToast } from '../components/Toast.js';
+import { toast } from '../components/Toast.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -41,13 +41,13 @@ export function createChiffrageProjectDetailPage() {
 
   async function saveBudget(){
     const f = state.budgetEditing; if(!f) return;
-    if(!f.name || !f.name.trim()){ showToast('Le nom du budget est obligatoire.', 'error'); return; }
+    if(!f.name || !f.name.trim()){ toast.show('Le nom du budget est obligatoire.', 'error'); return; }
     const payload = { name: f.name.trim(), phase: (f.phase||'').trim()||null, status: f.status||'active', notes: (f.notes||'').trim()||null };
     try {
-      if (f._mode === 'edit') { await chiffrageApi.updateBudget(f.id, payload); showToast('Budget mis à jour.', 'success'); }
-      else { await chiffrageApi.createBudget(state.projectId, payload); showToast('Budget créé.', 'success'); }
+      if (f._mode === 'edit') { await chiffrageApi.updateBudget(f.id, payload); toast.show('Budget mis à jour.', 'success'); }
+      else { await chiffrageApi.createBudget(state.projectId, payload); toast.show('Budget créé.', 'success'); }
       closeBudgetForm(); await load();
-    } catch(e){ showToast(e?.message || 'Erreur enregistrement budget.', 'error'); }
+    } catch(e){ toast.show(e?.message || 'Erreur enregistrement budget.', 'error'); }
   }
 
   function renderBudgetForm(){
@@ -90,7 +90,7 @@ export function createChiffrageProjectDetailPage() {
       try {
         const res = await chiffrageApi.listVersions(budgetId);
         setState({ versionsByBudget: { ...state.versionsByBudget, [budgetId]: res.items || [] } });
-      } catch (e) { showToast(e?.message || 'Erreur chargement versions', 'error'); }
+      } catch (e) { toast.show(e?.message || 'Erreur chargement versions', 'error'); }
     }));    container.querySelectorAll('[data-action="close-budget"]').forEach(btn => btn.addEventListener('click', closeBudgetForm));
     container.querySelector('#chiffrage-budget-modal')?.addEventListener('click', (e)=>{ if(e.target.id==='chiffrage-budget-modal') closeBudgetForm(); });
     container.querySelector('[data-action="save-budget"]')?.addEventListener('click', () => {

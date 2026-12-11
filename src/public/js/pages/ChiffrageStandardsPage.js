@@ -1,5 +1,5 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
-import { showToast } from '../components/Toast.js';
+import { toast } from '../components/Toast.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -18,20 +18,20 @@ export function createChiffrageStandardsPage(){
   let container=null;
   let state={items:[], selected:null, projects:[], versions:[], projectId:'', versionId:'', compare:null, loading:false, form:{name:'',typology:'SALLE_DE_CULTE',unit_code:'m2_batiment',currency_code:'EUR',version_label:'',notes:''}, lineForm:{area_code:'',element_code:'',subelement_code:'',label:'',amount:'',unit_code:''}, lines:[]};
   function setState(p){ state={...state,...p}; render(); }
-  async function load(){ try{ const r=await chiffrageApi.listStandards(); setState({items:r.items||[]}); }catch(e){ showToast(e?.message||'Erreur chargement standards','error'); } }
+  async function load(){ try{ const r=await chiffrageApi.listStandards(); setState({items:r.items||[]}); }catch(e){ toast.show(e?.message||'Erreur chargement standards','error'); } }
   async function loadProjects(){ try{ const r=await chiffrageApi.listProjects({page:1,page_size:200}); state.projects=r.items||[]; }catch{} }
-  async function loadVersions(projectId){ state.versions=[]; state.versionId=''; if(!projectId) return; try{ const b=await chiffrageApi.listBudgets(projectId); let v=[]; for(const bud of (b.items||[])){ const vr=await chiffrageApi.listVersions(bud.id); (vr.items||[]).forEach(x=>v.push({...x,budget_name:bud.name})); } v.sort((a,b)=> (b.version_number-a.version_number)||(b.id-a.id)); state.versions=v; }catch(e){ showToast(e?.message||'Erreur versions','error'); } }
+  async function loadVersions(projectId){ state.versions=[]; state.versionId=''; if(!projectId) return; try{ const b=await chiffrageApi.listBudgets(projectId); let v=[]; for(const bud of (b.items||[])){ const vr=await chiffrageApi.listVersions(bud.id); (vr.items||[]).forEach(x=>v.push({...x,budget_name:bud.name})); } v.sort((a,b)=> (b.version_number-a.version_number)||(b.id-a.id)); state.versions=v; }catch(e){ toast.show(e?.message||'Erreur versions','error'); } }
   async function saveStandard(){ try{
     const payload={...state.form, lines: state.lines.map(l=>({...l, amount:Number(l.amount)}))};
-    await chiffrageApi.createStandard(payload); showToast('Standard créé.','success'); state.lines=[]; state.form={...state.form,name:'',notes:'',version_label:''}; await load(); render();
-  }catch(e){ showToast(e?.message||'Erreur création standard','error'); } }
-  async function openStandard(id){ try{ const r=await chiffrageApi.getStandard(id); setState({selected:r}); }catch(e){ showToast(e?.message||'Erreur détail standard','error'); } }
-  async function runCompare(){ if(!state.versionId||!state.selected){ showToast('Sélectionnez une version et un standard.','error'); return; } try{ const r=await chiffrageApi.compareVersionToStandard(state.versionId, state.selected.id, {level:4}); setState({compare:r}); }catch(e){ showToast(e?.message||'Erreur comparaison standard','error'); } }
+    await chiffrageApi.createStandard(payload); toast.show('Standard créé.','success'); state.lines=[]; state.form={...state.form,name:'',notes:'',version_label:''}; await load(); render();
+  }catch(e){ toast.show(e?.message||'Erreur création standard','error'); } }
+  async function openStandard(id){ try{ const r=await chiffrageApi.getStandard(id); setState({selected:r}); }catch(e){ toast.show(e?.message||'Erreur détail standard','error'); } }
+  async function runCompare(){ if(!state.versionId||!state.selected){ toast.show('Sélectionnez une version et un standard.','error'); return; } try{ const r=await chiffrageApi.compareVersionToStandard(state.versionId, state.selected.id, {level:4}); setState({compare:r}); }catch(e){ toast.show(e?.message||'Erreur comparaison standard','error'); } }
   function bind(){
     container.querySelector('#std-refresh')?.addEventListener('click', load);
     container.querySelectorAll('[data-action="open-std"]').forEach(btn=>btn.addEventListener('click',()=>openStandard(Number(btn.dataset.id))));
     container.querySelector('#std-save')?.addEventListener('click', saveStandard);
-    container.querySelector('#std-add-line')?.addEventListener('click',()=>{ const f=state.lineForm; if(!f.amount){ showToast('Montant ligne requis','error'); return; } state.lines.push({...f}); state.lineForm={area_code:'',element_code:'',subelement_code:'',label:'',amount:'',unit_code:''}; render(); });
+    container.querySelector('#std-add-line')?.addEventListener('click',()=>{ const f=state.lineForm; if(!f.amount){ toast.show('Montant ligne requis','error'); return; } state.lines.push({...f}); state.lineForm={area_code:'',element_code:'',subelement_code:'',label:'',amount:'',unit_code:''}; render(); });
     ['name','typology','unit_code','currency_code','version_label','notes'].forEach(k=>{ container.querySelector(`#std-${k}`)?.addEventListener('change',(e)=>{ state.form[k]=e.target.value; }); });
     ['area_code','element_code','subelement_code','label','amount','unit_code'].forEach(k=>{ container.querySelector(`#stdl-${k}`)?.addEventListener('input',(e)=>{ state.lineForm[k]=e.target.value; }); });
     container.querySelector('#std-project')?.addEventListener('change', async (e)=>{ state.projectId=e.target.value; await loadVersions(state.projectId); render(); });

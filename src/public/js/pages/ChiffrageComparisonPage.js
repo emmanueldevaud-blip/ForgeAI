@@ -1,5 +1,5 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
-import { showToast } from '../components/Toast.js';
+import { toast } from '../components/Toast.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -25,7 +25,7 @@ export function createChiffrageComparisonPage(){
 
   async function loadProjects(){
     try{ const res=await chiffrageApi.listProjects({page:1,page_size:200}); setState({projects:res.items||[]}); }
-    catch(e){ showToast(e?.message||'Erreur chargement projets','error'); }
+    catch(e){ toast.show(e?.message||'Erreur chargement projets','error'); }
   }
   async function loadVersions(projectId){
     if(!projectId){ setState({versions:[], refVersionId:'', curVersionId:''}); return; }
@@ -40,11 +40,11 @@ export function createChiffrageComparisonPage(){
       versions.sort((a,b)=>(b.version_number-a.version_number)||(b.id-a.id));
       const baseline = versions.find(v=>v.is_baseline);
       setState({versions, refVersionId: baseline?String(baseline.id): (versions[1]?String(versions[1].id):''), curVersionId: versions[0]?String(versions[0].id):''});
-    }catch(e){ showToast(e?.message||'Erreur chargement versions','error'); }
+    }catch(e){ toast.show(e?.message||'Erreur chargement versions','error'); }
   }
 
   async function runCompare(){
-    if(!state.projectId){ showToast('Sélectionnez un projet.','error'); return; }
+    if(!state.projectId){ toast.show('Sélectionnez un projet.','error'); return; }
     setState({loading:true});
     try{
       const params={level:state.level};
@@ -52,29 +52,29 @@ export function createChiffrageComparisonPage(){
       if(state.curVersionId) params.current_version_id=state.curVersionId;
       const comp = await chiffrageApi.compareVersions(state.projectId, params);
       setState({comp, loading:false});
-    }catch(e){ showToast(e?.message||'Erreur comparaison','error'); setState({loading:false}); }
+    }catch(e){ toast.show(e?.message||'Erreur comparaison','error'); setState({loading:false}); }
   }
 
   async function runProjectCompare(){
     const ids = state.projectIds.map(Number).filter(Boolean);
-    if(ids.length < 2){ showToast('Sélectionnez au moins 2 projets.','error'); return; }
+    if(ids.length < 2){ toast.show('Sélectionnez au moins 2 projets.','error'); return; }
     setState({loading:true});
     try{
       const comp = await chiffrageApi.compareProjects({project_ids: ids, level: Number(state.projectLevel)});
       setState({projectCmp: comp, loading:false});
-    }catch(e){ showToast(e?.message||'Erreur comparaison projets','error'); setState({loading:false}); }
+    }catch(e){ toast.show(e?.message||'Erreur comparaison projets','error'); setState({loading:false}); }
   }
 
   async function setBaseline(versionId){
     try{
       await chiffrageApi.setBaseline(versionId);
-      showToast('Baseline définie (action explicite).','success');
+      toast.show('Baseline définie (action explicite).','success');
       await loadVersions(state.projectId);
-    }catch(e){ showToast(e?.message||'Impossible de définir la baseline (version validée requise).','error'); }
+    }catch(e){ toast.show(e?.message||'Impossible de définir la baseline (version validée requise).','error'); }
   }
   async function validateVersion(versionId){
-    try{ await chiffrageApi.validateVersion(versionId); showToast('Version validée.','success'); await loadVersions(state.projectId); }
-    catch(e){ showToast(e?.message||'Validation impossible','error'); }
+    try{ await chiffrageApi.validateVersion(versionId); toast.show('Version validée.','success'); await loadVersions(state.projectId); }
+    catch(e){ toast.show(e?.message||'Validation impossible','error'); }
   }
 
   function bind(){

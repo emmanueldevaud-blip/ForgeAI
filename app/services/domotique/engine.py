@@ -72,6 +72,7 @@ def _device_config(device: DomotiqueDevice) -> dict[str, Any]:
         ("alarm_temp_delta", 1.0),
         ("alarm_hum_delta", 2.0),
         ("comm_timeout_s", 90),
+        ("http_timeout_s", 12.0),
         ("default_tolerance_temperature", 2.0),
         ("default_tolerance_humidity", 10.0),
     ):
@@ -679,13 +680,15 @@ async def _check_communication(
         device.last_error = None
         if previous != "online":
             device.status = "online"
-            await _add_event(db, device, "comm_connect", "Raspberry connecté.")
-            if previous in ("offline", "error"):
-                await _notify_users(
-                    db,
-                    "La Cave — Raspberry reconnecté",
-                    f"Le Raspberry de la cave ({device.name}) est de nouveau joignable.",
-                )
+            # Log/notify only on real reconnection (offline/unknown), not transient error flaps.
+            if previous in ("offline", "unknown", None):
+                await _add_event(db, device, "comm_connect", "Raspberry connecté.")
+                if previous == "offline":
+                    await _notify_users(
+                        db,
+                        "La Cave — Raspberry reconnecté",
+                        f"Le Raspberry de la cave ({device.name}) est de nouveau joignable.",
+                    )
         return
 
     device.last_error = error or "Erreur de communication"
@@ -735,9 +738,11 @@ async def poll_device(db: AsyncSession, device: DomotiqueDevice) -> None:
         await db.commit()
         return
     try:
+        http_timeout = float(_device_config(device).get("http_timeout_s", 12.0))
         state = await raspberry.fetch_state(
             device.base_url,
             auth=raspberry.credentials_from_config(device.config_json),
+            timeout=http_timeout,
         )
     except RaspberryError as exc:
         comm_error = str(exc)

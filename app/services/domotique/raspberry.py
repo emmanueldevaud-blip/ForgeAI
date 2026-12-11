@@ -26,7 +26,7 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-_TIMEOUT_SECONDS = 6.0
+_TIMEOUT_SECONDS = 12.0
 OUTPUT_COUNT = 8
 
 

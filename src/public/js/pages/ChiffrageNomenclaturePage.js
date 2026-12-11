@@ -1,5 +1,14 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
-import { escapeHtml } from '../utils.js';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 
 const SCOPE_LABELS = {
   COMMON: 'Commun',

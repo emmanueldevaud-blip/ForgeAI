@@ -1,7 +1,16 @@
 ﻿import { chiffrageApi } from '../services/chiffrageApi.js';
-import { escapeHtml } from '../utils.js';
 import { showToast } from '../components/Toast.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 
 const TYPOLOGIES = [
   { value: 'LOGEMENT', label: 'Logement' },

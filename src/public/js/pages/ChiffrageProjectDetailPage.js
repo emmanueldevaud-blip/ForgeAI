@@ -1,6 +1,15 @@
 ﻿import { chiffrageApi } from '../services/chiffrageApi.js';
-import { escapeHtml } from '../utils.js';
 import { showToast } from '../components/Toast.js';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 
 function fmtDate(v){ if(!v) return '-'; try{return new Date(v).toLocaleDateString('fr-FR');}catch{return v;} }
 function labelTypology(v){ return v === 'LOGEMENT' ? 'Logement' : v === 'SALLE_DE_CULTE' ? 'Salle de culte' : (v||'-'); }

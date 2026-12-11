@@ -1,6 +1,15 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
-import { escapeHtml } from '../utils.js';
 import { showToast } from '../components/Toast.js';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 
 function fmtMoney(v){ if(v===null||v===undefined||v==='') return '-'; const n=Number(v); if(Number.isNaN(n)) return String(v); return n.toLocaleString('fr-FR',{minimumFractionDigits:2, maximumFractionDigits:2}); }
 function sevClass(s){ if(s==='critical') return 'badge-danger'; if(s==='warning') return 'badge-warning'; return 'badge-secondary'; }

@@ -2,6 +2,7 @@ import { authStore } from '../stores/auth.js';
 import { getExpenseDashboard, getMealCostBySite, listExpenses, listAliases, listSites, listCategories } from '../services/intendanceApi.js';
 import { Table } from '../components/Table.js';
 import { notifyError } from '../utils/uiError.js';
+import { renderLoadingState, renderErrorState, renderEmptyState } from '../components/DataState.js';
 
 const CATEGORY_COLORS = {
   'matriel': '#4F46E5',
@@ -51,7 +52,7 @@ export class IntendanceDashboardPage {
         { key: 'site.name', label: 'Site', sortable: true },
         { key: 'amount', label: 'Montant', sortable: true, render: item => this._money(item.amount) },
       ],
-      actions: [{ key: 'edit', label: 'Modifier', icon: 'edit' }, { key: 'delete', label: 'Supprimer', icon: 'trash' }],
+      actions: this._canEditExpenses() ? [{ key: 'edit', label: 'Modifier', icon: 'edit' }, { key: 'delete', label: 'Supprimer', icon: 'trash' }] : [],
       onAction: (action, item) => action === 'edit' ? this.onEditExpense?.(item) : this.onDeleteExpense?.(item),
       onSort: (column, order) => { this.expenseSortBy = column; this.expenseSortOrder = order; this.expensePage = 1; this.loadDashboard(); },
       emptyMessage: 'Aucune dépense pour les filtres sélectionnés',
@@ -59,59 +60,128 @@ export class IntendanceDashboardPage {
     this._loadFilterState();
     this.page = 1;
     this.refreshTimer = null;
+    // Zone d'annonces persistante (aria-live) pour l'état d'actualisation
+    this._statusNode = null;
+    this.lastUpdatedAt = null;
+    // États explicites : chargement / erreur / prêt
+    this.loading = false;
+    this.error = null;
+    this.hasLoaded = false;
+    // Garde de concurrence : seuls les résultats de la requête la plus récente sont rendus
+    this._loadSeq = 0;
+    this._filtersSeq = 0;
   }
 
   async init() {
+    clearInterval(this.refreshTimer);
+    this.refreshTimer = null;
     await this.loadDashboard();
     clearInterval(this.refreshTimer);
-    this.refreshTimer = setInterval(() => this.loadDashboard(), 30000);
+    this.refreshTimer = setInterval(() => {
+      // loadDashboard() gère ses erreurs ; filet de sécurité contre rejet non géré
+      Promise.resolve(this.loadDashboard()).catch(error => {
+        notifyError(error, 'Erreur lors du chargement du tableau de bord intendance');
+      });
+    }, 30000);
   }
 
+  destroy() {
+    clearInterval(this.refreshTimer);
+    this.refreshTimer = null;
+    // Invalide les requêtes en cours pour qu'elles ne rendent plus rien
+    this._loadSeq += 1;
+    this._filtersSeq += 1;
+    this.loading = false;
+  }
+
+  unmount() { this.destroy(); }
+
+  // Zone d'annonces (aria-live) : le nœud est réattaché après chaque re-rendu
+  // pour que les lecteurs d'écran annoncent les actualisations.
+  _setRefreshStatus(text) {
+    if (this._statusNode) this._statusNode.textContent = text;
+  }
+
+  _canEditExpenses() { return authStore.hasPermission('intendance.expenses.edit'); }
+  _canViewMeals() { return authStore.hasPermission('agenda.access') && authStore.hasPermission('building.view'); }
+
   async loadDashboard() {
+    const requestId = ++this._loadSeq;
+    this.loading = true;
+    this.error = null;
+
+    // Vue Repas : exige intendance.expenses.view + agenda.access + building.view (cf. /meal-cost-by-site)
+    if (this.activeView === 'meals' && !this._canViewMeals()) {
+      this.activeView = 'general';
+    }
+    if (this.hasLoaded) this._setRefreshStatus('Actualisation des données…');
+    if (!this.hasLoaded) this.render();
+
     try {
-    if (!this.filterDateFrom || !this.filterDateTo) {
-      const dates = this._periodDates();
-      this.filterDateFrom = dates.from;
-      this.filterDateTo = dates.to;
-    }
-    const params = new URLSearchParams();
-    let energyCategory = 'Energie';
-    if (this.activeView === 'energy') {
-      const categories = await listCategories();
-      const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-      energyCategory = (categories || []).find(category => normalize(category.name).includes('energie'))?.name || energyCategory;
-    }
-    const today = new Date();
-    const effectiveDateFrom = this.filterDateFrom || `${today.getFullYear()}-01-01`;
-    const effectiveDateTo = this.filterDateTo || today.toISOString().split('T')[0];
-    params.append('expense_date_from', effectiveDateFrom);
-    params.append('expense_date_to', effectiveDateTo);
-    if (this.activeView !== 'energy') this.filterUser.forEach(user => params.append('user_name', user));
-    this.filterSite.forEach(site => params.append('site_id', site));
-    const viewCategory = this.activeView === 'meals' ? 'Nourriture' : this.activeView === 'energy' ? energyCategory : null;
-    (viewCategory ? [viewCategory] : this.filterCategory).forEach(category => params.append('category', category));
+      if (!this.filterDateFrom || !this.filterDateTo) {
+        const dates = this._periodDates();
+        this.filterDateFrom = dates.from;
+        this.filterDateTo = dates.to;
+      }
+      const params = new URLSearchParams();
+      let energyCategory = 'Energie';
+      if (this.activeView === 'energy') {
+        const categories = await listCategories();
+        if (requestId !== this._loadSeq) return;   // réponse obsolète
+        const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        energyCategory = (categories || []).find(category => normalize(category.name).includes('energie'))?.name || energyCategory;
+      }
+      const today = new Date();
+      const effectiveDateFrom = this.filterDateFrom || `${today.getFullYear()}-01-01`;
+      const effectiveDateTo = this.filterDateTo || today.toISOString().split('T')[0];
+      params.append('expense_date_from', effectiveDateFrom);
+      params.append('expense_date_to', effectiveDateTo);
+      if (this.activeView !== 'energy') this.filterUser.forEach(user => params.append('user_name', user));
+      this.filterSite.forEach(site => params.append('site_id', site));
+      const viewCategory = this.activeView === 'meals' ? 'Nourriture' : this.activeView === 'energy' ? energyCategory : null;
+      (viewCategory ? [viewCategory] : this.filterCategory).forEach(category => params.append('category', category));
 
-    const mealCostsPromise = this.activeView === 'meals'
-      ? getMealCostBySite(params).then(result => ({ result, unavailable: false })).catch(() => ({ result: null, unavailable: true }))
-      : Promise.resolve({ result: null, unavailable: false });
-    const [dashboard, expenseList, mealCosts] = await Promise.all([
-      getExpenseDashboard(params),
-      listExpenses(new URLSearchParams([...params.entries(), ['dashboard', 'true'], ['search', this.expenseSearch], ['page', String(this.expensePage)], ['page_size', '20'], ['sort_by', this.expenseSortBy], ['sort_order', this.expenseSortOrder]])),
-      mealCostsPromise,
-    ]);
-    this.mealSiteCosts = mealCosts.result?.items || [];
-    this.mealSiteCostsUnavailable = mealCosts.unavailable;
-    this.dashboard = dashboard || this.dashboard;
-    this.expenses = expenseList?.items || [];
-    this.expenseListMeta = expenseList || this.expenseListMeta;
-    const categories = this.dashboard.categories || [];
-    this.categories = categories.map(item => item.name);
-    this.amounts = categories.map(item => Number(item.amount) || 0);
-    this.maxAmount = Math.max(...this.amounts, 1);
+      const mealCostsPromise = this.activeView === 'meals'
+        ? getMealCostBySite(params).then(result => ({ result, unavailable: false })).catch(() => ({ result: null, unavailable: true }))
+        : Promise.resolve({ result: null, unavailable: false });
+      const [dashboard, expenseList, mealCosts] = await Promise.all([
+        getExpenseDashboard(params),
+        listExpenses(new URLSearchParams([...params.entries(), ['dashboard', 'true'], ['search', this.expenseSearch], ['page', String(this.expensePage)], ['page_size', '20'], ['sort_by', this.expenseSortBy], ['sort_order', this.expenseSortOrder]])),
+        mealCostsPromise,
+      ]);
+      if (requestId !== this._loadSeq) return;   // réponse obsolète : ne pas rendre
 
-    this.render();
+      this.mealSiteCosts = mealCosts.result?.items || [];
+      this.mealSiteCostsUnavailable = mealCosts.unavailable;
+      this.dashboard = dashboard || { kpis: {}, categories: [], monthly: [], daily: [], users: [], sites: [], top_expenses: [] };
+      this.expenses = expenseList?.items || [];
+      this.expenseListMeta = expenseList || { total: 0, total_pages: 1, page_size: 20 };
+      const categories = this.dashboard.categories || [];
+      this.categories = categories.map(item => item.name);
+      this.amounts = categories.map(item => Number(item.amount) || 0);
+      this.maxAmount = Math.max(...this.amounts, 1);
+
+      this.loading = false;
+      this.error = null;
+      this.hasLoaded = true;
+      this.render();
+      this.lastUpdatedAt = new Date();
+      this._setRefreshStatus(`Données actualisées à ${this.lastUpdatedAt.toLocaleTimeString('fr-FR')}`);
     } catch (error) {
-      notifyError(error, 'Erreur lors du chargement du tableau de bord intendance');
+      if (requestId !== this._loadSeq) return;   // erreur obsolète : ignorer
+      this.loading = false;
+      this.error = notifyError(error, 'Erreur lors du chargement du tableau de bord intendance');
+      this._setRefreshStatus('Actualisation impossible — erreur affichée');
+      // Ne pas laisser des données périmées affichées comme si elles étaient fraîches
+      this.dashboard = { kpis: {}, categories: [], monthly: [], daily: [], users: [], sites: [], top_expenses: [] };
+      this.expenses = [];
+      this.mealSiteCosts = [];
+      this.mealSiteCostsUnavailable = false;
+      this.expenseListMeta = { total: 0, total_pages: 1, page_size: 20 };
+      this.categories = [];
+      this.amounts = [];
+      this.maxAmount = 0;
+      this.render();   // état d'erreur visible + retry
     }
   }
 
@@ -185,6 +255,32 @@ export class IntendanceDashboardPage {
   render() {
     if (!this.element) this.element = document.createElement('div');
     this.element.className = 'page-content intendance-dashboard-page';
+
+    // État d'erreur rendu avec retry (jamais de données périmées affichées comme fraîches)
+    if (this.error) {
+      this.element.innerHTML = `
+        <div class="dashboard-container">
+          ${renderErrorState(this.error, 'Réessayer')}
+        </div>`;
+      this.element.querySelectorAll('[data-retry], [data-action="retry"]').forEach(button => {
+        button.onclick = () => {
+          this.error = null;
+          Promise.resolve(this.loadDashboard()).catch(error => {
+            notifyError(error, 'Erreur lors du chargement du tableau de bord intendance');
+          });
+        };
+      });
+      return this.element;
+    }
+
+    // État de chargement réel au premier chargement
+    if (!this.hasLoaded) {
+      this.element.innerHTML = `
+        <div class="dashboard-container">
+          ${renderLoadingState('Chargement du tableau de bord intendance…')}
+        </div>`;
+      return this.element;
+    }
     
     // Date filter
     const today = new Date();
@@ -200,6 +296,8 @@ export class IntendanceDashboardPage {
     const dateFromStr = dateFrom.toISOString().split('T')[0];
     const dateToStr = dateTo.toISOString().split('T')[0];
     const generalView = this.activeView === 'general';
+    // État vide standardisé (DataState) lorsqu'aucune série n'a de données
+    const hasChartData = Boolean((this.dashboard.categories || []).length || (this.dashboard.monthly || []).length || (this.dashboard.users || []).length || (this.dashboard.sites || []).length);
     const filterMarkup = `
         <!-- Filtres -->
         <div class="dashboard-filters">
@@ -230,18 +328,18 @@ export class IntendanceDashboardPage {
           <h2>Nombre de repas par site</h2>
           ${this._renderPrintPersons()}
         </section>` : ''}
-        <div class="admin-tabs intendance-dashboard-tabs" role="tablist" aria-label="Vues du tableau de bord"><button role="tab" class="admin-tab" data-dashboard-view="general" aria-selected="${generalView}" type="button">Général</button><button role="tab" class="admin-tab" data-dashboard-view="meals" aria-selected="${this.activeView === 'meals'}" type="button">Repas</button><button role="tab" class="admin-tab" data-dashboard-view="energy" aria-selected="${this.activeView === 'energy'}" type="button">Énergie</button></div>
+        <div class="admin-tabs intendance-dashboard-tabs" role="tablist" aria-label="Vues du tableau de bord"><button role="tab" class="admin-tab" data-dashboard-view="general" aria-selected="${generalView}" type="button">Général</button>${this._canViewMeals() ? `<button role="tab" class="admin-tab" data-dashboard-view="meals" aria-selected="${this.activeView === 'meals'}" type="button">Repas</button>` : ''}<button role="tab" class="admin-tab" data-dashboard-view="energy" aria-selected="${this.activeView === 'energy'}" type="button">Énergie</button></div>
         ${filterMarkup}
 
         <div class="intendance-kpi-grid">${this._renderKpis()}</div>
-        <div class="intendance-dashboard-grid">
+        ${hasChartData ? '<div class="intendance-dashboard-grid">' : `<div class="intendance-empty-state">${renderEmptyState('Aucune donnée pour la période et les filtres sélectionnés.')}</div>`}
           ${generalView ? '<section class="histogram-container chart-card"><div class="chart-heading"><div><h2>Répartition par catégorie</h2><p>Cliquer sur une catégorie pour filtrer</p></div><div class="chart-legend"><span class="chart-legend-item"><i class="chart-swatch chart-swatch--category"></i>Part du total</span></div></div>' + this._renderCategoryBars() + '</section>' : ''}
           ${this.activeView !== 'energy' ? `<section class="histogram-container chart-card chart-card--users"><div class="chart-heading"><div><h2>Répartition par utilisateur</h2><p>Montant attribué et nombre de dépenses</p></div></div>${this._renderUserBars()}</section>` : ''}
           <section class="histogram-container chart-card intendance-site-card"><div class="chart-heading"><div><h2>${this.activeView === 'energy' ? 'Coût de l’énergie par site' : 'Répartition par site'}</h2></div></div>${this._renderSiteBars()}</section>
           ${this.activeView === 'meals' ? `<section class="histogram-container chart-card chart-card--monthly"><div class="chart-heading"><div><h2>Coût du repas par personne et par site</h2></div></div>${this._renderMealCostBySite()}</section>` : ''}
           <section class="histogram-container chart-card chart-card--monthly"><div class="chart-heading"><div><h2>${this.activeView === 'meals' ? 'Évolution des dépenses de nourriture' : this.activeView === 'energy' ? 'Évolution des dépenses d’énergie' : 'Évolution mensuelle'}</h2></div><div class="chart-legend">${this._renderMonthlyLegend()}</div></div><canvas id="monthly-chart" aria-label="Évolution mensuelle des dépenses par catégorie"></canvas></section>
-        </div>
-        <section class="histogram-container intendance-expense-list"><div class="chart-heading"><div><h2>Dépenses filtrées</h2><p>${this.expenseListMeta.total || 0} dépense(s) correspondant aux filtres</p></div></div>${this._renderExpenseList()}</section>
+        ${hasChartData ? '</div>' : ''}
+        <section class="histogram-container intendance-expense-list"><div class="chart-heading"><div><h2>Dépenses filtrées</h2><p aria-live="polite">${this.expenseListMeta.total || 0} dépense(s) correspondant aux filtres</p></div></div>${this._renderExpenseList()}</section>
         ${this.activeView === 'meals' ? `<section class="print-remarks">
           <h2>Remarques — méthode de calcul</h2>
           <ul>
@@ -254,6 +352,21 @@ export class IntendanceDashboardPage {
 
       </div>
     `;
+
+    // Aucune série : état vide standardisé à la place des graphiques vides
+    if (!hasChartData) {
+      this.element.querySelectorAll('section.chart-card, #monthly-chart').forEach(node => node.remove());
+    }
+
+    // Zone d'annonces persistante (aria-live) : réattachée après chaque re-rendu
+    // pour que les lecteurs d'écran annoncent les actualisations du tableau de bord.
+    if (!this._statusNode) {
+      this._statusNode = document.createElement('p');
+      this._statusNode.className = 'intendance-refresh-status text-muted';
+      this._statusNode.setAttribute('role', 'status');
+      this._statusNode.setAttribute('aria-live', 'polite');
+    }
+    (this.element.querySelector('.dashboard-container') || this.element).appendChild(this._statusNode);
 
     this._bind();
     this.element.querySelectorAll('[data-dashboard-view]').forEach(button => button.onclick = () => { this.activeView = button.dataset.dashboardView; this.expensePage = 1; this.loadDashboard(); });
@@ -282,35 +395,7 @@ export class IntendanceDashboardPage {
     this.element.querySelectorAll('[data-period-mode]').forEach(button => { button.onclick = () => this._setPeriod(button.dataset.periodMode); });
     this.element.querySelector('[data-period-prev]').onclick = () => this._setPeriod(this.periodMode, this.periodOffset - 1);
     this.element.querySelector('[data-period-next]').onclick = () => this._setPeriod(this.periodMode, this.periodOffset + 1);
-    this.element.querySelectorAll('#date-from, #date-to').forEach(input => {
-      input.oninput = () => {
-        this._updateDateRangeTrack();
-      };
-      input.onchange = () => {
-        const start = new Date('2020-01-01');
-        const toDate = value => new Date(start.getTime() + Number(value) * 86400000).toISOString().split('T')[0];
-        const fromValue = Number(this.element.querySelector('#date-from').value);
-        const toValue = Number(this.element.querySelector('#date-to').value);
-        this.filterDateFrom = toDate(Math.min(fromValue, toValue));
-        this.filterDateTo = toDate(Math.max(fromValue, toValue));
-        this._saveFilterState();
-        this._updateDateRangeTrack();
-        this.element.querySelector('[data-date-input="from"]').value = this.filterDateFrom;
-        this.element.querySelector('[data-date-input="to"]').value = this.filterDateTo;
-        this.loadDashboard();
-      };
-    });
-    const rangeTrack = this.element.querySelector('.date-range-sliders');
-    rangeTrack?.addEventListener('click', event => {
-      if (event.target !== rangeTrack) return;
-      const from = this.element.querySelector('#date-from');
-      const to = this.element.querySelector('#date-to');
-      const ratio = Math.max(0, Math.min(1, (event.clientX - rangeTrack.getBoundingClientRect().left) / rangeTrack.clientWidth));
-      const value = Math.round(Number(from.min) + ratio * (Number(from.max) - Number(from.min)));
-      const target = Math.abs(value - Number(from.value)) <= Math.abs(value - Number(to.value)) ? from : to;
-      target.value = value;
-      target.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    // Bindings slider date morts retirés : le markup réel utilise `data-date-input`
     this.element.querySelectorAll('[data-date-input]').forEach(input => input.onchange = () => {
       this.filterDateFrom = this.element.querySelector('[data-date-input="from"]').value;
       this.filterDateTo = this.element.querySelector('[data-date-input="to"]').value;
@@ -331,8 +416,10 @@ export class IntendanceDashboardPage {
     this.element.querySelector('[data-print]')?.addEventListener('click', () => window.print());
     this.element.querySelector('[data-reset-filters]').onclick = () => { this.filterDateFrom = ''; this.filterDateTo = ''; this.filterUser = []; this.filterSite = []; this.filterCategory = []; this.periodMode = 'month'; this.periodOffset = 0; localStorage.removeItem(this.filterStorageKey); this.loadDashboard(); };
     this._bindMultiFilters();
-    this.element.querySelectorAll('[data-list-edit]').forEach(button => button.onclick = () => this.onEditExpense?.(this.expenses.find(item => item.id === Number(button.dataset.listEdit))));
-    this.element.querySelectorAll('[data-list-delete]').forEach(button => button.onclick = () => this.onDeleteExpense?.(this.expenses.find(item => item.id === Number(button.dataset.listDelete))));
+    if (this._canEditExpenses()) {
+      this.element.querySelectorAll('[data-list-edit]').forEach(button => button.onclick = () => this.onEditExpense?.(this.expenses.find(item => item.id === Number(button.dataset.listEdit))));
+      this.element.querySelectorAll('[data-list-delete]').forEach(button => button.onclick = () => this.onDeleteExpense?.(this.expenses.find(item => item.id === Number(button.dataset.listDelete))));
+    }
     this.element.querySelector('[data-expense-search]')?.addEventListener('change', event => { this.expenseSearch = event.target.value; this.expensePage = 1; this.loadDashboard(); });
 
   }
@@ -504,25 +591,40 @@ export class IntendanceDashboardPage {
   _renderSummary() { const total = this.dashboard.kpis?.total_amount || 0; return `<div class="table-container"><table class="users-table"><thead><tr><th>Catégorie</th><th>Nombre</th><th>Total</th><th>Part</th><th>Moyenne</th></tr></thead><tbody>${(this.dashboard.categories || []).map(item => `<tr><td>${item.name}</td><td>${item.count}</td><td>${this._money(item.amount)}</td><td>${total ? (item.amount / total * 100).toFixed(1) : 0}%</td><td>${this._money(item.average)}</td></tr>`).join('')}</tbody></table></div>`; }
   _renderExpenseList() { return `<div class="page-filters"><input class="form-input" type="search" data-expense-search placeholder="Rechercher une dépense…" value="${this.expenseSearch}"></div><div data-expense-table></div>`; }
 
-  _loadUsersSites() {
-    Promise.all([listAliases(), listSites()]).then(([aliases, sites]) => {
-      this.sites = sites.items || [];
-      const users = [...new Set((aliases.items || []).map(item => item.user_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+  async _loadUsersSites() {
+    const requestId = ++this._filtersSeq;
+    const filtersErrorLabel = 'Erreur lors du chargement des filtres utilisateurs et sites';
+    try {
+      const [aliases, sites] = await Promise.all([listAliases(), listSites()]);
+      if (requestId !== this._filtersSeq || !this.element) return;   // réponse obsolète
+      const aliasItems = aliases?.items || [];
+      const siteItems = sites?.items || [];
+      this.sites = siteItems;
       const userOptions = this.element.querySelector('[data-multi-filter="user"] [data-filter-options]');
       const siteOptions = this.element.querySelector('[data-multi-filter="site"] [data-filter-options]');
-      const visibleUsers = [...new Set((aliases.items || []).filter(item => item.dashboard_visible !== false).map(item => item.user_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+      const visibleUsers = [...new Set(aliasItems.filter(item => item.dashboard_visible !== false).map(item => item.user_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
       if (userOptions) userOptions.innerHTML = `<label><input type="checkbox" data-filter-all ${this.filterUser.length ? '' : 'checked'}> Toutes</label>${visibleUsers.map(user => `<label><input type="checkbox" data-filter-option value="${user}" ${this.filterUser.includes(user) ? 'checked' : ''}>${user}</label>`).join('')}`;
-      if (siteOptions) siteOptions.innerHTML = `<label><input type="checkbox" data-filter-all ${this.filterSite.length ? '' : 'checked'}> Toutes</label>${(sites.items || []).filter(site => site.dashboard_visible !== false).map(site => `<label><input type="checkbox" data-filter-option value="${site.id}" ${this.filterSite.includes(Number(site.id)) ? 'checked' : ''}>${site.name}</label>`).join('')}`;
+      if (siteOptions) siteOptions.innerHTML = `<label><input type="checkbox" data-filter-all ${this.filterSite.length ? '' : 'checked'}> Toutes</label>${siteItems.filter(site => site.dashboard_visible !== false).map(site => `<label><input type="checkbox" data-filter-option value="${site.id}" ${this.filterSite.includes(Number(site.id)) ? 'checked' : ''}>${site.name}</label>`).join('')}`;
       this._bindMultiFilters(['user', 'site']);
-    });
-    this._updateDateRangeTrack();
-  }
-
-  _updateDateRangeTrack() {
-    const from = this.element.querySelector('#date-from'); const to = this.element.querySelector('#date-to'); const track = this.element.querySelector('.date-range-sliders');
-    if (!from || !to || !track) return;
-    const min = Number(from.min); const max = Number(from.max); const start = ((Math.min(Number(from.value), Number(to.value)) - min) / (max - min)) * 100; const end = ((Math.max(Number(from.value), Number(to.value)) - min) / (max - min)) * 100;
-    track.style.setProperty('--range-start', `${start}%`); track.style.setProperty('--range-end', `${end}%`);
+    } catch (error) {
+      if (requestId !== this._filtersSeq || !this.element) return;   // erreur obsolète
+      const message = notifyError(error, filtersErrorLabel);
+      const errorMarkup = renderErrorState(message, 'Réessayer');
+      const userOptions = this.element.querySelector('[data-multi-filter="user"] [data-filter-options]');
+      const siteOptions = this.element.querySelector('[data-multi-filter="site"] [data-filter-options]');
+      if (userOptions) {
+        userOptions.innerHTML = errorMarkup;
+        userOptions.querySelector('[data-retry], [data-action="retry"]')?.addEventListener('click', () => {
+          Promise.resolve(this._loadUsersSites()).catch(err => notifyError(err, filtersErrorLabel));
+        });
+      }
+      if (siteOptions) {
+        siteOptions.innerHTML = errorMarkup;
+        siteOptions.querySelector('[data-retry], [data-action="retry"]')?.addEventListener('click', () => {
+          Promise.resolve(this._loadUsersSites()).catch(err => notifyError(err, filtersErrorLabel));
+        });
+      }
+    }
   }
 }
 

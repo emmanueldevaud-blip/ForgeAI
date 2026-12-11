@@ -30,9 +30,9 @@ export class HousingOccupantsPage {
     this.table = new Table({
       columns: [
         { key: 'last_name', label: 'Nom', sortable: true },
-        { key: 'first_name', label: 'Prenom', sortable: true },
+        { key: 'first_name', label: 'Pr?nom', sortable: true },
         { key: 'email', label: 'Email', sortable: true },
-        { key: 'phone', label: 'Telephone', sortable: false },
+        { key: 'phone', label: 'T?l?phone', sortable: false },
       ],
       actions: [
         {
@@ -50,7 +50,7 @@ export class HousingOccupantsPage {
         },
       ],
       onAction: (action, item) => this._handleAction(action, item),
-      emptyMessage: 'Aucun occupant trouve',
+      emptyMessage: 'Aucun occupant trouv?',
     });
     this._authUnsubscribe = authStore.subscribe(() => {
       if (this.element) this.renderTableState();
@@ -132,7 +132,7 @@ export class HousingOccupantsPage {
       <div class="page-info"><span data-count>${this.total} occupant${this.total > 1 ? 's' : ''}</span></div>
       <div data-table></div>
       <div class="pagination">
-        <button class="btn btn-secondary" data-page="prev" ${this.page <= 1 ? 'disabled' : ''}>Precedent</button>
+        <button class="btn btn-secondary" data-page="prev" ${this.page <= 1 ? 'disabled' : ''}>Pr?c?dent</button>
         <span data-page-info>Page ${this.page} / ${this.totalPages}</span>
         <button class="btn btn-secondary" data-page="next" ${this.page >= this.totalPages ? 'disabled' : ''}>Suivant</button>
       </div>
@@ -145,11 +145,10 @@ export class HousingOccupantsPage {
 
   _setupEventListeners() {
     const searchInput = this.element.querySelector('[data-filter="search"]');
-    let searchTimeout;
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
-        clearTimeout(searchTimeout);
-        searchTimeout = setTimeout(() => {
+        clearTimeout(this._searchTimeout);
+        this._searchTimeout = setTimeout(() => {
           this.search = e.target.value;
           this.page = 1;
           this.loadData();
@@ -204,18 +203,18 @@ export class HousingOccupantsPage {
           <div class="modal-body">
             <form data-form>
               <div class="form-row">
-                <label><span>Prenom *</span><input name="first_name" value="${isEdit ? (occupant.first_name || '') : ''}" required maxlength="100"></label>
+                <label><span>Pr?nom *</span><input name="first_name" value="${isEdit ? (occupant.first_name || '') : ''}" required maxlength="100"></label>
                 <label><span>Nom *</span><input name="last_name" value="${isEdit ? (occupant.last_name || '') : ''}" required maxlength="100" style="text-transform:uppercase"></label>
               </div>
               <div class="form-row">
                 <label><span>Email *</span><input type="email" name="email" value="${isEdit ? (occupant.email || '') : ''}" required maxlength="200"></label>
-                <label><span>Telephone *</span><input name="phone" value="${isEdit ? (occupant.phone || '') : ''}" required maxlength="50"></label>
+                <label><span>T?l?phone *</span><input name="phone" value="${isEdit ? (occupant.phone || '') : ''}" required maxlength="50"></label>
               </div>
             </form>
           </div>
           <div class="modal-footer">
             <button class="btn btn-secondary" data-action="close">Annuler</button>
-            <button class="btn btn-primary" data-action="save">${isEdit ? 'Enregistrer' : 'Creer'}</button>
+            <button class="btn btn-primary" data-action="save">${isEdit ? 'Enregistrer' : 'Créer'}</button>
           </div>
         </div>
       </div>
@@ -247,7 +246,7 @@ export class HousingOccupantsPage {
         }
         modal.remove();
         this.loadData();
-        this._showToast(isEdit ? 'Occupant modifie' : 'Occupant cree');
+        this._showToast(isEdit ? 'Occupant modifié' : 'Occupant créé');
       } catch (e) {
         this._showToast(e.message || 'Erreur lors de la sauvegarde', 'error');
       }
@@ -277,6 +276,8 @@ export class HousingOccupantsPage {
   }
 
   destroy() {
+    clearTimeout(this._searchTimeout);
+    this._searchTimeout = null;
     this._authUnsubscribe?.();
     if (this.element) this.element.remove();
     this.element = null;

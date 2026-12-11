@@ -2,6 +2,7 @@ import { authStore } from '../stores/auth.js';
 import { notifyError } from '../utils/uiError.js';
 import { toast } from '../components/Toast.js';
 import { confirmModal } from '../components/Modal.js';
+import { renderEmptyState, renderErrorState } from '../components/DataState.js';
 import {
   analyzeImport,
   listImports,
@@ -43,23 +44,46 @@ export function createAgendaImportPage(router) {
   let pagination = { limit: 200, offset: 0, total: 0 };
   let loading = false;
   let step = 'upload';
+  let progressRetry = null;
 
-  const renderProgress = (state, message, detail = '') => {
+  const canImport = () => authStore.hasPermission('agenda.manage');
+
+  // Barre de progression. Un état d'erreur reste affiché jusqu'à une action
+  // explicite de l'utilisateur (bouton « Réessayer » ou « Fermer ») : aucun
+  // effacement automatique par setTimeout.
+  const renderProgress = (state, message, detail = '', retry = null) => {
     const container = element?.querySelector('[data-progress]');
     if (!container) return;
     if (!state) {
       container.hidden = true;
+      container.innerHTML = '';
+      progressRetry = null;
       return;
     }
     container.hidden = false;
     const pct = state === 'uploading' ? 10 : state === 'analyzing' ? 30 : state === 'preview' ? 60 : state === 'validating' ? 90 : 100;
+    const isError = state === 'error';
+    progressRetry = isError ? retry : null;
     container.innerHTML = `
       <div class="import-progress-header">
-        <strong>${message}</strong>
-        ${detail ? '<span>' + detail + '</span>' : ''}
+        <strong data-progress-message></strong>
+        <span data-progress-detail hidden></span>
       </div>
       <div class="import-progress-bar"><span style="width:${pct}%"></span></div>
+      ${isError ? `
+        <div class="import-progress-actions">
+          ${retry ? '<button type="button" class="btn btn-sm btn-secondary" data-progress-retry>Réessayer</button>' : ''}
+          <button type="button" class="btn btn-sm btn-secondary" data-progress-dismiss>Fermer</button>
+        </div>` : ''}
     `;
+    // Message et détail écrits en texte brut : les messages serveur ne sont
+    // jamais interprétés comme du HTML.
+    container.querySelector('[data-progress-message]').textContent = message;
+    const detailEl = container.querySelector('[data-progress-detail]');
+    if (detailEl) {
+      detailEl.textContent = detail;
+      detailEl.hidden = !detail;
+    }
   };
 
   async function loadUsers() {
@@ -71,28 +95,31 @@ export function createAgendaImportPage(router) {
   }
 
   async function handleFileSelect(e) {
+    if (!canImport()) {
+      toast.show('Accès refusé : permission « agenda.manage » requise.', 'error');
+      return;
+    }
     const file = e.target.files[0];
     if (!file) return;
     const input = e.target;
     input.value = '';
 
-    renderProgress('uploading', 'Televersement du fichier...');
+    renderProgress('uploading', 'Téléversement du fichier…');
     try {
-      renderProgress('analyzing', 'Analyse du classeur et detection des anomalies...');
+      renderProgress('analyzing', 'Analyse du classeur et détection des anomalies…');
       const batch = await analyzeImport(file);
       currentBatch = batch;
       step = 'preview';
       await loadPreview();
       renderPreviewUI();
     } catch (error) {
-      renderProgress('error', error.message || 'Echec de l\'analyse');
-      setTimeout(() => renderProgress(null), 5000);
+      renderProgress('error', 'Échec de l’analyse du fichier', error.message || '', () => input.click());
     }
   }
 
   async function loadPreview() {
     loading = true;
-    renderProgress('preview', 'Chargement des lignes...');
+    renderProgress('preview', 'Chargement des lignes…');
     try {
       const params = {
         limit: pagination.limit,
@@ -104,13 +131,13 @@ export function createAgendaImportPage(router) {
       const data = await getImportRows(currentBatch.id, params);
       rows = data;
       if (rows.length === 0 && currentBatch && currentBatch.status !== 'validated') {
-        renderProgress('info', 'Aucune ligne a afficher (toutes les lignes sont "Deja presentes" ou exclues)');
+        renderProgress('info', 'Aucune ligne à afficher (lignes « Déjà présentes » ou exclues).');
       } else {
         renderProgress(null);
       }
     } catch (error) {
       notifyError(error, 'Erreur chargement des lignes d\'import');
-      renderProgress('error', 'Impossible de charger les lignes: ' + (error.message || 'Erreur reseau'));
+      renderProgress('error', 'Impossible de charger les lignes de l’import', error.message || 'Erreur réseau', () => loadPreview());
       loading = false;
       return;
     }
@@ -130,6 +157,10 @@ export function createAgendaImportPage(router) {
   function renderTable() {
     const tbody = element?.querySelector('[data-rows]');
     if (!tbody) return;
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="11">${renderEmptyState('Aucune ligne à afficher pour ces filtres.')}</td></tr>`;
+      return;
+    }
     tbody.innerHTML = rows.map(r => {
       const statusBadge = '<span class="badge ' + (STATUS_COLORS[r.status] || '') + '">' + (STATUS_LABELS[r.status] || r.status) + '</span>';
       const reason = r.review_reason ? '<span class="badge badge--secondary" title="' + (REVIEW_REASON_LABELS[r.review_reason] || r.review_reason) + '">' + (REVIEW_REASON_LABELS[r.review_reason] || r.review_reason) + '</span>' : '';
@@ -212,6 +243,11 @@ export function createAgendaImportPage(router) {
   async function handleRowAction(e) {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
+    if (!canImport()) {
+      toast.show('Accès refusé : permission « agenda.manage » requise.', 'error');
+      return;
+    }
+    const action = btn.dataset.action;
     const rowId = parseInt(btn.dataset.row, 10);
     const rowEl = element.querySelector('tr[data-row="' + rowId + '"]');
     const userSelect = rowEl.querySelector('[data-field="user_id"]');
@@ -247,6 +283,12 @@ export function createAgendaImportPage(router) {
         const idx = rows.findIndex(r => r.id === rowId);
         if (idx >= 0) rows[idx] = updated;
       }
+      toast.show(
+        action === 'exclude-row' ? 'Ligne exclue de l’import'
+          : action === 'set-external' ? 'Ligne passée en inscription libre'
+            : 'Ligne sauvegardée',
+        'success',
+      );
     } catch (error) {
       toast.show('Erreur: ' + (error.message || 'Erreur inconnue'), 'error');
     }
@@ -256,6 +298,10 @@ export function createAgendaImportPage(router) {
 
   async function handleValidate() {
     if (!currentBatch) return;
+    if (!canImport()) {
+      toast.show('Accès refusé : permission « agenda.manage » requise.', 'error');
+      return;
+    }
     const ok = await confirmModal({
       title: "Valider l'import",
       message: 'Valider l\'import ? Les lignes "Prêtes" seront créées en base.',
@@ -266,19 +312,19 @@ export function createAgendaImportPage(router) {
     if (!ok) return;
     const validateBtn = element.querySelector('[data-action="validate"]');
     if (validateBtn) validateBtn.disabled = true;
-    renderProgress('validating', 'Validation et enregistrement en base...');
+    renderProgress('validating', 'Validation et enregistrement en base…');
     try {
       const result = await validateImport(currentBatch.id);
-      renderProgress('done', 'Import termine: ' + result.created + ' creees, ' + result.skipped + ' ignorees');
+      renderProgress('done', `Import terminé : ${result.created} créée(s), ${result.skipped} ignorée(s)`);
       currentBatch = result.batch;
       if (validateBtn) {
         validateBtn.disabled = true;
-        validateBtn.textContent = 'Import valide';
+        validateBtn.textContent = 'Import validé';
       }
       await loadPreview();
+      // La barre de progression n'est pas effacée par un setTimeout : la
+      // redirection remplace la page.
       setTimeout(() => {
-        renderProgress(null);
-        // Redirection vers la page planning agenda après 2s
         if (router && typeof router.navigate === 'function') {
           router.navigate('/agenda/planning');
         } else {
@@ -287,7 +333,7 @@ export function createAgendaImportPage(router) {
       }, 2000);
     } catch (error) {
       notifyError(error, 'Erreur lors de la validation de l\'import agenda');
-      renderProgress('error', 'Echec validation: ' + (error.message || 'Erreur inconnue'));
+      renderProgress('error', 'Échec de la validation de l’import', error.message || 'Erreur inconnue', () => handleValidate());
       if (validateBtn) validateBtn.disabled = false;
     }
   }
@@ -313,9 +359,26 @@ export function createAgendaImportPage(router) {
   }
 
   async function render() {
-    await loadUsers();
     element = document.createElement('div');
     element.className = 'page';
+    // Garde défensive : l'import modifie les présences de tous les
+    // collaborateurs, il est réservé aux gestionnaires de l'agenda.
+    if (!canImport()) {
+      element.innerHTML = `
+        <div class="page-header">
+          <h1>Import Agenda</h1>
+        </div>
+        <div class="card">
+          <div class="card-body">
+            ${renderErrorState('Accès refusé : la permission « agenda.manage » est requise pour importer l’agenda.')}
+          </div>
+        </div>
+      `;
+      return element;
+    }
+    loading = false;
+    progressRetry = null;
+    await loadUsers();
     element.innerHTML = `
       <div class="page-header">
         <h1>Import Agenda</h1>
@@ -408,6 +471,20 @@ export function createAgendaImportPage(router) {
     element.querySelector('[data-file-input]')?.addEventListener('change', e => {
       const nameEl = element.querySelector('[data-file-name]');
       if (nameEl && e.target.files[0]) nameEl.textContent = ' -> ' + e.target.files[0].name;
+    });
+    // Boutons « Réessayer » / « Fermer » de la barre de progression.
+    element.querySelector('[data-progress]')?.addEventListener('click', event => {
+      const btn = event.target.closest('button');
+      if (!btn) return;
+      if (btn.hasAttribute('data-progress-dismiss')) {
+        renderProgress(null);
+        return;
+      }
+      if (btn.hasAttribute('data-progress-retry')) {
+        const retry = progressRetry;
+        renderProgress(null);
+        if (retry) retry();
+      }
     });
     element.querySelector('[data-filter-status]')?.addEventListener('change', handleFilterChange);
     element.querySelector('[data-filter-start]')?.addEventListener('change', handleFilterChange);

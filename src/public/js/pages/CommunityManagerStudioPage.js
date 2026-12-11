@@ -18,6 +18,7 @@ import {
   getSuggestedPhotos,
   publicationPhotoUrl,
 } from '../services/sportApi.js?v=21';
+import { renderLoadingState, renderErrorState } from '../components/DataState.js';
 
 export class CommunityManagerStudioPage {
   constructor(router, publicationId, options = {}, onBack = null) {
@@ -27,12 +28,13 @@ export class CommunityManagerStudioPage {
     this.onBack = onBack || null;
     this.element = null;
     this.publication = null;
-    this.loading = false;
+    this.loading = true;
     this.error = null;
     this.success = null;
     this.photoPickerOpen = false;
     this.suggestedPhotos = [];
     this.selectedPhotoIds = new Set();
+    this.actionInFlight = null;
   }
 
   get isSportPublication() {
@@ -66,11 +68,48 @@ export class CommunityManagerStudioPage {
     }
   }
 
+  async _retryLoad() {
+    this.loading = true;
+    this.error = null;
+    this.render();
+    await this.initialize();
+    this.render();
+  }
+
   render() {
     if (!this.element) {
       this.element = document.createElement('div');
       this.element.className = 'cm-studio';
     }
+
+    if (this.loading) {
+      this.element.innerHTML = `
+        <div class="cm-studio-root">
+          <header class="cm-studio-header">
+            <button type="button" class="cm-btn cm-btn-back" data-action="back">Retour</button>
+            <h1 class="cm-studio-title">Studio publication</h1>
+          </header>
+          ${renderLoadingState('Chargement de la publication...')}
+        </div>
+      `;
+      this._bindEvents();
+      return this.element;
+    }
+
+    if (this.error && !this.publication) {
+      this.element.innerHTML = `
+        <div class="cm-studio-root">
+          <header class="cm-studio-header">
+            <button type="button" class="cm-btn cm-btn-back" data-action="back">Retour</button>
+            <h1 class="cm-studio-title">Studio publication</h1>
+          </header>
+          ${renderErrorState(this.error, 'R?essayer')}
+        </div>
+      `;
+      this._bindEvents();
+      return this.element;
+    }
+
     const p = this.publication || {};
     const story = p.calendar_entry?.source === 'suggestion';
     const legacy = !p.calendar_entry_id;
@@ -163,6 +202,9 @@ export class CommunityManagerStudioPage {
       btn.addEventListener('click', () => this.onBack?.());
     });
 
+    const retryBtn = el.querySelector?.('[data-retry], [data-action="retry"]');
+    if (retryBtn) retryBtn.addEventListener('click', () => this._retryLoad());
+
     const refuseBtn = el.querySelector?.('[data-action="refuse"]');
     if (refuseBtn) refuseBtn.addEventListener('click', () => this._refuseSuggestion());
 
@@ -173,9 +215,9 @@ export class CommunityManagerStudioPage {
     if (publishBtn) publishBtn.addEventListener('click', () => this._publish());
 
     const photoBtn = el.querySelector?.('[data-action="photos"]');
-    if (photoBtn) photoBtn.addEventListener('click', async () => { await this._togglePhotoPicker(); this.render(); });
+    if (photoBtn) photoBtn.addEventListener('click', () => { void this._togglePhotoPicker(); });
     const applyPhotosBtn = el.querySelector?.('[data-action="apply-photos"]');
-    if (applyPhotosBtn) applyPhotosBtn.addEventListener('click', async () => { await this._applyPhotoSelection(); this.render(); });
+    if (applyPhotosBtn) applyPhotosBtn.addEventListener('click', () => { void this._applyPhotoSelection(); });
 
     const saveBtn = el.querySelector?.('[data-action="save-form"]');
     if (saveBtn) saveBtn.addEventListener('click', async () => { await this._saveForm(); this.render(); });
@@ -195,51 +237,112 @@ export class CommunityManagerStudioPage {
     });
   }
 
+  _setActionButtonState(selector, disabled, label) {
+    const btn = this.element?.querySelector?.(selector);
+    if (!btn) return;
+    btn.disabled = !!disabled;
+    if (label != null) {
+      if (!btn.dataset.originalLabel) btn.dataset.originalLabel = btn.textContent;
+      btn.textContent = label;
+    } else if (btn.dataset.originalLabel) {
+      btn.textContent = btn.dataset.originalLabel;
+      delete btn.dataset.originalLabel;
+    }
+  }
+
+  _renderInlineFeedback() {
+    const root = this.element?.querySelector('.cm-studio-root');
+    if (!root) return;
+    root.querySelectorAll('.cm-studio-alert').forEach((n) => n.remove());
+    if (this.error) {
+      const div = document.createElement('div');
+      div.className = 'cm-studio-alert cm-studio-alert--error';
+      div.textContent = this.error;
+      root.appendChild(div);
+    }
+    if (this.success) {
+      const div = document.createElement('div');
+      div.className = 'cm-studio-alert cm-studio-alert--success';
+      div.textContent = this.success;
+      root.appendChild(div);
+    }
+  }
+
   async _refuseSuggestion() {
+    if (this.actionInFlight) return;
     const entry = this.publication?.calendar_entry;
     const entryId = entry?.id ?? this.publication?.calendar_entry_id;
     if (!entryId) {
-      this.error = 'Aucune entrée de calendrier liée à ce brouillon.';
+      this.error = 'Aucune entr?e de calendrier li?e ? ce brouillon.';
       this.success = null;
+      this.render();
       return;
     }
     this.error = null;
+    this.success = null;
+    this.actionInFlight = 'refuse';
+    this._setActionButtonState('[data-action="refuse"]', true, 'Refus...');
     try {
       await refuseSuggestion(entryId);
-      this.success = 'Suggestion refusée.';
-      await getStudioDraft(this.publicationId).then((pub) => { this.publication = pub; });
+      this.success = 'Suggestion refus?e.';
+      const pub = await getStudioDraft(this.publicationId);
+      this.publication = pub;
+      this.render();
     } catch (error) {
       this.error = error?.data?.detail || error?.message || 'Refus impossible.';
       this.success = null;
+      this.render();
+    } finally {
+      this.actionInFlight = null;
     }
   }
 
   async _validateStory() {
+    if (this.actionInFlight) return;
     const entry = this.publication?.calendar_entry;
     const entryId = entry?.id ?? this.publication?.calendar_entry_id;
     if (!entryId) {
-      this.error = 'Aucune entrée de calendrier liée à ce brouillon.';
+      this.error = 'Aucune entr?e de calendrier li?e ? ce brouillon.';
+      this.success = null;
+      this.render();
       return;
     }
+    this.error = null;
+    this.success = null;
+    this.actionInFlight = 'validate';
+    this._setActionButtonState('[data-action="validate-story"]', true, 'Validation...');
     try {
       await updateStudioDraft(this.publicationId, { status: 'awaiting_validation' });
-      this.success = 'Story validée.';
+      this.success = 'Story valid?e.';
+      this.render();
     } catch (error) {
       this.error = error?.data?.detail || error?.message || 'Validation impossible.';
+      this.render();
+    } finally {
+      this.actionInFlight = null;
     }
   }
 
   async _publish() {
+    if (this.actionInFlight) return;
+    this.error = null;
+    this.success = null;
+    this.actionInFlight = 'publish';
+    this._setActionButtonState('[data-action="publish"]', true, 'Publication...');
     try {
-      this.error = null;
       await publishStudioDraft?.(this.publicationId, { confirm: true });
-      this.success = 'Publié avec succès.';
+      this.success = 'Publi? avec succ?s.';
+      this.render();
     } catch (error) {
       this.error = error?.data?.detail || error?.message || 'Publication impossible.';
+      this.render();
+    } finally {
+      this.actionInFlight = null;
     }
   }
 
   async _saveForm() {
+    if (this.actionInFlight) return;
     const form = this.element?.querySelector?.('[data-form="studio-edit"]');
     const values = { title: '', content: '', hashtags: '' };
     if (form && form.elements) {
@@ -247,21 +350,42 @@ export class CommunityManagerStudioPage {
       values.content = form.elements.content?.value ?? '';
       values.hashtags = form.elements.hashtags?.value ?? '';
     }
-    await updateStudioDraft(this.publicationId, values);
-    this.publication = { ...this.publication, ...values };
-    this.success = 'Modifications enregistrées.';
     this.error = null;
+    this.success = null;
+    this.actionInFlight = 'save';
+    this._setActionButtonState('[data-action="save-form"]', true, 'Enregistrement...');
+    try {
+      await updateStudioDraft(this.publicationId, values);
+      this.publication = { ...this.publication, ...values };
+      this.success = 'Modifications enregistr?es.';
+      this.render();
+    } catch (error) {
+      this.error = error?.data?.detail || error?.message || 'Enregistrement impossible.';
+      this.success = null;
+      this._setActionButtonState('[data-action="save-form"]', false, 'Enregistrer');
+      this._renderInlineFeedback();
+    } finally {
+      this.actionInFlight = null;
+    }
   }
 
   async _togglePhotoPicker() {
-    this.photoPickerOpen = true;
+    if (this.actionInFlight) return;
+    this.actionInFlight = 'photos';
     this.error = null;
+    this._setActionButtonState('[data-action="photos"]', true, 'Chargement...');
     try {
       const res = await getSuggestedPhotos(this.publicationId, 20);
       this.suggestedPhotos = Array.isArray(res) ? res : (res?.items || []);
+      this.photoPickerOpen = true;
+      this.render();
     } catch (error) {
       this.suggestedPhotos = [];
+      this.photoPickerOpen = false;
       this.error = error?.data?.detail || error?.message || 'Photos indisponibles.';
+      this.render();
+    } finally {
+      this.actionInFlight = null;
     }
   }
 
@@ -272,6 +396,7 @@ export class CommunityManagerStudioPage {
   }
 
   async _applyPhotoSelection() {
+    if (this.actionInFlight) return;
     const p = this.publication || {};
     const ids = [];
     if (p.photo_id != null) ids.push(Number(p.photo_id));
@@ -279,23 +404,68 @@ export class CommunityManagerStudioPage {
       const n = Number(id);
       if (!ids.includes(n)) ids.push(n);
     }
-    await updateStudioDraft(this.publicationId, { photo_ids: ids });
-    this.publication = { ...p, photo_id: ids[0] ?? null };
-    this.success = 'Sélection appliquée.';
+    if (ids.length === 0) {
+      this.error = 'S\u00e9lectionnez au moins une photo.';
+      this.success = null;
+      this.render();
+      return;
+    }
+    this.actionInFlight = 'apply-photos';
     this.error = null;
+    this.success = null;
+    this._setActionButtonState('[data-action="apply-photos"]', true, 'Application...');
+    try {
+      await updateStudioDraft(this.publicationId, { photo_ids: ids });
+      this.publication = { ...(this.publication || {}), photo_id: ids[0] ?? null };
+      this.photoPickerOpen = false;
+      this.selectedPhotoIds = new Set();
+      this.success = 'S\u00e9lection appliqu\u00e9e.';
+      this.render();
+    } catch (error) {
+      this.error = error?.data?.detail || error?.message || "Impossible d'appliquer la s\u00e9lection.";
+      this.render();
+    } finally {
+      this.actionInFlight = null;
+    }
   }
 
   async _removePhoto() {
-    await updateStudioDraft(this.publicationId, { photo_id: null });
-    this.success = 'Photo retirée.';
+    if (this.actionInFlight) return;
+    this.actionInFlight = 'remove-photo';
     this.error = null;
+    this.success = null;
+    try {
+      await updateStudioDraft(this.publicationId, { photo_id: null });
+      this.publication = { ...(this.publication || {}), photo_id: null };
+      this.success = 'Photo retir\u00e9e.';
+      this.render();
+    } catch (error) {
+      this.error = error?.data?.detail || error?.message || 'Impossible de retirer la photo.';
+      this.render();
+    } finally {
+      this.actionInFlight = null;
+    }
   }
 
   async _selectPhoto(photoId) {
-    this.selectedPhotoIds = new Set([String(photoId)]);
-    await updateStudioDraft(this.publicationId, { photo_id: Number(photoId) });
-    this.success = 'Photo sélectionnée.';
+    if (this.actionInFlight) return;
+    this.actionInFlight = 'select-photo';
     this.error = null;
+    this.success = null;
+    try {
+      this.selectedPhotoIds = new Set([String(photoId)]);
+      await updateStudioDraft(this.publicationId, { photo_id: Number(photoId) });
+      this.publication = { ...(this.publication || {}), photo_id: Number(photoId) };
+      this.photoPickerOpen = false;
+      this.selectedPhotoIds = new Set();
+      this.success = 'Photo s\u00e9lectionn\u00e9e.';
+      this.render();
+    } catch (error) {
+      this.error = error?.data?.detail || error?.message || 'Impossible de s\u00e9lectionner la photo.';
+      this.render();
+    } finally {
+      this.actionInFlight = null;
+    }
   }
 
   _esc(text) {

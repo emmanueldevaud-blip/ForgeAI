@@ -3,7 +3,8 @@ import { renderLoadingState, renderErrorState } from '../components/DataState.js
 import { notifyError } from '../utils/uiError.js';
 
 function statCard(label, value, hint = '') {
-  return `<div class="card stat-card"><div class="stat-card__label">${label}</div><div class="stat-card__value">${value ?? 0}</div>${hint ? `<div class="stat-card__hint">${hint}</div>` : ''}</div>`;
+  const display = value === null || value === undefined ? '—' : value;
+  return `<div class="card stat-card"><div class="stat-card__label">${label}</div><div class="stat-card__value">${display}</div>${hint ? `<div class="stat-card__hint">${hint}</div>` : ''}</div>`;
 }
 
 export class MaintenanceDashboardPage {
@@ -52,11 +53,11 @@ export class MaintenanceDashboardPage {
         ${statCard('Interventions planifiées', d.planned_interventions)}
         ${statCard('Préventif à venir', d.preventive_due_soon)}
         ${statCard('Équipements en panne', d.equipment_in_breakdown)}
-        ${statCard('Coût du mois', `${Number(d.total_cost_month || 0).toFixed(2)} €`)}
-        ${statCard('Coût annuel', `${Number(d.total_cost_year || 0).toFixed(2)} €`)}
+        ${statCard('Coût du mois', d.total_cost_month == null ? null : `${Number(d.total_cost_month).toFixed(2)} €`)}
+        ${statCard('Coût annuel', d.total_cost_year == null ? null : `${Number(d.total_cost_year).toFixed(2)} €`)}
         ${statCard('Correctifs (mois)', d.corrective_count_month)}
         ${statCard('Préventifs (mois)', d.preventive_count_month)}
-        ${statCard('Temps moyen intervention', `${Number(d.avg_intervention_hours || 0).toFixed(1)} h`)}
+        ${statCard('Temps moyen intervention', d.avg_intervention_hours == null ? null : `${Number(d.avg_intervention_hours).toFixed(1)} h`)}
       </div>`;
     this.element.querySelector('[data-action="refresh"]')?.addEventListener('click', () => this.loadData());
   }

@@ -36,9 +36,9 @@ import { createSportActivitiesPage } from './pages/SportActivitiesPage.js?v=4';
 import { createSportGarminPage } from './pages/SportGarminPage.js?v=5';
 import { createSportHealthPage } from './pages/SportHealthPage.js?v=2';
 import { createSportGoalsPage } from './pages/SportGoalsPage.js?v=1';
-import { createAgendaPage } from './pages/AgendaPage.js?v=77';
-import { createAgendaSettingsPage } from './pages/AgendaSettingsPage.js?v=4';
-import { createAgendaImportPage } from './pages/AgendaImportPage.js?v=1';
+import { createAgendaPage } from './pages/AgendaPage.js?v=78';
+import { createAgendaSettingsPage } from './pages/AgendaSettingsPage.js?v=5';
+import { createAgendaImportPage } from './pages/AgendaImportPage.js?v=2';
 import { createHousingImportPage } from './pages/HousingImportPage.js?v=1';
 import { createDomotiquePage } from './pages/DomotiquePage.js?v=37';
 import { createDomotiqueDashboardPage } from './pages/DomotiqueDashboardPage.js?v=3';
@@ -270,13 +270,13 @@ async function initializeApp() {
     }, { requiresAuth: true, permissions: ['maintenance.view'], module: 'maintenance' })
     .addRoute('/maintenance/providers', async (route) => {
       await showMaintenanceProvidersPage(route);
-    }, { requiresAuth: true, permissions: ['maintenance.manage_providers'], module: 'maintenance' })
+    }, { requiresAuth: true, permissions: ['maintenance.view'], module: 'maintenance' })
     .addRoute('/maintenance/contracts', async (route) => {
       await showMaintenanceContractsPage(route);
-    }, { requiresAuth: true, permissions: ['maintenance.manage_contracts'], module: 'maintenance' })
+    }, { requiresAuth: true, permissions: ['maintenance.view'], module: 'maintenance' })
     .addRoute('/maintenance/refs', async (route) => {
       await showMaintenanceRefsPage(route);
-    }, { requiresAuth: true, permissions: ['maintenance.manage_referentials'], module: 'maintenance' })
+    }, { requiresAuth: true, permissions: ['maintenance.view'], module: 'maintenance' })
     .addRoute('/maintenance/dashboard', async (route) => {
       await showMaintenanceDashboardPage(route);
     }, { requiresAuth: true, permissions: ['maintenance.view'], module: 'maintenance' })
@@ -777,7 +777,7 @@ let agendaSynthesisPage = null;
 
 async function ensureAgendaSynthesisPage() {
   if (!agendaSynthesisPage) {
-    const { AgendaSynthesisPage } = await import('./pages/AgendaSynthesisPage.js');
+    const { AgendaSynthesisPage } = await import('./pages/AgendaSynthesisPage.js?v=2');
     agendaSynthesisPage = new AgendaSynthesisPage(router);
   }
   await agendaSynthesisPage.initialize();

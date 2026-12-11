@@ -5,7 +5,10 @@ import { listEquipments } from '../services/equipmentApi.js';
 import { listProviders } from '../services/maintenanceApi.js';
 import { toast } from '../components/Toast.js';
 import { notifyError } from '../utils/uiError.js';
+import { renderLoadingState, renderErrorState } from '../components/DataState.js';
 import { WORK_ORDER_STATUSES as STATUSES, PRIORITIES, MAINTENANCE_TYPES, workOrderStatusLabel as getStatusLabel, priorityLabel as getPriorityLabel, maintenanceTypeLabel as getTypeLabel, isWorkOrderClosed, entityNumber, equipmentLabel, responsibleLabel, providerLabel, normalizeWorkOrderStatus, normalizePriority, normalizeMaintenanceType } from '../utils/maintenanceMappings.js';
+
+function escapeHtml(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 export class MaintenanceWorkOrdersPage {
   constructor(router) {
@@ -24,6 +27,9 @@ export class MaintenanceWorkOrdersPage {
     this.equipments = [];
     this.providers = [];
     this._authUnsubscribe = null;
+    this.loading = false;
+    this.error = null;
+    this._loadSeq = 0;
   }
 
   async initialize() {
@@ -31,18 +37,25 @@ export class MaintenanceWorkOrdersPage {
       columns: [
         { key: 'reference', label: 'Référence', sortable: true },
         { key: 'title', label: 'Titre', sortable: true },
-        { key: 'status', label: 'Statut', sortable: true, render: (item) => `<span class="status-badge status-${isWorkOrderClosed(item.status) ? 'inactive' : 'active'}">${getStatusLabel(item.status)}</span>` },
-        { key: 'priority', label: 'Priorité', sortable: true, render: (item) => `<span class="priority-badge priority-${item.priority}">${getPriorityLabel(item.priority)}</span>` },
-        { key: 'maintenance_type', label: 'Type', sortable: true, render: (item) => getTypeLabel(item.maintenance_type) },
-        { key: 'equipment', label: 'Équipement', sortable: false, render: (item) => item.equipment ? item.equipment.name : '-' },
-        { key: 'responsible', label: 'Responsable', sortable: false, render: (item) => item.responsible ? item.responsible.full_name || item.responsible.username : '-' },
+        { key: 'status', label: 'Statut', sortable: true, render: (item) => `<span class="status-badge status-${isWorkOrderClosed(item.status) ? 'inactive' : 'active'}">${escapeHtml(getStatusLabel(item.status))}</span>` },
+        { key: 'priority', label: 'Priorité', sortable: true, render: (item) => `<span class="priority-badge priority-${escapeHtml(normalizePriority(item.priority))}">${escapeHtml(getPriorityLabel(item.priority))}</span>` },
+        { key: 'maintenance_type', label: 'Type', sortable: true, render: (item) => escapeHtml(getTypeLabel(item.maintenance_type)) },
+        { key: 'equipment', label: 'Équipement', sortable: false, render: (item) => escapeHtml(equipmentLabel(item)) },
+        { key: 'responsible', label: 'Responsable', sortable: false, render: (item) => escapeHtml(responsibleLabel(item)) },
         { key: 'planned_date', label: 'Prévu le', sortable: true, render: (item) => item.planned_date ? new Date(item.planned_date).toLocaleDateString('fr-FR') : '-' },
       ],
       actions: [
         { key: 'view', label: 'Voir', icon: 'eye' },
-        { key: 'edit', label: 'Modifier', icon: 'edit', disabled: (item) => !authStore.hasPermission('maintenance.view') },
+        { key: 'edit', label: 'Modifier', icon: 'edit', disabled: () => !authStore.hasPermission('maintenance.update') },
       ],
       onAction: (action, item) => this._handleAction(action, item),
+      onSort: (column, order) => {
+        this.sortBy = column;
+        this.sortOrder = order;
+        this.page = 1;
+        void this.loadData();
+      },
+      // TODO(Table.js, Vague 3): emptyMessage est mémorisé mais non affiché par _renderEmptyState().
       emptyMessage: 'Aucun ordre de travail trouvé',
     });
     this._authUnsubscribe = authStore.subscribe(() => { if (this.element) this.renderTableState(); });
@@ -53,6 +66,10 @@ export class MaintenanceWorkOrdersPage {
   async _loadProviders() { try { const r = await listProviders({ page_size: 1000, is_active: true }); this.providers = r.items || []; } catch (e) { this.providers = []; } }
 
   async loadData() {
+    const seq = ++this._loadSeq;
+    this.loading = true;
+    this.error = null;
+    this.renderTableState();
     try {
       const params = { page: this.page, page_size: this.pageSize, sort_by: this.sortBy, sort_order: this.sortOrder };
       if (this.search) params.search = this.search;
@@ -60,11 +77,20 @@ export class MaintenanceWorkOrdersPage {
       if (this.filters.priority) params.priority = this.filters.priority;
       if (this.filters.maintenance_type) params.maintenance_type = this.filters.maintenance_type;
       const r = await listWorkOrders(params);
+      if (seq !== this._loadSeq) return; // réponse obsolète
       this.items = r.items || [];
       this.total = r.total || 0;
       this.totalPages = r.total_pages || 1;
-      this.renderTableState();
-    } catch (e) { notifyError(e, 'Erreur chargement des ordres de travail'); }
+    } catch (e) {
+      if (seq !== this._loadSeq) return;
+      this.error = e?.message || 'Erreur lors du chargement des ordres de travail';
+      notifyError(e, 'Erreur chargement des ordres de travail');
+    } finally {
+      if (seq === this._loadSeq) {
+        this.loading = false;
+        this.renderTableState();
+      }
+    }
   }
 
   renderTableState() {
@@ -73,14 +99,23 @@ export class MaintenanceWorkOrdersPage {
     if (countEl) countEl.textContent = `${this.total} ordre${this.total > 1 ? 's' : ''} de travail`;
     const tableContainer = this.element.querySelector('[data-table]');
     if (tableContainer) {
-      this.table.setData({ items: this.items, total: this.total, page: this.page, pageSize: this.pageSize, totalPages: this.totalPages, sortBy: this.sortBy, sortOrder: this.sortOrder });
-      tableContainer.innerHTML = '';
-      tableContainer.appendChild(this.table.render());
+      if (this.loading) {
+        tableContainer.innerHTML = renderLoadingState('Chargement des ordres de travail…');
+      } else if (this.error) {
+        tableContainer.innerHTML = renderErrorState(this.error, 'Réessayer');
+        tableContainer.querySelector('[data-action="retry"]')?.addEventListener('click', () => { void this.loadData(); });
+      } else {
+        this.table.setData({ items: this.items, total: this.total, page: this.page, pageSize: this.pageSize, totalPages: this.totalPages, sortBy: this.sortBy, sortOrder: this.sortOrder });
+        tableContainer.innerHTML = '';
+        tableContainer.appendChild(this.table.render());
+      }
     }
     const pageInfo = this.element.querySelector('[data-page-info]');
     if (pageInfo) pageInfo.textContent = `Page ${this.page} / ${this.totalPages}`;
-    this.element.querySelector('[data-page="prev"]')?.setAttribute('disabled', this.page <= 1);
-    this.element.querySelector('[data-page="next"]')?.setAttribute('disabled', this.page >= this.totalPages);
+    const prevBtn = this.element.querySelector('[data-page="prev"]');
+    const nextBtn = this.element.querySelector('[data-page="next"]');
+    if (prevBtn) prevBtn.disabled = this.page <= 1;
+    if (nextBtn) nextBtn.disabled = this.page >= this.totalPages;
   }
 
   render() {
@@ -94,11 +129,11 @@ export class MaintenanceWorkOrdersPage {
         </div>
         <div class="page-header-right">
           <button class="btn btn-secondary" data-action="goto-maintenance-dashboard">Tableau de bord</button>
-          ${authStore.hasPermission('maintenance.view') ? '<button class="btn btn-primary" data-action="create">+ Nouvel OT</button>' : ''}
+          ${authStore.hasPermission('maintenance.create') ? '<button class="btn btn-primary" data-action="create">+ Nouvel OT</button>' : ''}
         </div>
       </div>
       <div class="page-filters">
-        <input type="text" class="form-input" placeholder="Rechercher..." data-filter="search" value="${this.search}">
+        <input type="text" class="form-input" placeholder="Rechercher..." data-filter="search" value="${escapeHtml(this.search)}">
         <select class="form-select" data-filter="status">
           <option value="">Tous les statuts</option>
           ${STATUSES.map(s => `<option value="${s.value}" ${(normalizeWorkOrderStatus(this.filters.status) === s.value || this.filters.status === s.value) ? 'selected' : ''}>${s.label}</option>`).join('')}
@@ -155,41 +190,41 @@ export class MaintenanceWorkOrdersPage {
             </div>
             <div class="modal-body">
               <div class="detail-grid">
-                <div class="detail-item"><label>Titre</label><span>${full.title}</span></div>
-                <div class="detail-item"><label>Statut</label><span class="status-badge">${getStatusLabel(full.status)}</span></div>
-                <div class="detail-item"><label>Priorité</label><span class="priority-badge priority-${full.priority}">${getPriorityLabel(full.priority)}</span></div>
-                <div class="detail-item"><label>Type</label><span>${getTypeLabel(full.maintenance_type)}</span></div>
-                <div class="detail-item"><label>Équipement</label><span>${full.equipment ? full.equipment.name : '-'}</span></div>
-                <div class="detail-item"><label>Responsable</label><span>${full.responsible ? full.responsible.full_name || full.responsible.username : '-'}</span></div>
+                <div class="detail-item"><label>Titre</label><span>${escapeHtml(full.title)}</span></div>
+                <div class="detail-item"><label>Statut</label><span class="status-badge">${escapeHtml(getStatusLabel(full.status))}</span></div>
+                <div class="detail-item"><label>Priorité</label><span class="priority-badge priority-${escapeHtml(normalizePriority(full.priority))}">${escapeHtml(getPriorityLabel(full.priority))}</span></div>
+                <div class="detail-item"><label>Type</label><span>${escapeHtml(getTypeLabel(full.maintenance_type))}</span></div>
+                <div class="detail-item"><label>Équipement</label><span>${escapeHtml(equipmentLabel(full))}</span></div>
+                <div class="detail-item"><label>Responsable</label><span>${escapeHtml(responsibleLabel(full))}</span></div>
                 <div class="detail-item"><label>Prévu le</label><span>${full.planned_date ? new Date(full.planned_date).toLocaleDateString('fr-FR') : '-'}</span></div>
                 <div class="detail-item"><label>Clôturé le</label><span>${full.closed_at ? new Date(full.closed_at).toLocaleDateString('fr-FR') : '-'}</span></div>
               </div>
-              ${full.description ? `<div class="detail-section"><label>Description</label><p>${full.description}</p></div>` : ''}
+              ${full.description ? `<div class="detail-section"><label>Description</label><p>${escapeHtml(full.description)}</p></div>` : ''}
               ${full.intervenants?.length ? `
                 <div class="detail-section"><label>Intervenants</label>
                   <table class="data-table compact"><thead><tr><th>Nom</th><th>Rôle</th><th>Heures</th></tr></thead><tbody>
-                    ${full.intervenants.map(i => `<tr><td>${i.user ? i.user.full_name || i.user.username : '-'}</td><td>${i.role_on_intervention || '-'}</td><td>${i.hours_worked || '-'}</td></tr>`).join('')}
+                    ${full.intervenants.map(i => `<tr><td>${escapeHtml(i.user ? (i.user.full_name || i.user.username) : '-')}</td><td>${escapeHtml(i.role_on_intervention || '-')}</td><td>${i.hours_worked ?? '-'}</td></tr>`).join('')}
                   </tbody></table>
                 </div>
               ` : ''}
               ${full.interventions?.length ? `
                 <div class="detail-section"><label>Interventions</label>
                   <table class="data-table compact"><thead><tr><th>Date</th><th>Description</th><th>Durée (h)</th></tr></thead><tbody>
-                    ${full.interventions.map(i => `<tr><td>${i.date ? new Date(i.date).toLocaleDateString('fr-FR') : '-'}</td><td>${i.description || '-'}</td><td>${i.duration_hours || '-'}</td></tr>`).join('')}
+                    ${full.interventions.map(i => `<tr><td>${i.date ? new Date(i.date).toLocaleDateString('fr-FR') : '-'}</td><td>${escapeHtml(i.description || '-')}</td><td>${i.duration_hours ?? '-'}</td></tr>`).join('')}
                   </tbody></table>
                 </div>
               ` : ''}
               ${full.costs?.length ? `
                 <div class="detail-section"><label>Coûts</label>
                   <table class="data-table compact"><thead><tr><th>Type</th><th>Description</th><th>Montant</th></tr></thead><tbody>
-                    ${full.costs.map(c => `<tr><td>${c.cost_type || '-'}</td><td>${c.description || '-'}</td><td>${c.amount ? c.amount.toFixed(2) + ' €' : '-'}</td></tr>`).join('')}
+                    ${full.costs.map(c => `<tr><td>${escapeHtml(c.cost_type || '-')}</td><td>${escapeHtml(c.description || '-')}</td><td>${c.amount != null ? Number(c.amount).toFixed(2) + ' €' : '-'}</td></tr>`).join('')}
                   </tbody></table>
                 </div>
               ` : ''}
             </div>
             <div class="modal-footer">
               <button class="btn btn-secondary" data-action="close">Fermer</button>
-              ${full.status !== 'completed' && full.status !== 'cancelled' && authStore.hasPermission('maintenance.view') ? `<button class="btn btn-primary" data-action="edit">Modifier</button>` : ''}
+              ${full.status !== 'completed' && full.status !== 'cancelled' && authStore.hasPermission('maintenance.update') ? `<button class="btn btn-primary" data-action="edit">Modifier</button>` : ''}
             </div>
           </div>
         </div>
@@ -208,6 +243,7 @@ export class MaintenanceWorkOrdersPage {
 
   async _showFormModal(wo) {
     const isEdit = !!wo;
+    const canSave = authStore.hasPermission(isEdit ? 'maintenance.update' : 'maintenance.create');
     const modal = document.createElement('div');
     modal.className = 'modal-overlay';
     modal.innerHTML = `
@@ -220,7 +256,7 @@ export class MaintenanceWorkOrdersPage {
           <div class="modal-body">
             <form data-form>
               <div class="form-row">
-                <label><span>Titre *</span><input name="title" value="${isEdit ? wo.title : ''}" required maxlength="200"></label>
+                <label><span>Titre *</span><input name="title" value="${isEdit ? escapeHtml(wo.title) : ''}" required maxlength="200"></label>
               </div>
               <div class="form-row">
                 <label><span>Priorité *</span><select name="priority" required>
@@ -231,26 +267,20 @@ export class MaintenanceWorkOrdersPage {
                 </select></label>
               </div>
               <div class="form-row">
-                <label><span>Statut *</span><select name="status" required>
-                  ${STATUSES.map(s => `<option value="${s.value}" ${(isEdit ? normalizeWorkOrderStatus(wo.status) : 'nouveau') === s.value ? 'selected' : ''}>${s.label}</option>`).join('')}
-                </select></label>
                 <label><span>Équipement</span><select name="equipment_id">
                   <option value="">-- Sélectionner --</option>
-                  ${this.equipments.map(e => `<option value="${e.id}" ${isEdit && wo.equipment_id == e.id ? 'selected' : ''}>${e.reference} - ${e.name}</option>`).join('')}
+                  ${this.equipments.map(e => `<option value="${e.id}" ${isEdit && wo.equipment_id == e.id ? 'selected' : ''}>${escapeHtml(`${e.reference ?? ''} - ${e.name ?? ''}`)}</option>`).join('')}
                 </select></label>
-              </div>
-              <div class="form-row">
                 <label><span>Date prévue</span><input type="date" name="planned_date" value="${isEdit && wo.planned_date ? wo.planned_date : ''}"></label>
-                <label><span>Date fin prévue</span><input type="date" name="planned_end_date" value="${isEdit && wo.planned_end_date ? wo.planned_end_date : ''}"></label>
               </div>
               <div class="form-row">
-                <label><span>Description</span><textarea name="description" rows="4">${isEdit ? (wo.description || '') : ''}</textarea></label>
+                <label><span>Description</span><textarea name="description" rows="4">${isEdit ? escapeHtml(wo.description || '') : ''}</textarea></label>
               </div>
             </form>
           </div>
           <div class="modal-footer">
             <button class="btn btn-secondary" data-action="close">Annuler</button>
-            <button class="btn btn-primary" data-action="save">${isEdit ? 'Enregistrer' : 'Créer'}</button>
+            ${canSave ? `<button class="btn btn-primary" data-action="save">${isEdit ? 'Enregistrer' : 'Créer'}</button>` : ''}
           </div>
         </div>
       </div>
@@ -259,7 +289,9 @@ export class MaintenanceWorkOrdersPage {
     modal.querySelector('[data-action="close"]')?.addEventListener('click', () => modal.remove());
     modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
     modal.querySelector('[data-action="save"]')?.addEventListener('click', async () => {
-      const fd = new FormData(modal.querySelector('[data-form]'));
+      const form = modal.querySelector('[data-form]');
+      if (!form.reportValidity()) return;
+      const fd = new FormData(form);
       const data = {};
       for (const [k, v] of fd.entries()) {
         if (v === '') continue;
@@ -271,7 +303,8 @@ export class MaintenanceWorkOrdersPage {
         if (isEdit) await updateWorkOrder(wo.id, data);
         else await createWorkOrder(data);
         modal.remove();
-        this.loadData();
+        toast.success(isEdit ? 'Ordre de travail mis à jour' : 'Ordre de travail créé');
+        void this.loadData();
       } catch (e) { notifyError(e, 'Erreur lors de la sauvegarde'); }
     });
   }

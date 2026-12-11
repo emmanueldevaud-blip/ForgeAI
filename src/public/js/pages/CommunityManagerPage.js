@@ -4,8 +4,9 @@
  */
 
 import { api } from '../services/api.js';
-import { notifyError } from '../utils/uiError.js';
+import { notifyError, getErrorMessage } from '../utils/uiError.js';
 import { authStore } from '../stores/auth.js';
+import { renderLoadingState, renderErrorState, renderEmptyState } from '../components/DataState.js';
 import {
   getCommunityManagerStrategy,
   updateCommunityManagerStrategy,
@@ -29,27 +30,43 @@ export class CommunityManagerPage {
     this.studioPage = null;
     this.showStudio = false;
     this.showStrategyModal = false;
+    this.loading = false;
+    this.loadError = null;
   }
 
   async initialize() {
+    this.loading = true;
+    this.loadError = null;
+    const wasRendered = !!this.element?.isConnected;
+    if (wasRendered) this.render();
     try {
-      await authStore.loadCurrentUser();
+      try {
+        await authStore.loadCurrentUser();
+      } catch (error) {
+        notifyError(error, 'Erreur chargement utilisateur');
+      }
+
+      this.canViewCMStrategy = !!authStore?.authenticated && authStore.hasPermission('community_manager.strategy_view');
+      this.canUpdateCMStrategy = !!authStore?.authenticated && authStore.hasPermission('community_manager.strategy_update');
+      this.canGenerateCMCalendar = !!authStore?.authenticated && authStore.hasPermission('community_manager.calendar_generate');
+      this.canViewCMCalendar = !!authStore?.authenticated && authStore.hasPermission('community_manager.calendar_view');
+
+      if (this.canViewCMStrategy) {
+        await this._loadCMStrategy();
+      }
     } catch (error) {
-      notifyError(error, 'Erreur chargement utilisateur');
-    }
-
-    this.canViewCMStrategy = !!authStore?.authenticated && authStore.hasPermission('community_manager.strategy_view');
-    this.canUpdateCMStrategy = !!authStore?.authenticated && authStore.hasPermission('community_manager.strategy_update');
-    this.canGenerateCMCalendar = !!authStore?.authenticated && authStore.hasPermission('community_manager.calendar_generate');
-    this.canViewCMCalendar = !!authStore?.authenticated && authStore.hasPermission('community_manager.calendar_view');
-
-    if (this.canViewCMStrategy) {
-      await this._loadCMStrategy();
+      this.loadError = getErrorMessage(error, 'Erreur lors du chargement du Community Manager.');
+      console.error('[CommunityManager] initialize failed:', error);
+    } finally {
+      this.loading = false;
+      if (wasRendered) this.render();
     }
   }
 
   render() {
-    this.element = document.createElement('div');
+    if (!this.element) {
+      this.element = document.createElement('div');
+    }
     this.element.className = 'page-content';
 
     if (this.showStudio && this.studioPage) {
@@ -59,32 +76,39 @@ export class CommunityManagerPage {
 
     const configured = !!this.cmStrategy;
     const hasCalendar = this.cmCalendar.length > 0;
+    const hasViewPermission = this.canViewCMStrategy || this.canViewCMCalendar;
 
     this.element.innerHTML = `
       <div class="page-header">
         <div>
           <h1>Community Manager IA</h1>
-          <p class="page-subtitle">Stratégie éditoriale et génération de calendrier par IA</p>
+          <p class="page-subtitle">Strat?gie ?ditoriale et g?n?ration de calendrier par IA</p>
         </div>
         <div class="page-header-actions">
-          ${this.canUpdateCMStrategy ? `
+          ${this.canUpdateCMStrategy && !this.loading && !this.loadError ? `
             <button class="btn btn-secondary" data-action="open-strategy-modal">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
               </svg>
-              Stratégie
+              Strat?gie
             </button>
           ` : ''}
         </div>
       </div>
 
-      ${this._renderStrategyModal()}
+      ${!this.loading && !this.loadError ? this._renderStrategyModal() : ''}
 
       <div class="cm-main-content">
-        ${!configured ? this._renderEmptyState() : (
-          !hasCalendar ? this._renderGenerationZone() : this._renderCalendarTable()
-        )}
+        ${this.loading
+          ? renderLoadingState('Chargement du Community Manager...')
+          : (this.loadError
+            ? renderErrorState(this.loadError, 'Réessayer')
+            : (!hasViewPermission
+              ? renderEmptyState('Permission insuffisante pour consulter le Community Manager.')
+              : (!configured ? this._renderEmptyState() : (
+                !hasCalendar ? this._renderGenerationZone() : this._renderCalendarTable()
+              ))))}
       </div>
     `;
 
@@ -362,8 +386,8 @@ export class CommunityManagerPage {
           </table>
         </div>
         <div class="form-actions" style="margin-top: 12px;">
-          <button class="btn btn-secondary" data-cm-regenerate ${!this.canGenerateCMCalendar ? 'disabled' : ''}>Régénérer le calendrier</button>
-          <span data-role="cm-calendar-status" role="status"></span>
+                    <button class="btn btn-secondary" data-cm-regenerate ${(this.cmGenerating || !this.canGenerateCMCalendar) ? 'disabled' : ''}>${this.cmGenerating ? 'Génération en cours...' : 'Régénérer le calendrier'}</button>
+          <span data-role="cm-calendar-status" role="status" class="${this.cmSuccess ? 'text-success' : ''} ${this.cmError ? 'text-error' : ''}">${this._escape(this.cmError || this.cmSuccess || '')}</span>
         </div>
       </div>
     `;
@@ -413,21 +437,18 @@ export class CommunityManagerPage {
         await this._loadCMCalendar();
       }
     } catch (error) {
-      if (error?.status !== 404) {
-        notifyError(error, 'Erreur chargement stratégie Community Manager');
+      if (error?.status === 404) {
+        this.cmStrategy = null;
+        return;
       }
       this.cmStrategy = null;
+      throw error;
     }
   }
 
   async _loadCMCalendar() {
-    try {
-      const result = await getCommunityManagerCalendar();
-      this.cmCalendar = Array.isArray(result) ? result : (result?.calendar || []);
-    } catch (error) {
-      notifyError(error, 'Erreur chargement calendrier Community Manager');
-      this.cmCalendar = [];
-    }
+    const result = await getCommunityManagerCalendar();
+    this.cmCalendar = Array.isArray(result) ? result : (result?.calendar || []);
   }
 
   _parseEditorialPillars(form) {
@@ -513,7 +534,12 @@ export class CommunityManagerPage {
 
   async _generateCMCalendar(form) {
     const message = this.element.querySelector('[data-role="cm-generate-status"]');
-    const submitBtn = form.querySelector('[type="submit"]');
+    const submitBtn = form?.querySelector?.('[type="submit"]') || null;
+    const count = parseInt(form?.elements?.count?.value, 10);
+    await this._runCMCalendarGeneration(Number.isFinite(count) ? count : 5, { message, submitBtn });
+  }
+
+  async _runCMCalendarGeneration(count, { message = null, submitBtn = null } = {}) {
     if (submitBtn?.disabled) return;
     if (submitBtn) submitBtn.disabled = true;
 
@@ -522,26 +548,16 @@ export class CommunityManagerPage {
     this.cmSuccess = null;
     this._refreshContent();
 
-    const setStatus = (text, success) => {
-      if (message) {
-        message.textContent = text;
-        message.classList.toggle('text-success', !!success);
-        message.classList.toggle('text-error', !success);
-      }
-    };
-
     try {
-      const count = parseInt(form.elements.count.value, 10);
       const result = await generateCommunityManagerCalendar(count);
       this.cmCalendar = result?.calendar || [];
       this.cmSuccess = `${this.cmCalendar.length} proposition(s) générée(s).`;
-      this._refreshContent();
     } catch (error) {
       this.cmError = error?.data?.detail || error?.message || 'Génération impossible.';
-      this._refreshContent();
     } finally {
       this.cmGenerating = false;
-      if (submitBtn) submitBtn.disabled = false;
+      this._refreshContent();
+      if (submitBtn?.isConnected) submitBtn.disabled = false;
     }
   }
 
@@ -587,16 +603,12 @@ export class CommunityManagerPage {
   }
 
   async _regenerateCMCalendar() {
+    if (this.cmGenerating) return;
     const form = this.element.querySelector('[data-form="cm-generate-calendar"]');
-    let count = 5;
-    if (form && form.elements.count) {
-      count = parseInt(form.elements.count.value, 10) || 5;
-    }
-    const tempForm = {
-      elements: { count: { value: count } },
-      querySelector: () => null,
-    };
-    await this._generateCMCalendar(tempForm);
+    const count = parseInt(form?.elements?.count?.value, 10);
+    const statusEl = this.element.querySelector('[data-role="cm-calendar-status"]');
+    const submitBtn = this.element.querySelector('[data-cm-regenerate]');
+    await this._runCMCalendarGeneration(Number.isFinite(count) ? count : 5, { message: statusEl, submitBtn });
   }
 
   async _createPublicationFromEntry(entryId, entryTopic) {
@@ -642,12 +654,25 @@ export class CommunityManagerPage {
   _openStudio(publicationId) {
     this.showStudio = true;
     this.studioPage = createCommunityManagerStudioPage(this.router, publicationId, null, () => this._closeStudio());
-    this.studioPage.initialize().then(() => {
-      if (this.element) {
-        this.element.innerHTML = '';
-        this.element.appendChild(this.studioPage.render());
-      }
-    });
+    if (this.element) {
+      this.element.innerHTML = '';
+      this.element.appendChild(this.studioPage.render());
+    }
+    this.studioPage.initialize()
+      .then(() => {
+        if (this.showStudio && this.studioPage && this.element) {
+          this.element.innerHTML = '';
+          this.element.appendChild(this.studioPage.render());
+        }
+      })
+      .catch((error) => {
+        console.error('[CommunityManager] studio initialize failed:', error);
+        notifyError(error, "Impossible d'ouvrir le Studio");
+        if (this.showStudio && this.studioPage && this.element) {
+          this.element.innerHTML = '';
+          this.element.appendChild(this.studioPage.render());
+        }
+      });
   }
 
   _closeStudio() {
@@ -719,7 +744,15 @@ export class CommunityManagerPage {
     }
   }
 
+  async _retryLoad() {
+    await this.initialize();
+    this.render();
+  }
+
   _bindEvents() {
+    // Retry (loading/error state)
+    this.element.querySelector('[data-retry], [data-action="retry"]')?.addEventListener('click', () => this._retryLoad());
+
     // Strategy modal
     this.element.querySelector('[data-action="open-strategy-modal"]')?.addEventListener('click', () => this._openStrategyModal());
     this.element.querySelector('[data-action="close-strategy-modal"]')?.addEventListener('click', () => this._closeStrategyModal());

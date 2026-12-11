@@ -5,6 +5,7 @@
 import { api } from '../services/api.js';
 import { authStore } from '../stores/auth.js';
 import { confirmModal } from '../components/Modal.js';
+import { renderLoadingState, renderErrorState, renderEmptyState } from '../components/DataState.js';
 import {
   getMonthCalendar,
   getWeekCalendar,
@@ -105,7 +106,6 @@ export class CommunityManagerCalendarPage {
     }
     this.user = authStore.currentUser;
     this.canGenerate = !!authStore?.authenticated && authStore.hasPermission('community_manager.calendar_generate');
-    this.canManage = !!authStore?.authenticated && authStore.hasPermission('community_manager.calendar_generate');
     if (this.view === 'week') await this._loadWeek();
     else await this._loadMonth();
     await this._drainPendingPublishJobs();
@@ -247,20 +247,26 @@ export class CommunityManagerCalendarPage {
 
   async _generateSuggestions() {
     if (!this.canGenerate) return;
+    this.error = null;
+    this.success = null;
     try {
       await generateSuggestions();
-      if (this.view === 'month') this._loadMonth();
-      else this._loadWeek();
+      this.success = 'Suggestions g\u00e9n\u00e9r\u00e9es.';
+      if (this.view === 'month') await this._loadMonth();
+      else await this._loadWeek();
     } catch (error) {
-      this.error = error?.data?.detail || error?.message || 'Erreur génération suggestions';
+      this.error = error?.data?.detail || error?.message || 'Erreur g\u00e9n\u00e9ration suggestions';
       this.render();
     }
   }
 
   async _refuseSuggestion(entryId) {
+    this.error = null;
+    this.success = null;
     try {
       await refuseSuggestion(entryId);
       this.selectedEntry = null;
+      this.success = 'Suggestion refus\u00e9e.';
       if (this.view === 'month') this._loadMonth();
       else this._loadWeek();
     } catch (error) {
@@ -270,8 +276,11 @@ export class CommunityManagerCalendarPage {
   }
 
   async _rescheduleSuggestion(entryId, newDateStr) {
+    this.error = null;
+    this.success = null;
     try {
       await rescheduleSuggestion(entryId, newDateStr);
+      this.success = 'Suggestion report\u00e9e.';
       if (this.view === 'month') this._loadMonth();
       else this._loadWeek();
     } catch (error) {
@@ -282,16 +291,19 @@ export class CommunityManagerCalendarPage {
 
   async _deleteEntry(entryId) {
     const ok = await confirmModal({
-      title: "Supprimer l'élément",
-      message: "Supprimer cet élément du calendrier ?",
+      title: "Supprimer l'\u00e9l\u00e9ment",
+      message: "Supprimer cet \u00e9l\u00e9ment du calendrier ?",
       confirmLabel: 'Supprimer',
       cancelLabel: 'Annuler',
       danger: true,
     });
     if (!ok) return;
+    this.error = null;
+    this.success = null;
     try {
       await deleteCommunityManagerCalendarEntry(entryId);
       this.selectedEntry = null;
+      this.success = '\u00c9l\u00e9ment supprim\u00e9.';
       if (this.view === 'month') this._loadMonth();
       else this._loadWeek();
     } catch (error) {
@@ -299,8 +311,6 @@ export class CommunityManagerCalendarPage {
       this.render();
     }
   }
-
-
 
   async _validateDraft(draftId) {
     try {
@@ -402,9 +412,12 @@ export class CommunityManagerCalendarPage {
       danger: true,
     });
     if (!ok) return;
+    this.error = null;
+    this.success = null;
     try {
       await deleteStudioDraft(draftId);
       this.drafts = (this.drafts || []).filter((d) => d.id !== draftId);
+      this.success = `Brouillon #${draftId} supprim\u00e9.`;
       if (this.view === 'month') await this._loadMonth();
       else await this._loadWeek();
     } catch (error) {
@@ -414,12 +427,15 @@ export class CommunityManagerCalendarPage {
   }
 
   async _regenerateHashtags(entryId) {
+    this.error = null;
+    this.success = null;
     try {
       await regenerateCommunityManagerHashtags(entryId);
+      this.success = 'Hashtags r\u00e9g\u00e9n\u00e9r\u00e9s.';
       if (this.view === 'month') this._loadMonth();
       else this._loadWeek();
     } catch (error) {
-      this.error = error?.data?.detail || error?.message || 'Erreur regeneration hashtags';
+      this.error = error?.data?.detail || error?.message || 'Erreur r\u00e9g\u00e9n\u00e9ration hashtags';
       this.render();
     }
   }
@@ -435,7 +451,14 @@ export class CommunityManagerCalendarPage {
         this.selectedEntry = null;
         this._loadMonth();
       });
-      this.storyStudioPage.initialize().catch(() => {});
+      this.storyStudioPage.initialize().catch((error) => {
+        console.error('[CommunityCalendar] story studio initialize failed:', error);
+        this.error = error?.data?.detail || error?.message || "Impossible d'ouvrir le Story Studio.";
+        this.showStoryStudio = false;
+        this.storyStudioPage?.destroy?.();
+        this.storyStudioPage = null;
+        this.render();
+      });
       this.render();
       return;
     }
@@ -459,7 +482,14 @@ export class CommunityManagerCalendarPage {
       // (initialize() → _loadExistingPublication(publicationId) charge le
       // brouillon via publication_id — A02 : plus de confusion avec
       // calendar_entry_id).
-      this.publisherPage.initialize().catch(() => {});
+      this.publisherPage.initialize().catch((error) => {
+        console.error('[CommunityCalendar] publisher initialize failed:', error);
+        this.error = error?.data?.detail || error?.message || "Impossible d'ouvrir le Publisher.";
+        this.showPublisher = false;
+        this.publisherPage?.destroy?.();
+        this.publisherPage = null;
+        this.render();
+      });
       this.render();
       return;
     }
@@ -479,7 +509,14 @@ export class CommunityManagerCalendarPage {
         this._loadMonth();
       },
     });
-    this.publisherPage.initialize().catch(() => {});
+    this.publisherPage.initialize().catch((error) => {
+      console.error('[CommunityCalendar] publisher initialize failed:', error);
+      this.error = error?.data?.detail || error?.message || "Impossible d'ouvrir le Publisher.";
+      this.showPublisher = false;
+      this.publisherPage?.destroy?.();
+      this.publisherPage = null;
+      this.render();
+    });
     this.render();
   }
 
@@ -617,7 +654,9 @@ export class CommunityManagerCalendarPage {
         </div>
       </div>
 
-      ${this.error ? `<div class="alert alert-error">${this.error}</div>` : ''}
+      ${this.error ? `<div class="alert alert-error">${this._escape(this.error)}</div>` : ''}
+      ${this.success ? `<div class="alert alert-success">${this._escape(this.success)}</div>` : ''}
+      ${!this.canGenerate ? '<p class="text-muted" style="margin:0 0 8px 0;">Mode lecture : permission de g\u00e9n\u00e9ration/modification manquante.</p>' : ''}
 
       ${this.pendingPublishJobs?.length ? `
         <div class="alert alert-warning">Publication en cours · suivi du job côté Community Manager${this.publishJobStatus?.status === 'failed' ? ' · échec du job' : ''}.</div>
@@ -638,13 +677,24 @@ export class CommunityManagerCalendarPage {
         ${this.view === 'month' ? this._renderMonthGrid() : this._renderWeekGrid()}
       </div>
 
+      ${!this.loading ? this._renderEmptyPeriodState() : ''}
+
       ${this._renderDrafts()}
 
-      ${this.loading ? `<div class="loading">Chargement…</div>` : ''}
+      ${this.loading ? renderLoadingState('Chargement du calendrier...') : ''}
     `;
 
     this._bindEvents();
     return this.element;
+  }
+
+  _renderEmptyPeriodState() {
+    if (this.error) return '';
+    const drafts = Array.isArray(this.drafts) ? this.drafts : [];
+    const days = this.view === 'month' ? (this.calendarData?.days || {}) : (this.weekData?.days || {});
+    const hasEntries = Object.values(days).some((items) => Array.isArray(items) && items.length > 0);
+    if (hasEntries || drafts.length > 0) return '';
+    return renderEmptyState('Aucune entr?e pour cette p?riode.');
   }
 
   _renderDrafts() {

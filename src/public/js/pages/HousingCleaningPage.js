@@ -3,6 +3,7 @@ import { createCleaning, getPlanning, listHousings, updateCleaning } from '../se
 import { HousingPlanningPage } from './HousingPlanningPage.js';
 import { toast } from '../components/Toast.js';
 import { notifyError } from '../utils/uiError.js';
+import { renderErrorState, renderLoadingState } from '../components/DataState.js';
 
 const DAY_NAMES = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 const MONTH_NAMES = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
@@ -79,6 +80,10 @@ export class HousingCleaningPage {
   async loadData() {
     const { startDate, endDate } = this._getDateRange();
     const queryStart = addDays(startDate, -7);
+    const container = this.element?.querySelector('[data-cleaning-planning]');
+    if (container) {
+      container.innerHTML = renderLoadingState('Chargement du planning des ménages...');
+    }
     try {
       const housingsResponse = await listHousings({ page_size: 1000, is_active: true });
       const response = await getPlanning(formatDate(queryStart), formatDate(endDate), this.viewMode, null, 'confirmed', true);
@@ -87,7 +92,18 @@ export class HousingCleaningPage {
       this._renderGrid();
     } catch (error) {
       console.error('Erreur chargement planning ménage:', error);
-      if (this.element) this.element.querySelector('[data-cleaning-planning]').innerHTML = '<p class="alert alert-danger">Impossible de charger le planning des ménages.</p>';
+      this.error = error?.message || 'Impossible de charger le planning des ménages.';
+      if (container) {
+        container.innerHTML = renderErrorState(this.error, 'Réessayer');
+        container.querySelector('[data-retry], [data-action="retry"]')?.addEventListener('click', () => {
+          void this.loadData().catch((err) => {
+            console.error('Erreur rechargement planning ménage:', err);
+            notifyError(err, 'Erreur lors du rechargement');
+          });
+        });
+      } else {
+        notifyError(error, 'Erreur lors du chargement du planning des ménages');
+      }
     }
   }
 
@@ -321,6 +337,29 @@ export class HousingCleaningPage {
     }, { passive: true });
   }
 
+  _showPlanningCleaningModal(entry) {
+    try {
+      const modal = this._planningModal;
+      if (!modal) return;
+      if (typeof modal.openCleaningModal === 'function') {
+        modal.openCleaningModal(entry);
+        return;
+      }
+      // Feature-detect legacy API (fallback propre, sans crash)
+      if (typeof modal._openModal !== 'function' || typeof modal._buildCleaningModal !== 'function') return;
+      modal._openModal(modal._buildCleaningModal(entry));
+      if (typeof modal._loadCleaningVolunteers === 'function' && modal._currentModal) {
+        void Promise.resolve(modal._loadCleaningVolunteers(modal._currentModal, entry)).catch((error) => {
+          console.error('Erreur chargement volontaires ménage:', error);
+          notifyError(error, 'Erreur lors du chargement des volontaires');
+        });
+      }
+    } catch (error) {
+      console.error('Erreur ouverture modale ménage:', error);
+      notifyError(error, 'Erreur lors de l\'ouverture du ménage');
+    }
+  }
+
   _showCleaningModal(entry) {
     if (!this._planningModal) {
       this._planningModal = new HousingPlanningPage(this.router);
@@ -328,8 +367,7 @@ export class HousingCleaningPage {
     }
     this._planningModal.selectedEntry = entry;
     this._planningModal.housings = this.housings;
-    this._planningModal._openModal(this._planningModal._buildCleaningModal(entry));
-    this._planningModal._loadCleaningVolunteers(this._planningModal._currentModal, entry);
+    this._showPlanningCleaningModal(entry);
   }
 
   _showDirectCleaningModal(housing, scheduledDate) {
@@ -355,13 +393,12 @@ export class HousingCleaningPage {
     };
     this._planningModal.selectedEntry = entry;
     this._planningModal.housings = this.housings;
-    this._planningModal._openModal(this._planningModal._buildCleaningModal(entry));
-    this._planningModal._loadCleaningVolunteers(this._planningModal._currentModal, entry);
+    this._showPlanningCleaningModal(entry);
   }
 
   destroy() {
     this._authUnsubscribe?.();
-    this._planningModal?._closeModal();
+    this._planningModal?.destroy?.();
     this.element?.remove();
     this.element = null;
   }

@@ -1,8 +1,9 @@
-import { authStore } from '../stores/auth.js';
 import { listPlans, listWorkOrders } from '../services/maintenanceApi.js';
 import { notifyError } from '../utils/uiError.js';
+import { renderLoadingState, renderErrorState, renderEmptyState } from '../components/DataState.js';
 
 function formatDate(d) { return d ? new Date(d).toLocaleDateString('fr-FR') : '-'; }
+function escapeHtml(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 function getFrequencyLabel(f) {
   const labels = { daily: 'Quotidien', weekly: 'Hebdo', monthly: 'Mensuel', quarterly: 'Trimestriel', biannual: 'Semestriel', annual: 'Annuel', hours: 'Par heures' };
@@ -27,34 +28,66 @@ export class MaintenanceCalendarPage {
     this.element = null;
     this.currentDate = new Date();
     this.events = [];
+    this.loading = false;
+    this.error = null;
+    this._loadSeq = 0;
+    this._eventsError = null;
   }
 
-  async initialize() {}
+  async initialize() {
+    this.loading = false;
+    this.error = null;
+  }
 
   async loadData() {
-    await this._loadEvents();
+    const seq = ++this._loadSeq;
+    this.loading = true;
+    this.error = null;
     this._renderCalendar();
+    try {
+      await this._loadEvents(seq);
+      if (seq !== this._loadSeq) return; // réponse obsolète
+      if (this._eventsError && this.events.length === 0) {
+        this.error = this._eventsError;
+      }
+    } catch (e) {
+      if (seq !== this._loadSeq) return;
+      this.error = e?.message || 'Erreur lors du chargement du calendrier';
+      notifyError(e, 'Erreur chargement calendrier');
+    } finally {
+      if (seq === this._loadSeq) {
+        this.loading = false;
+        this._renderCalendar();
+      }
+    }
   }
 
-  async _loadEvents() {
+  async _loadEvents(seq = this._loadSeq) {
     this.events = [];
+    this._eventsError = null;
     try {
       const plans = await listPlans({ page_size: 1000, is_active: true });
+      if (seq !== this._loadSeq) return;
       (plans.items || []).forEach(p => {
         if (p.next_due_date) {
           this.events.push({
             date: p.next_due_date,
-            title: p.name,
+            title: p.title || p.name || '',
             type: 'preventive',
             equipment: p.equipment ? p.equipment.name : '',
             color: '#06b6d4',
           });
         }
       });
-    } catch (e) { notifyError(e, 'Erreur chargement des plans préventifs'); }
+    } catch (e) {
+      if (seq !== this._loadSeq) return;
+      this._eventsError = e?.message || 'Erreur lors du chargement des plans préventifs';
+      notifyError(e, 'Erreur chargement des plans préventifs');
+    }
 
     try {
       const wo = await listWorkOrders({ page_size: 1000, status: 'open,in_progress' });
+      if (seq !== this._loadSeq) return;
       (wo.items || []).forEach(w => {
         if (w.planned_date) {
           this.events.push({
@@ -67,7 +100,11 @@ export class MaintenanceCalendarPage {
           });
         }
       });
-    } catch (e) { notifyError(e, 'Erreur chargement des ordres de travail'); }
+    } catch (e) {
+      if (seq !== this._loadSeq) return;
+      this._eventsError = this._eventsError || (e?.message || 'Erreur lors du chargement des ordres de travail');
+      notifyError(e, 'Erreur chargement des ordres de travail');
+    }
   }
 
   _renderCalendar() {
@@ -75,11 +112,21 @@ export class MaintenanceCalendarPage {
     const container = this.element.querySelector('[data-calendar]');
     if (!container) return;
 
+    if (this.loading) {
+      container.innerHTML = renderLoadingState('Chargement du calendrier…');
+      return;
+    }
+    if (this.error) {
+      container.innerHTML = renderErrorState(this.error, 'Réessayer');
+      container.querySelector('[data-action="retry"]')?.addEventListener('click', () => { void this.loadData(); });
+      return;
+    }
+
     const year = this.currentDate.getFullYear();
     const month = this.currentDate.getMonth();
     const firstDay = new Date(year, month, 1);
     const lastDay = new Date(year, month + 1, 0);
-    const startOffset = firstDay.getDay();
+    const startOffset = (firstDay.getDay() + 6) % 7;
     const daysInMonth = lastDay.getDate();
     const monthNames = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 
@@ -103,7 +150,9 @@ export class MaintenanceCalendarPage {
       if (dayEvents.length > 0) {
         html += '<div class="calendar-events">';
         dayEvents.forEach(ev => {
-          html += `<div class="calendar-event" style="border-left: 3px solid ${ev.color}" title="${ev.title}${ev.equipment ? ' (' + ev.equipment + ')' : ''}">${ev.title}</div>`;
+          const eventTitle = escapeHtml(ev.title || '');
+          const eventEquipment = ev.equipment ? ` (${escapeHtml(ev.equipment)})` : '';
+          html += `<div class="calendar-event" style="border-left: 3px solid ${escapeHtml(ev.color)}" title="${eventTitle}${eventEquipment}">${eventTitle}</div>`;
         });
         html += '</div>';
       }
@@ -117,6 +166,9 @@ export class MaintenanceCalendarPage {
       for (let i = endOffset; i < 7; i++) { html += '<td class="calendar-cell calendar-cell--empty"></td>'; }
     }
     html += '</tr></tbody></table>';
+    if (this.events.length === 0) {
+      html += renderEmptyState('Aucune intervention planifiée sur la période chargée.');
+    }
     container.innerHTML = html;
   }
 
@@ -151,6 +203,9 @@ export class MaintenanceCalendarPage {
       this.currentDate = new Date();
       this._renderCalendar();
     });
+
+    // Rendu immédiat (état de chargement inclus) pour éviter une zone blanche au retour.
+    this._renderCalendar();
 
     return this.element;
   }

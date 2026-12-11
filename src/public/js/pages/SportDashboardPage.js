@@ -1,4 +1,5 @@
 import { getSportAthleteProfile, getSportDashboard, updateSportHeartRateConfig } from '../services/sportApi.js?v=21';
+import { renderLoadingState } from '../components/DataState.js';
 
 const PERIODS = [
   { value: 7, label: '7 jours' },
@@ -21,9 +22,11 @@ export class SportDashboardPage {
     this.metric = 'distance_m';
     this.error = null;
     this.profile = null;
+    this.loading = false;
   }
 
   async initialize() {
+    this.loading = true;
     this.error = null;
     try {
       this.data = await getSportDashboard(this.period);
@@ -34,6 +37,8 @@ export class SportDashboardPage {
       this.profile = await getSportAthleteProfile();
     } catch (error) {
       this.profile = null;
+    } finally {
+      this.loading = false;
     }
   }
 
@@ -45,6 +50,10 @@ export class SportDashboardPage {
   }
 
   _renderContent() {
+    if (this.loading) {
+      this.element.innerHTML = renderLoadingState('Chargement du tableau de bord sport...');
+      return;
+    }
     if (this.error) {
       this.element.innerHTML = '<div class="card" role="alert"><div class="card-body sport-empty"><h2>Impossible de charger le dashboard</h2><p>Les données sportives ne sont pas disponibles pour le moment.</p></div></div>';
       return;
@@ -94,6 +103,8 @@ export class SportDashboardPage {
   _bindEvents() {
     this.element.querySelectorAll('[data-period]').forEach(button => button.addEventListener('click', async () => {
       this.period = Number(button.dataset.period);
+      this.loading = true;
+      this._renderContent();
       await this.initialize();
       this._renderContent();
     }));

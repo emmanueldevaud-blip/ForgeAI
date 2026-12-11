@@ -1,6 +1,7 @@
 import { authStore } from '../stores/auth.js';
 import { notifyError } from '../utils/uiError.js';
 import { toast as sharedToast } from '../components/Toast.js';
+import { renderErrorState, renderLoadingState } from '../components/DataState.js';
 import {
   autoAssignMyPresences,
   createExternalPresence,
@@ -97,6 +98,7 @@ export class AgendaPage {
     this.anchor = new Date();
     this.data = null;
     this.error = null;
+    this.loading = true;
     this.openDay = null;
     this.openRoom = null;
     this.editCell = null;
@@ -126,12 +128,17 @@ export class AgendaPage {
 
   async loadPlanning() {
     this.error = null;
+    this.loading = true;
+    this.renderState();
     try {
       this.data = await getAgendaPlanning(this.view, toISODate(this.anchor));
       await this._maybeAutoAssign();
     } catch (error) {
       this.error = error;
+    } finally {
+      this.loading = false;
     }
+    this.renderState();
   }
 
   async _maybeAutoAssign() {
@@ -170,16 +177,28 @@ export class AgendaPage {
     // Mettre à jour l'onglet actif selon l'URL courante (navigation onglets)
     this.activeTab = this._getTabFromPath();
 
+    if (this.loading) {
+      const isInscriptionsTab = this.activeTab === 'inscriptions';
+      this.element.innerHTML = `
+        <div class="page-header">
+          <div class="page-header-left"><h1>${isInscriptionsTab ? 'Inscriptions' : 'Ma présence'}</h1><p class="page-subtitle">Présences dans les locaux Bureau.</p></div>
+        </div>
+        <div class="card">
+          <div class="card-body">
+            ${renderLoadingState('Chargement de l’agenda…')}
+          </div>
+        </div>`;
+      return;
+    }
+
     if (this.error) {
       this.element.innerHTML = `
         <div class="page-header">
           <div class="page-header-left"><h1>Ma présence</h1><p class="page-subtitle">Présences dans les locaux Bureau.</p></div>
         </div>
-        <div class="card" role="alert">
-          <div class="card-body agenda-empty">
-            <h2>Impossible de charger l’agenda</h2>
-            <p>${escapeHtml(this.error.message || 'Erreur inconnue')}</p>
-            <button class="btn btn-primary" data-action="retry">Réessayer</button>
+        <div class="card">
+          <div class="card-body">
+            ${renderErrorState(this.error?.message || 'Impossible de charger l’agenda', 'Réessayer')}
           </div>
         </div>`;
       this._bindCommon();
@@ -2138,7 +2157,7 @@ export class AgendaPage {
     const container = this.element.querySelector('#agenda-settings-content');
     if (!container) return;
     try {
-      const { createAgendaSettingsPage } = await import('../pages/AgendaSettingsPage.js?v=3');
+      const { createAgendaSettingsPage } = await import('../pages/AgendaSettingsPage.js?v=4');
       const settingsPage = createAgendaSettingsPage(this.router);
       await settingsPage.initialize();
       container.innerHTML = '';

@@ -4,6 +4,7 @@ import {
 } from '../services/housingApi.js';
 import { toast } from '../components/Toast.js';
 import { confirmModal } from '../components/Modal.js';
+import { authStore } from '../stores/auth.js';
 
 const STATUS_LABELS = {
   ready: 'Prêt',
@@ -22,6 +23,7 @@ export function createHousingImportPage(router) {
   let currentBatch = null;
   let stays = [];
   let loading = false;
+  let redirectTimeout = null;
 
   const renderProgress = (state, message, detail = '') => {
     const container = element?.querySelector('[data-progress]');
@@ -139,7 +141,7 @@ export function createHousingImportPage(router) {
         validateBtn.disabled = true;
         validateBtn.textContent = 'Import validé';
       }
-      setTimeout(() => {
+      redirectTimeout = setTimeout(() => {
         renderProgress(null);
         if (router && typeof router.navigate === 'function') {
           router.navigate('/housing');
@@ -158,6 +160,17 @@ export function createHousingImportPage(router) {
     element = document.createElement('div');
     element.className = 'page-content housing-page';
     element.style.cssText = 'display:flex;flex-direction:column;min-height:calc(100vh - var(--header-height) - var(--spacing-6) * 2);';
+    if (!authStore.hasPermission('housing.manage_occupancies')) {
+      element.innerHTML = `
+        <div class="page-header">
+          <h1>Import Occupation Logements</h1>
+        </div>
+        <div class="card">
+          <p class="error-message" role="alert">Accès refusé. Vous n'avez pas la permission d'importer des occupations.</p>
+        </div>
+      `;
+      return element;
+    }
     element.innerHTML = `
       <div class="page-header">
         <h1>Import Occupation Logements</h1>
@@ -228,5 +241,14 @@ export function createHousingImportPage(router) {
     return element;
   }
 
-  return { render, initialize: async () => {} };
+  function destroy() {
+    clearTimeout(redirectTimeout);
+    redirectTimeout = null;
+    if (element) {
+      element.remove();
+      element = null;
+    }
+  }
+
+  return { render, initialize: async () => {}, destroy };
 }

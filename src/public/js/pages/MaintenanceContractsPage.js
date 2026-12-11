@@ -4,6 +4,7 @@ import { listContracts, getContract, createContract, updateContract, listProvide
 import { confirmModal } from '../components/Modal.js';
 import { toast } from '../components/Toast.js';
 import { notifyError } from '../utils/uiError.js';
+import { renderLoadingState, renderErrorState } from '../components/DataState.js';
 
 function formatDate(d) { return d ? new Date(d).toLocaleDateString('fr-FR') : '-'; }
 function escapeHtml(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -25,6 +26,9 @@ export class MaintenanceContractsPage {
     this.table = null;
     this.providers = [];
     this._authUnsubscribe = null;
+    this.loading = false;
+    this.error = null;
+    this._loadSeq = 0;
   }
 
   async initialize() {
@@ -32,7 +36,7 @@ export class MaintenanceContractsPage {
       columns: [
         { key: 'reference', label: 'Référence', sortable: true },
         { key: 'subject', label: 'Objet', sortable: true },
-        { key: 'provider', label: 'Prestataire', sortable: false, render: (item) => item.provider?.name || '-' },
+        { key: 'provider', label: 'Prestataire', sortable: false, render: (item) => escapeHtml(item.provider?.name || '-') },
         { key: 'start_date', label: 'Début', sortable: true, render: (item) => formatDate(item.start_date) },
         { key: 'end_date', label: 'Fin', sortable: true, render: (item) => formatDate(item.end_date) },
         { key: 'cost', label: 'Coût', sortable: false, render: (item) => (item.cost != null && item.cost !== '') ? `${Number(item.cost).toFixed(2)} €` : '-' },
@@ -43,6 +47,13 @@ export class MaintenanceContractsPage {
         { key: 'edit', label: 'Modifier', icon: 'edit', disabled: () => !authStore.hasPermission('maintenance.manage_contracts') },
       ],
       onAction: (action, item) => this._handleAction(action, item),
+      onSort: (column, order) => {
+        this.sortBy = column;
+        this.sortOrder = order;
+        this.page = 1;
+        void this.loadData();
+      },
+      // TODO(Table.js, Vague 3): emptyMessage est mémorisé mais non affiché par _renderEmptyState().
       emptyMessage: 'Aucun contrat trouvé',
     });
     this._authUnsubscribe = authStore.subscribe(() => { if (this.element) this.renderTableState(); });
@@ -55,22 +66,35 @@ export class MaintenanceContractsPage {
       this.providers = r.items || [];
     } catch (e) {
       this.providers = [];
+      // Ne pas échouer silencieusement: le filtre prestataire serait vide sans explication.
+      notifyError(e, 'Impossible de charger les prestataires pour le filtre');
     }
   }
 
   async loadData() {
+    const seq = ++this._loadSeq;
+    this.loading = true;
+    this.error = null;
+    this.renderTableState();
     try {
       const params = { page: this.page, page_size: this.pageSize, sort_by: this.sortBy, sort_order: this.sortOrder };
       if (this.search) params.search = this.search;
       if (this.filters.provider_id) params.provider_id = this.filters.provider_id;
       if (this.filters.is_active !== '') params.is_active = this.filters.is_active;
       const r = await listContracts(params);
+      if (seq !== this._loadSeq) return; // réponse obsolète
       this.items = r.items || [];
       this.total = r.total || 0;
       this.totalPages = r.total_pages || 1;
-      this.renderTableState();
     } catch (e) {
+      if (seq !== this._loadSeq) return;
+      this.error = e?.message || 'Erreur lors du chargement des contrats';
       notifyError(e, 'Erreur chargement des contrats');
+    } finally {
+      if (seq === this._loadSeq) {
+        this.loading = false;
+        this.renderTableState();
+      }
     }
   }
 
@@ -78,9 +102,16 @@ export class MaintenanceContractsPage {
     if (!this.element) return;
     const tableContainer = this.element.querySelector('[data-table]');
     if (tableContainer) {
-      this.table.setData({ items: this.items, total: this.total, page: this.page, pageSize: this.pageSize, totalPages: this.totalPages, sortBy: this.sortBy, sortOrder: this.sortOrder });
-      tableContainer.innerHTML = '';
-      tableContainer.appendChild(this.table.render());
+      if (this.loading) {
+        tableContainer.innerHTML = renderLoadingState('Chargement des contrats…');
+      } else if (this.error) {
+        tableContainer.innerHTML = renderErrorState(this.error, 'Réessayer');
+        tableContainer.querySelector('[data-action="retry"]')?.addEventListener('click', () => { void this.loadData(); });
+      } else {
+        this.table.setData({ items: this.items, total: this.total, page: this.page, pageSize: this.pageSize, totalPages: this.totalPages, sortBy: this.sortBy, sortOrder: this.sortOrder });
+        tableContainer.innerHTML = '';
+        tableContainer.appendChild(this.table.render());
+      }
     }
   }
 
@@ -100,7 +131,7 @@ export class MaintenanceContractsPage {
       </div>
       <div class="page-filters">
         <label class="sr-only" for="contracts-search">Rechercher un contrat</label>
-        <input id="contracts-search" type="text" class="form-input" placeholder="Rechercher..." data-filter="search" value="${this.search}">
+        <input id="contracts-search" type="text" class="form-input" placeholder="Rechercher..." data-filter="search" value="${escapeHtml(this.search)}">
         <label class="sr-only" for="contracts-provider-filter">Filtrer par prestataire</label>
         <select id="contracts-provider-filter" class="form-select" data-filter="provider">
           <option value="">Tous les prestataires</option>
@@ -121,10 +152,11 @@ export class MaintenanceContractsPage {
     let debounce = null;
     searchInput?.addEventListener('input', (e) => {
       clearTimeout(debounce);
-      debounce = setTimeout(() => { this.search = e.target.value; this.page = 1; this.loadData(); }, 300);
+      debounce = setTimeout(() => { this.search = e.target.value; this.page = 1; void this.loadData(); }, 300);
     });
-    this.element.querySelector('[data-filter="provider"]')?.addEventListener('change', (e) => { this.filters.provider_id = e.target.value; this.page = 1; this.loadData(); });
-    this.element.querySelector('[data-filter="is_active"]')?.addEventListener('change', (e) => { this.filters.is_active = e.target.value; this.page = 1; this.loadData(); });
+    this.element.querySelector('[data-filter="provider"]')?.addEventListener('change', (e) => { this.filters.provider_id = e.target.value; this.page = 1; void this.loadData(); });
+    this.element.querySelector('[data-filter="is_active"]')?.addEventListener('change', (e) => { this.filters.is_active = e.target.value; this.page = 1; void this.loadData(); });
+    this.renderTableState();
     return this.element;
   }
 
@@ -345,7 +377,11 @@ export class MaintenanceContractsPage {
     }
   }
 
-  destroy() { if (this._authUnsubscribe) this._authUnsubscribe(); }
+  destroy() {
+    this._authUnsubscribe?.();
+    if (this.element) this.element.remove();
+    this.element = null;
+  }
 }
 
 export function createMaintenanceContractsPage(router) { return new MaintenanceContractsPage(router); }

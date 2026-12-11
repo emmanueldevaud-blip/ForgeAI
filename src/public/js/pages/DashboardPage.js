@@ -67,7 +67,7 @@ const ALERT_RULES = [
   { id: 'equipment.inactive', severity: 'warning', text: (v) => `${v} équipement${v > 1 ? 's' : ''} hors service`, link: '/equipment' },
   { id: 'housing.to_clean', severity: 'warning', text: (v) => `${v} ménage${v > 1 ? 's' : ''} à planifier`, link: '/housing/cleaning' },
   { id: 'maintenance.preventive_due', severity: 'info', text: (v) => `${v} entretien${v > 1 ? 's' : ''} préventif${v > 1 ? 's' : ''} à prévoir`, link: '/maintenance/preventive' },
-  { id: 'agenda.meals', severity: 'info', text: (v) => `${v} repas${v > 1 ? 's' : ''} à prévoir aujourd’hui`, link: '/agenda' },
+  { id: 'agenda.meals', severity: 'info', text: (v) => `${v} repas${v > 1 ? 's' : ''} à prévoir aujourd'hui`, link: '/agenda' },
   { id: 'community_manager.publish_failures', severity: 'danger', text: (v) => `${v} échec${v > 1 ? 's' : ''} de publication Community Manager`, link: '/community-manager' },
   { id: 'community_manager.to_validate', severity: 'warning', text: (v) => `${v} contenu${v > 1 ? 's' : ''} Community Manager à valider/publier`, link: '/community-manager' },
   { id: 'community_manager.calendar_gaps', severity: 'info', text: (v) => `${v} entrée${v > 1 ? 's' : ''} calendrier sans brouillon (14 j)`, link: '/community-manager' },
@@ -82,6 +82,8 @@ function formatValue(value, widgetId) {
   if (typeof value === 'number' && value >= 1000) return value.toLocaleString('fr-FR');
   return value;
 }
+
+const WIDGET_ERROR = Symbol('widget-error');
 
 function todayLabel() {
   return new Intl.DateTimeFormat('fr-FR', {
@@ -116,13 +118,7 @@ export class DashboardPage {
       this.widgetData = {};
 
       const fetches = this.widgets.map(async (w) => {
-        try {
-          const result = await getWidgetData(w.id);
-          this.widgetData[w.id] = result.data;
-        } catch (e) {
-          console.error(`Erreur chargement widget ${w.id}:`, e);
-          this.widgetData[w.id] = null;
-        }
+        await this._loadSingleWidget(w.id);
       });
 
       await Promise.all(fetches);
@@ -133,6 +129,24 @@ export class DashboardPage {
     } finally {
       this._loading = false;
     }
+  }
+
+  async _loadSingleWidget(widgetId) {
+    try {
+      const result = await getWidgetData(widgetId);
+      this.widgetData[widgetId] = result.data;
+    } catch (e) {
+      console.error(`Erreur chargement widget ${widgetId}:`, e);
+      this.widgetData[widgetId] = WIDGET_ERROR;
+    }
+  }
+
+  async retryWidget(widgetId) {
+    if (this._loading) return;
+    this.widgetData[widgetId] = undefined;
+    this._renderWidgets();
+    await this._loadSingleWidget(widgetId);
+    this._renderWidgets();
   }
 
   _renderLoadError(message) {
@@ -164,13 +178,23 @@ export class DashboardPage {
 
   _widgetValue(widget) {
     const data = this.widgetData[widget.id];
-    if (!data) return null;
+    if (!data || data === WIDGET_ERROR) return null;
     const key = VALUE_KEYS[widget.id];
     return key ? data[key] : null;
   }
 
   _widgetData(widgetId) {
-    return this.widgetData[widgetId] || null;
+    const data = this.widgetData[widgetId];
+    if (!data || data === WIDGET_ERROR) return null;
+    return data;
+  }
+
+  _isWidgetError(widgetId) {
+    return this.widgetData[widgetId] === WIDGET_ERROR;
+  }
+
+  _isWidgetLoading(widgetId) {
+    return this.widgetData[widgetId] === undefined;
   }
 
   _collectAlerts() {
@@ -362,28 +386,31 @@ export class DashboardPage {
   }
 
   _renderWidget(widget) {
+    const isError = this._isWidgetError(widget.id);
+    const isLoading = this._isWidgetLoading(widget.id);
     const value = this._widgetValue(widget);
-    const displayValue = formatValue(value, widget.id);
+    const displayValue = isLoading ? '…' : isError ? '—' : formatValue(value, widget.id);
 
     const isAlert = widget.widget_type === 'alert';
-    const alertActive = isAlert && typeof value === 'number' && value > 0;
-    const progress = this._progressFor(widget, value);
+    const alertActive = !isError && !isLoading && isAlert && typeof value === 'number' && value > 0;
+    const progress = (!isError && !isLoading) ? this._progressFor(widget, value) : null;
 
     return `
-      <article class="dash-card${alertActive ? ' dash-card--alert' : ''}"
-               ${widget.link ? `data-link="${widget.link}"` : ''} role="${widget.link ? 'button' : 'article'}" ${widget.link ? 'tabindex="0"' : ''}>
+      <article class="dash-card${alertActive ? ' dash-card--alert' : ''}${isError ? ' dash-card--error' : ''}${isLoading ? ' dash-card--loading' : ''}"
+               ${widget.link && !isError && !isLoading ? `data-link="${widget.link}"` : ''} role="${widget.link && !isError && !isLoading ? 'button' : 'article'}" ${widget.link && !isError && !isLoading ? 'tabindex="0"' : ''}>
         <div class="dash-card-top">
           <span class="dash-card-icon dash-card-icon--${this._moduleColor(widget)}" aria-hidden="true">${this._getIcon(widget.icon)}</span>
           ${alertActive ? '<span class="dash-card-flag" aria-hidden="true">!</span>' : ''}
+          ${isError ? '<span class="dash-card-flag dash-card-flag--error" aria-hidden="true" title="Erreur de chargement">!</span>' : ''}
         </div>
         <div class="dash-card-value">${displayValue}</div>
         <div class="dash-card-title">${widget.title}</div>
-        <div class="dash-card-desc">${widget.description}</div>
+        <div class="dash-card-desc">${isError ? 'Impossible de charger cet indicateur.' : widget.description}</div>
         ${progress !== null ? `
         <div class="dash-progress" role="progressbar" aria-valuenow="${progress}" aria-valuemin="0" aria-valuemax="100">
           <span class="dash-progress-bar dash-progress-bar--${this._moduleColor(widget)}" style="width:${Math.min(100, Math.max(0, progress))}%"></span>
         </div>` : ''}
-        ${widget.link ? `<a class="dash-card-link" href="${widget.link}" data-link>Détail →</a>` : ''}
+        ${isError ? `<button type="button" class="dash-card-link dash-card-retry" data-widget-retry="${widget.id}">Réessayer</button>` : (widget.link ? `<a class="dash-card-link" href="${widget.link}" data-link>Détail →</a>` : '')}
       </article>`;
   }
 
@@ -407,10 +434,18 @@ export class DashboardPage {
 
   _bindWidgets() {
     if (!this.element) return;
+    this.element.querySelectorAll('[data-widget-retry]').forEach((btn) => {
+      btn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const widgetId = btn.dataset.widgetRetry;
+        if (widgetId) this.retryWidget(widgetId);
+      });
+    });
     this.element.querySelectorAll('[data-link]').forEach((el) => {
       if (el.tagName === 'A') return; // les liens sont gérés par le routeur (data-link)
       const go = (event) => {
-        if (event.target.closest('a')) return;
+        if (event.target.closest('a') || event.target.closest('[data-widget-retry]')) return;
         const route = el.dataset.link;
         if (route) this.router.navigate(route);
       };

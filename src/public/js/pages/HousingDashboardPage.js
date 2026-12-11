@@ -10,10 +10,11 @@ function fmtDate(value) {
 }
 
 function statCard(label, value, hint = '') {
+  const display = value === null || value === undefined ? '—' : value;
   return `
     <div class="card stat-card">
       <div class="stat-card__label">${label}</div>
-      <div class="stat-card__value">${value ?? 0}</div>
+      <div class="stat-card__value">${display}</div>
       ${hint ? `<div class="stat-card__hint">${hint}</div>` : ''}
     </div>`;
 }
@@ -78,7 +79,7 @@ export class HousingDashboardPage {
 
       <div class="stats-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px;">
         ${statCard('Logements', d.total_housings, 'Total')}
-        ${statCard('Occupés', d.occupied, `Taux ${Number(d.occupancy_rate || 0).toFixed(0)}%`)}
+        ${statCard('Occupés', d.occupied, d.occupancy_rate == null ? 'Taux indisponible' : `Taux ${Number(d.occupancy_rate).toFixed(0)}%`)}
         ${statCard('Libres', d.free, 'Disponibles')}
         ${statCard('Arrivées du jour', d.arrivals_today)}
         ${statCard('Départs du jour', d.departures_today)}

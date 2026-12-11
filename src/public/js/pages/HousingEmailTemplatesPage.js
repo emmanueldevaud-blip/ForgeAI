@@ -11,6 +11,7 @@ import {
 import { confirmModal } from '../components/Modal.js';
 import { toast } from '../components/Toast.js';
 import { notifyError } from '../utils/uiError.js';
+import { authStore } from '../stores/auth.js';
 
 const VARIABLES = [
   'occupant_first_name', 'occupant_last_name', 'occupant_email',
@@ -73,9 +74,20 @@ export class HousingEmailTemplatesPage {
     this.housings = [];
     this.editingId = null;
     this.search = '';
+    this._searchTimeout = null;
+    this._accessDenied = false;
   }
 
   async initialize() {
+    if (!authStore.hasPermission('housing.manage_email_templates')) {
+      this._accessDenied = true;
+      this.loading = false;
+      this.error = null;
+      this.templates = [];
+      this.housings = [];
+      return;
+    }
+    this._accessDenied = false;
     this.loading = true;
     this.error = null;
     try {
@@ -86,8 +98,8 @@ export class HousingEmailTemplatesPage {
       this.templates = templateResponse.items || [];
       this.housings = housingResponse.items || [];
     } catch (e) {
-      this.error = e?.message || 'Erreur lors du chargement des modèles e-mail';
-      notifyError(e, 'Erreur chargement des modèles e-mail');
+      this.error = e?.message || 'Erreur lors du chargement des mod?les e-mail';
+      notifyError(e, 'Erreur chargement des mod?les e-mail');
       this.templates = [];
       this.housings = [];
     } finally {
@@ -103,6 +115,10 @@ export class HousingEmailTemplatesPage {
   }
 
   _renderList() {
+    if (this._accessDenied) {
+      this.element.innerHTML = '<div class="data-state data-state--error" role="alert"><p class="data-state-message">Acc?s refus?. Vous n\'avez pas la permission de g?rer les mod?les e-mail.</p></div>';
+      return;
+    }
     if (this.loading) {
       this.element.innerHTML = '<div class="data-state data-state--loading"><div class="spinner"></div><p>Chargement des modèles e-mail...</p></div>';
       return;
@@ -145,13 +161,19 @@ export class HousingEmailTemplatesPage {
     `;
     this.element.querySelector('[data-template-search]')?.addEventListener('input', event => {
       const cursorPosition = event.target.selectionStart;
-      this.search = event.target.value;
-      this._renderList();
-      const searchInput = this.element.querySelector('[data-template-search]');
-      if (searchInput) {
-        searchInput.focus();
-        searchInput.setSelectionRange(cursorPosition, cursorPosition);
-      }
+      const value = event.target.value;
+      clearTimeout(this._searchTimeout);
+      this._searchTimeout = setTimeout(() => {
+        if (!this.element) return;
+        this.search = value;
+        this._renderList();
+        const searchInput = this.element.querySelector('[data-template-search]');
+        if (searchInput) {
+          searchInput.focus();
+          const pos = Math.min(cursorPosition, searchInput.value.length);
+          searchInput.setSelectionRange(pos, pos);
+        }
+      }, 250);
     });
     this.element.querySelector('[data-action="new-template"]')?.addEventListener('click', () => this._openEditor());
     this.element.querySelectorAll('[data-action="edit-template"]').forEach(button => {
@@ -412,7 +434,14 @@ export class HousingEmailTemplatesPage {
 
   _escape(value) { const div = document.createElement('div'); div.textContent = value || ''; return div.innerHTML; }
   _attribute(value) { return this._escape(value).replace(/"/g, '&quot;'); }
-  destroy() {}
+  destroy() {
+    clearTimeout(this._searchTimeout);
+    this._searchTimeout = null;
+    if (this.element) {
+      this.element.remove();
+      this.element = null;
+    }
+  }
 }
 
 export function createHousingEmailTemplatesPage() { return new HousingEmailTemplatesPage(); }

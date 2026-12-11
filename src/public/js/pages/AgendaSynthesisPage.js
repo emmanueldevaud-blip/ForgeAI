@@ -1,4 +1,9 @@
 import { authStore } from '../stores/auth.js';
+import {
+  renderEmptyState,
+  renderErrorState,
+  renderLoadingState,
+} from '../components/DataState.js';
 import { getAgendaSynthesis } from '../services/agendaApi.js';
 
 const DAY_LABELS_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
@@ -82,6 +87,7 @@ export class AgendaSynthesisPage {
     this.anchor = new Date();
     this.data = null;
     this.error = null;
+    this.loading = true;
     this._authUnsubscribe = null;
   }
 
@@ -94,11 +100,16 @@ export class AgendaSynthesisPage {
 
   async loadSynthesis() {
     this.error = null;
+    this.loading = true;
+    this.renderState();
     try {
       this.data = await getAgendaSynthesis(this.view, toISODate(this.anchor));
     } catch (error) {
       this.error = error;
+    } finally {
+      this.loading = false;
     }
+    this.renderState();
   }
 
   render() {
@@ -118,16 +129,27 @@ export class AgendaSynthesisPage {
   renderState() {
     if (!this.element) return;
 
+    if (this.loading) {
+      this.element.innerHTML = `
+        <div class="page-header">
+          <div class="page-header-left"><h1>Synthese agenda</h1><p class="page-subtitle">Compteurs par bureau.</p></div>
+        </div>
+        <div class="card">
+          <div class="card-body">
+            ${renderLoadingState('Chargement de la synthèse…')}
+          </div>
+        </div>`;
+      return;
+    }
+
     if (this.error) {
       this.element.innerHTML = `
         <div class="page-header">
           <div class="page-header-left"><h1>Synthese agenda</h1><p class="page-subtitle">Compteurs par bureau.</p></div>
         </div>
-        <div class="card" role="alert">
-          <div class="card-body agenda-empty">
-            <h2>Impossible de charger la synthese</h2>
-            <p>${escapeHtml(this.error.message || 'Erreur inconnue')}</p>
-            <button class="btn btn-primary" data-action="retry">Reessayer</button>
+        <div class="card">
+          <div class="card-body">
+            ${renderErrorState(this.error?.message || 'Impossible de charger la synthèse', 'Réessayer')}
           </div>
         </div>`;
       this._bindCommon();
@@ -140,6 +162,7 @@ export class AgendaSynthesisPage {
     const today = toISODate(new Date());
     const dayByIso = new Map((data.days || []).map(day => [day.date, day]));
     const rooms = this._collectRooms(data.days || []);
+    const hasDays = (data.days || []).length > 0;
 
     this.element.innerHTML = `
       <div class="page-header agenda-header">
@@ -162,7 +185,7 @@ export class AgendaSynthesisPage {
         </div>
       </div>
 
-      ${rooms.length === 0 ? this._noRoomsHtml() : METRICS.map(metric => `
+      ${!hasDays ? this._noDataHtml() : rooms.length === 0 ? this._noRoomsHtml() : METRICS.map(metric => `
         <section class="card agenda-card" aria-label="${escapeHtml(metric.label)}">
           <header class="agenda-section-header">
             <h2>${escapeHtml(metric.label)}</h2>
@@ -216,14 +239,21 @@ export class AgendaSynthesisPage {
     return `${MONTH_LABELS[start.getMonth()]} ${start.getFullYear()}`;
   }
 
-  _noRoomsHtml() {
+  _emptyStateHtml(message) {
     return `
       <div class="card">
-        <div class="card-body agenda-empty">
-          <h2>Aucun local Bureau</h2>
-          <p>Definissez un local avec un type d'utilisation "Bureau" (ou "Bureaux") dans le module Batiments pour l'afficher ici.</p>
+        <div class="card-body">
+          ${renderEmptyState(message)}
         </div>
       </div>`;
+  }
+
+  _noRoomsHtml() {
+    return this._emptyStateHtml('Aucun local Bureau. Définissez un local avec un type d’utilisation « Bureau » (ou « Bureaux ») dans le module Bâtiments pour l’afficher ici.');
+  }
+
+  _noDataHtml() {
+    return this._emptyStateHtml('Aucune donnée à synthétiser sur cette période.');
   }
 
   _tableHead(dates, today, showCapacity, isMonth) {
@@ -302,25 +332,25 @@ export class AgendaSynthesisPage {
   }
 
   _bindCommon() {
-    this.element.querySelector('[data-action="retry"]')?.addEventListener('click', () => this.loadSynthesis().then(() => this.renderState()));
+    this.element.querySelector('[data-action="retry"]')?.addEventListener('click', () => this.loadSynthesis());
     this.element.querySelector('[data-nav="prev"]')?.addEventListener('click', () => {
       const days = this.view === 'week' ? 7 : (this.anchor.getMonth() === 11 ? 31 : new Date(this.anchor.getFullYear(), this.anchor.getMonth() + 1, 0).getDate());
       this.anchor = addDays(this.anchor, -days);
-      this.loadSynthesis().then(() => this.renderState());
+      this.loadSynthesis();
     });
     this.element.querySelector('[data-nav="next"]')?.addEventListener('click', () => {
       const days = this.view === 'week' ? 7 : (this.anchor.getMonth() === 11 ? 31 : new Date(this.anchor.getFullYear(), this.anchor.getMonth() + 1, 0).getDate());
       this.anchor = addDays(this.anchor, days);
-      this.loadSynthesis().then(() => this.renderState());
+      this.loadSynthesis();
     });
     this.element.querySelector('[data-nav="today"]')?.addEventListener('click', () => {
       this.anchor = new Date();
-      this.loadSynthesis().then(() => this.renderState());
+      this.loadSynthesis();
     });
     this.element.querySelectorAll('[data-view]').forEach(btn => {
       btn.addEventListener('click', () => {
         this.view = btn.dataset.view;
-        this.loadSynthesis().then(() => this.renderState());
+        this.loadSynthesis();
       });
     });
   }

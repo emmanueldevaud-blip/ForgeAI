@@ -1,4 +1,4 @@
-import { toast as sharedToast } from '../components/Toast.js';
+﻿import { toast as sharedToast } from '../components/Toast.js';
 import { confirmModal } from '../components/Modal.js';
 import {
   addPhotoTag,
@@ -39,6 +39,8 @@ import {
   uploadPhotos,
 } from '../services/photosApi.js?v=9';
 import { authStore } from '../stores/auth.js';
+import { renderLoadingState, renderErrorState, renderEmptyState } from '../components/DataState.js';
+import { notifyError } from '../utils/uiError.js';
 
 const PAGE_SIZE = 60;
 
@@ -98,6 +100,8 @@ export class PhotosPage {
     // Génération de chargement : invalide les réponses en vol lors d'un
     // changement de vue/filtre (évite d'afficher l'ancienne liste).
     this._loadSeq = 0;
+    // États DataState partagés : chargement initial/liste et erreurs de chargement.
+    this.dataState = { loading: false, error: null };
   }
 
   // ------------------------------------------------------------- cycle de vie
@@ -178,7 +182,6 @@ export class PhotosPage {
       <div data-cards class="photos-cards"></div>
       <div class="photos-grid" data-grid></div>
       <div class="photos-sentinel" data-sentinel></div>
-      <p class="empty-message" data-empty hidden>Aucune photo.</p>
 
       <div class="photos-lightbox" data-lightbox hidden>
         <div class="photos-lightbox-backdrop" data-action="close-lightbox"></div>
@@ -208,16 +211,26 @@ export class PhotosPage {
     dbg('loadData view=', this.view, 'scrollContainer=', describeScroller());
     try {
       if (this.view === 'albums') {
+        this._setDataLoadState(true, null);
+        this._renderCards();
         await this._loadAlbums();
+        if (!this.dataState.error) this._setDataLoadState(false, null);
         this._renderCards();
       } else if (this.view === 'people') {
+        this._setDataLoadState(true, null);
+        this._renderCards();
         await this._loadPeople();
+        if (!this.dataState.error) this._setDataLoadState(false, null);
         this._renderCards();
       } else if (this.view === 'places') {
+        this._setDataLoadState(true, null);
+        this._renderCards();
         await this._loadPlaces();
+        if (!this.dataState.error) this._setDataLoadState(false, null);
         this._renderCards();
       } else if (this.view === 'trash') {
         await this._loadTrash();
+        this._renderGrid();
       }
       if (this.filter && this.filter.type === 'person') {
         await this._loadPersonFaces();
@@ -226,10 +239,12 @@ export class PhotosPage {
         this._hideFacesPanel();
       }
       if (this.view === 'all' || this.view === 'favorites' || this.filter) {
+        this._setDataLoadState(true, null);
         await this._resetGrid();
+        if (!this.dataState.error) this._setDataLoadState(false, null);
       }
     } catch (error) {
-      this._toast(error.message || 'Erreur de chargement', 'error');
+      this._setDataLoadError(error);
     }
   }
 
@@ -276,19 +291,66 @@ export class PhotosPage {
 
   // ------------------------------------------------------------- chargement
 
+  // Met à jour l'état partagé DataState (chargement / erreur).
+  _setDataLoadState(loading, error = null) {
+    this.dataState.loading = loading;
+    this.dataState.error = error || null;
+  }
+
+  // Enregistre une erreur de chargement : état d'erreur + feedback toast.
+  _setDataLoadError(error) {
+    const message = (error && (error.message || (typeof error === 'string' && error)))
+      || 'Erreur de chargement';
+    this._setDataLoadState(false, message);
+    notifyError(message);
+  }
+
+  // Recharge la page (utilisé par le bouton « Réessayer » des états d'erreur).
+  _retryDataLoad() {
+    this.loadData();
+  }
+
+  // Nombre d'éléments de la liste affichée par _renderCards() pour le view courant.
+  _cardsListLength() {
+    if (this.view === 'albums') return this.albums.length;
+    if (this.view === 'people') return this.people.length;
+    if (this.view === 'places') return this.places.length;
+    return 0;
+  }
+
+  // Lie le bouton « Réessayer » d'un état d'erreur au rechargement.
+  _bindDataStateRetry(container) {
+    if (!container) return;
+    container.querySelectorAll('[data-retry], [data-action="retry"]').forEach((btn) => {
+      btn.addEventListener('click', () => this._retryDataLoad());
+    });
+  }
+
   async _loadAlbums() {
-    const result = await listAlbums({ page_size: 200 });
-    this.albums = result.items || [];
+    try {
+      const result = await listAlbums({ page_size: 200 });
+      this.albums = result.items || [];
+    } catch (error) {
+      this._setDataLoadError(error);
+    }
   }
 
   async _loadPeople() {
-    const result = await listPeople();
-    this.people = result.items || [];
+    try {
+      const result = await listPeople();
+      this.people = result.items || [];
+    } catch (error) {
+      this._setDataLoadError(error);
+    }
   }
 
   async _loadPlaces() {
-    const result = await listPlaces();
-    this.places = result.items || [];
+    try {
+      const result = await listPlaces();
+      this.places = result.items || [];
+    } catch (error) {
+      this._setDataLoadError(error);
+    }
   }
 
   async _loadTrash() {
@@ -355,7 +417,7 @@ export class PhotosPage {
                           data-face-unassign="${face.id}" title="Retirer du groupe">✕</button>` : ''}
               </div>
             </div>`).join('')}
-        </div>` : '<p class="empty-message">Aucun visage détecté pour cette personne.</p>'}
+        </div>` : renderEmptyState('Aucun visage détecté pour cette personne.')}
     `;
     this._bindFacesPanelActions(panel);
   }
@@ -462,6 +524,10 @@ export class PhotosPage {
     }
     this._renderGrid();
     await this._loadMore();
+    // Le premier chargement (première page) est terminé : le drapeau de
+    // chargement initial est levé et la grille se re-render (données ou état vide).
+    if (this.dataState.loading) this._setDataLoadState(false, null);
+    this._renderGrid();
   }
 
   // Agrégations Mois/Années : une requête /photos/timeline, aucune photo
@@ -484,7 +550,7 @@ export class PhotosPage {
       this._observeSentinel();
     } catch (error) {
       dbg('loadPeriods ERROR', error && error.message);
-      this._toast(error.message || 'Erreur de chargement', 'error');
+      this._setDataLoadError(error);
     } finally {
       this.loading = false;
     }
@@ -528,13 +594,21 @@ export class PhotosPage {
       this._schedulePolling();
     } catch (error) {
       dbg('loadMore ERROR', error && error.message);
-      this._toast(error.message || 'Erreur de chargement', 'error');
+      if (this.photos.length === 0) {
+        // Chargement initial : état d'erreur visible avec retry.
+        this._setDataLoadError(error);
+      } else {
+        // Chargement progressif : garder les photos affichées, signaler l'erreur.
+        this._setDataLoadState(false, null);
+        notifyError((error && (error.message || (typeof error === 'string' && error))) || 'Erreur de chargement');
+      }
     } finally {
       const stale = seq !== this._loadSeq;
       this.loading = false;
-      if (stale) {
-        // La vue a changé pendant la requête : la réponse a été ignorée et
-        // le chargement de la nouvelle vue a été sauté (loading=true).
+      if (stale && this._isPhotoGalleryView()) {
+        // La vue a changé pendant la requête : relance du chargement de la
+        // vue courante, mais seulement si la nouvelle vue est toujours une
+        // galerie de photos (évite de charger dans une vue non-photo).
         dbg('loadMore stale → relance du chargement de la vue courante');
         this._loadMore();
       }
@@ -545,21 +619,39 @@ export class PhotosPage {
 
   _schedulePolling() {
     this._stopPolling();
-    // L'analyse IA « pending » peut rester en file d'attente des heures (jobs
-    // d'arrière-plan) : elle ne doit pas maintenir un rafraîchissement
-    // permanent de la grille. Seul un traitement réellement en cours
-    // (import / génération de miniatures / analyse lancée) déclenche le poll.
+    // Poll rapide quand un traitement est en cours, sinon rafraîchissement
+    // léger et peu fréquent pour détecter les nouveaux items/états.
+    if (!this._isPhotoGalleryView() || this._isPeriodView()) return;
     const hasPending = this.photos.some(
       (p) => p.status === 'pending'
         || p.status === 'processing'
         || p.analysis_status === 'running',
     );
-    if (!hasPending) return;
+    const delay = hasPending ? 3000 : 30000;
     this.pollHandle = setTimeout(async () => {
+      if (!this._isPhotoGalleryView() || this._isPeriodView()) return;
       try {
-        await this._refreshStatuses();
-      } catch { /* le prochain cycle réessaiera */ }
-    }, 3000);
+        if (hasPending) {
+          await this._refreshStatuses();
+        } else {
+          // Light refresh : vérifier les nouveaux items sans full reset.
+          const result = await listPhotos({ ...this._listParams(), page_size: 1 });
+          const freshItems = result.items || [];
+          const freshIds = new Set(freshItems.map((p) => p.id));
+          const loadedIds = new Set(this.photos.map((p) => p.id));
+          const trulyNew = freshIds.filter((id) => !loadedIds.has(id));
+          if (trulyNew.length > 0) {
+            dbg('schedulePolling -> nouvelle photo detectee, resetGrid');
+            await this._resetGrid();
+          } else {
+            this._schedulePolling();
+          }
+        }
+      } catch {
+        // silencieux : le prochain cycle reessaiera
+        this._schedulePolling();
+      }
+    }, delay);
   }
 
   // Rafraîchit les statuts des photos déjà chargées sans reconstituer la
@@ -1012,6 +1104,18 @@ export class PhotosPage {
     const grid = this.element.querySelector('[data-grid]');
     if (!container || !grid) return;
 
+    // États DataState : erreur de chargement → état d'erreur (avec retry).
+    if (this.dataState.error) {
+      container.innerHTML = renderErrorState(this.dataState.error, 'Réessayer');
+      this._bindDataStateRetry(container);
+      return;
+    }
+    // Indicateur de chargement explicite : initial ou progressif.
+    if ((this.dataState.loading || this.loading) && this._cardsListLength() === 0) {
+      container.innerHTML = renderLoadingState('Chargement…');
+      return;
+    }
+
     if (this.view === 'albums') {
       container.innerHTML = this.albums.length ? `
         <div class="photos-card-grid">
@@ -1032,7 +1136,7 @@ export class PhotosPage {
                   <button type="button" class="btn btn-danger btn-sm" data-delete="${album.id}">Suppr.</button>` : ''}
               </div>
             </div>`).join('')}
-        </div>` : '<p class="empty-message">Aucun album. Créez le premier.</p>';
+        </div>` : renderEmptyState('Aucun album. Créez le premier.');
       container.hidden = Boolean(this.filter);
       grid.hidden = !this.filter;
       container.querySelectorAll('[data-album]').forEach((card) => {
@@ -1084,7 +1188,7 @@ export class PhotosPage {
                   <button type="button" class="btn btn-danger btn-sm" data-delete="${person.id}">Suppr.</button>` : ''}
               </div>
             </div>`).join('')}
-        </div>` : '<p class="empty-message">Aucune personne identifiée.</p>';
+        </div>` : renderEmptyState('Aucune personne identifiée.');
       container.hidden = Boolean(this.filter);
       grid.hidden = !this.filter;
       container.querySelectorAll('[data-person]').forEach((card) => {
@@ -1128,7 +1232,7 @@ export class PhotosPage {
     } else if (this.view === 'places') {
       container.innerHTML = this.places.length
         ? '<div class="photos-places-map" data-places-map></div>'
-        : '<p class="empty-message">Aucun lieu (photos sans GPS).</p>';
+        : renderEmptyState('Aucun lieu (photos sans GPS).');
       container.hidden = Boolean(this.filter);
       grid.hidden = !this.filter;
       if (this.places.length && !this.filter) {
@@ -1447,12 +1551,21 @@ export class PhotosPage {
       return;
     }
     const grid = this.element.querySelector('[data-grid]');
-    const empty = this.element.querySelector('[data-empty]');
     const count = this.element.querySelector('[data-count]');
     if (!grid) return;
     grid.className = 'photos-grid';
+    // États DataState : erreur de chargement → état d'erreur (avec retry).
+    if (this.dataState.error) {
+      grid.innerHTML = renderErrorState(this.dataState.error, 'Réessayer');
+      this._bindDataStateRetry(grid);
+      return;
+    }
+    // Indicateur de chargement explicite : initial ou progressif.
+    if ((this.dataState.loading || this.loading) && this.photos.length === 0) {
+      grid.innerHTML = renderLoadingState('Chargement…');
+      return;
+    }
     if (count) count.textContent = this.photos.length ? `${this.photos.length} photo(s)` : '';
-    if (empty) empty.hidden = this.photos.length > 0 || this.loading;
     const isTrash = this.view === 'trash';
 
     const fragments = [];
@@ -1468,7 +1581,12 @@ export class PhotosPage {
       fragments.push(this._tileHtml(photo, isTrash));
     });
     this._lastDayKey = currentDay;
-    grid.innerHTML = fragments.join('');
+    if (this.photos.length === 0) {
+      // Aucune photo : état vide partagé.
+      grid.innerHTML = renderEmptyState('Aucune photo.');
+    } else {
+      grid.innerHTML = fragments.join('');
+    }
     grid.querySelectorAll('[data-photo]').forEach((tile) => this._bindTile(tile, isTrash));
     this._observeSentinel();
   }
@@ -1477,11 +1595,9 @@ export class PhotosPage {
   // tuiles, sans reconstruire les N tuiles déjà affichées.
   _appendTiles(fromIndex) {
     const grid = this.element.querySelector('[data-grid]');
-    const empty = this.element.querySelector('[data-empty]');
     const count = this.element.querySelector('[data-count]');
     if (!grid) return;
     if (count) count.textContent = this.photos.length ? `${this.photos.length} photo(s)` : '';
-    if (empty) empty.hidden = this.photos.length > 0 || this.loading;
     const isTrash = this.view === 'trash';
     let html = '';
     for (let i = fromIndex; i < this.photos.length; i++) {
@@ -1591,12 +1707,22 @@ export class PhotosPage {
   // Vues Mois / Années : cartes agrégées (couverture + titre + comptage).
   _renderPeriods() {
     const grid = this.element.querySelector('[data-grid]');
-    const empty = this.element.querySelector('[data-empty]');
     const count = this.element.querySelector('[data-count]');
     if (!grid) return;
     grid.className = 'photos-grid photos-grid--periods';
+    // États DataState : erreur de chargement → état d'erreur (avec retry).
+    if (this.dataState.error) {
+      grid.innerHTML = renderErrorState(this.dataState.error, 'Réessayer');
+      this._bindDataStateRetry(grid);
+      return;
+    }
     if (count) count.textContent = this.periodTotal ? `${this.periodTotal} photo(s)` : '';
-    if (empty) empty.hidden = this.periodGroups.length > 0;
+    if (this.periodGroups.length === 0) {
+      // Aucune période : état vide partagé.
+      grid.innerHTML = renderEmptyState('Aucune photo.');
+      this._observeSentinel();
+      return;
+    }
     const isYears = this.timeline === 'years';
     grid.innerHTML = this.periodGroups.map((group) => {
       const label = isYears ? group.key : this._monthLabelFromKey(group.key);

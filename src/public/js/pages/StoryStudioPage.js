@@ -20,6 +20,7 @@ import {
 import { confirmModal } from '../components/Modal.js';
 import { toast } from '../components/Toast.js';
 import { notifyError } from '../utils/uiError.js';
+import { renderLoadingState, renderErrorState } from '../components/DataState.js';
 
 export class StoryStudioPage {
   constructor(router, draftId, onBack = null) {
@@ -57,15 +58,15 @@ export class StoryStudioPage {
     }
 
     if (this.loading) {
-      this.element.innerHTML = `<div class="story-studio-loading">Chargement du Story Studio…</div>`;
+      this.element.innerHTML = `<div class="story-studio-loading">${renderLoadingState('Chargement du Story Studio...')}</div>`;
       return this.element;
     }
 
     if (this.error) {
       this.element.innerHTML = `
         <div class="story-studio-error">
-          <p>${this._escape(this.error)}</p>
-          <button class="btn btn-secondary" data-action="back">Retour</button>
+          ${renderErrorState(this.error)}
+          <div style="margin-top: 12px;"><button class="btn btn-secondary" data-action="back">Retour</button></div>
         </div>`;
       this._bindBack();
       return this.element;
@@ -366,37 +367,71 @@ export class StoryStudioPage {
   }
 
   _renderSlideThumbnail(ctx, design, w, h) {
-    // Fond
-    ctx.fillStyle = design.background?.color || '#000000';
-    ctx.fillRect(0, 0, w, h);
+    const elements = Array.isArray(design?.elements) ? design.elements : [];
+    const imageCache = new Map();
 
-    // Éléments simplifiés
-    const elements = design.elements || [];
-    for (const el of elements) {
-      if (el.type === 'text') {
-        ctx.save();
-        ctx.font = `${Math.max(10, Math.round((el.size || 24) * w / 1080))}px ${el.font || 'Arial'}`;
-        ctx.fillStyle = el.color || '#ffffff';
-        ctx.textAlign = el.align || 'center';
-        ctx.textBaseline = 'middle';
-        const x = (el.x || 0) * w / 1080;
-        const y = (el.y || 0) * h / 1920;
-        ctx.fillText(el.text || '', x, y);
-        ctx.restore();
-      } else if (el.type === 'image' && el.src) {
-        // Ne pas charger l'image pour la thumbnail
-      } else if (el.type === 'sport_stats') {
-        ctx.save();
-        ctx.font = `bold ${Math.max(8, Math.round((el.size || 24) * w / 1080))}px ${el.font || 'Arial'}`;
-        ctx.fillStyle = el.color || '#ffffff';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const x = (el.x || 0) * w / 1080;
-        const y = (el.y || 0) * h / 1920;
-        const text = `${el.value || ''} ${el.unit || ''}`;
-        ctx.fillText(text, x, y);
-        ctx.restore();
+    const draw = () => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = design?.background?.color || '#000000';
+      ctx.fillRect(0, 0, w, h);
+
+      for (const el of elements) {
+        if (el?.type === 'text') {
+          ctx.save();
+          ctx.font = `${Math.max(10, Math.round((el.size || 24) * w / 1080))}px ${el.font || 'Arial'}`;
+          ctx.fillStyle = el.color || '#ffffff';
+          ctx.textAlign = el.align || 'center';
+          ctx.textBaseline = 'middle';
+          const x = (el.x || 0) * w / 1080;
+          const y = (el.y || 0) * h / 1920;
+          ctx.fillText(el.text || '', x, y);
+          ctx.restore();
+        } else if (el?.type === 'image' && el.src) {
+          const img = imageCache.get(el.src);
+          if (img && img.naturalWidth > 0) {
+            const x = ((el.x ?? 0) * w / 1080);
+            const y = ((el.y ?? 0) * h / 1920);
+            const ew = ((el.width ?? 1080) * w / 1080);
+            const eh = ((el.height ?? 1920) * h / 1920);
+            try {
+              ctx.drawImage(img, x, y, ew, eh);
+            } catch {
+              // ignore draw errors (tainted/invalid image)
+            }
+          }
+        } else if (el?.type === 'sport_stats') {
+          ctx.save();
+          ctx.font = `bold ${Math.max(8, Math.round((el.size || 24) * w / 1080))}px ${el.font || 'Arial'}`;
+          ctx.fillStyle = el.color || '#ffffff';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const x = (el.x || 0) * w / 1080;
+          const y = (el.y || 0) * h / 1920;
+          const text = `${el.value || ''} ${el.unit || ''}`.trim();
+          ctx.fillText(text, x, y);
+          ctx.restore();
+        }
       }
+    };
+
+    draw();
+
+    const imageEls = elements.filter((el) => el?.type === 'image' && typeof el.src === 'string' && el.src);
+    if (imageEls.length === 0) return;
+
+    for (const el of imageEls) {
+      if (imageCache.has(el.src)) continue;
+      const img = new Image();
+      img.decoding = 'async';
+      img.loading = 'lazy';
+      img.onload = () => {
+        imageCache.set(el.src, img);
+        draw();
+      };
+      img.onerror = () => {
+        // Keep placeholder/background when image cannot be loaded.
+      };
+      img.src = el.src;
     }
   }
 
@@ -426,43 +461,54 @@ export class StoryStudioPage {
     this.element.innerHTML = '';
     this.element.appendChild(host);
 
-    this.editorView = createStoryEditorView({
-      draft: this.draft,
-      deps: {
-        updateDraft: (id, data) => updateStoryDraft(id, data),
-        updateSlideDesign: (id, slideIndex, design) => updateStorySlideDesign(id, slideIndex, design),
-        renderSlide: (id, slideIndex) => renderStorySlide(id, slideIndex),
-        getRenderJobs: (id) => getStoryRenderJobs(id),
-        validateDraft: (id) => validateStoryDraft(id),
-        publishDraft: (id, data) => publishStoryDraft(id, data),
-        previewDraft: (id) => previewStoryDraft(id),
-        uploadPhotos,
-        photoFileUrl,
-      },
-      callbacks: {
-        onClose: () => this._closeEditor(),
-        onSave: async (draftId, data) => {
-          this.draft = await getStoryDraft(draftId);
+    try {
+      this.editorView = createStoryEditorView({
+        draft: this.draft,
+        deps: {
+          updateDraft: (id, data) => updateStoryDraft(id, data),
+          updateSlideDesign: (id, slideIndex, design) => updateStorySlideDesign(id, slideIndex, design),
+          renderSlide: (id, slideIndex) => renderStorySlide(id, slideIndex),
+          getRenderJobs: (id) => getStoryRenderJobs(id),
+          validateDraft: (id) => validateStoryDraft(id),
+          publishDraft: (id, data) => publishStoryDraft(id, data),
+          previewDraft: (id) => previewStoryDraft(id),
+          uploadPhotos,
+          photoFileUrl,
         },
-        onPublish: async (draftId, data) => {
-          await updateStoryDraft(draftId, data);
-          this.draft = await validateStoryDraft(draftId);
-          this.editorView?.destroy?.();
-          this.editorView = null;
-          this.editorOpen = false;
-          this.render();
+        callbacks: {
+          onClose: () => this._closeEditor(),
+          onSave: async (draftId, data) => {
+            this.draft = await getStoryDraft(draftId);
+          },
+          onPublish: async (draftId, data) => {
+            await updateStoryDraft(draftId, data);
+            this.draft = await validateStoryDraft(draftId);
+            this.editorView?.destroy?.();
+            this.editorView = null;
+            this.editorOpen = false;
+            this.render();
+          },
         },
-      },
-    });
+      });
 
-    this.editorView.mount(host);
-    this.editorOpen = true;
+      this.editorView.mount(host);
+      this.editorOpen = true;
 
-    // Naviguer vers la slide demandée
-    if (startSlideIndex > 0) {
-      setTimeout(() => {
-        if (this.editorView) this.editorView._switchSlide(startSlideIndex);
-      }, 100);
+      // Naviguer vers la slide demand?e
+      if (startSlideIndex > 0) {
+        setTimeout(() => {
+          if (this.editorView) this.editorView._switchSlide(startSlideIndex);
+        }, 100);
+      }
+    } catch (error) {
+      console.error('[StoryStudio] editor mount failed:', error);
+      if (this.editorView) {
+        try { this.editorView.destroy?.(); } catch (_) { /* ignore */ }
+      }
+      this.editorView = null;
+      this.editorOpen = false;
+      this.error = error?.data?.detail || error?.message || "Impossible d'ouvrir l'?diteur Story.";
+      this.render();
     }
   }
 

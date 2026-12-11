@@ -1,6 +1,7 @@
 import { getDomotiqueDashboard } from '../services/domotiqueApi.js?v=3';
 import { listSurveillanceCameras } from '../services/surveillanceApi.js';
 import { escapeHtml, num, relativeTime } from './domotique/domotiqueShared.js';
+import { renderLoadingState } from '../components/DataState.js';
 
 export class DomotiqueDashboardPage {
   constructor(router) {
@@ -40,7 +41,7 @@ export class DomotiqueDashboardPage {
       this.element.className = 'page-content';
     }
     if (this.loading) {
-      this.element.innerHTML = `<div class="card"><div class="card-body">Chargement...</div></div>`;
+      this.element.innerHTML = renderLoadingState('Chargement du tableau de bord domotique...');
       return this.element;
     }
     if (this.error) {

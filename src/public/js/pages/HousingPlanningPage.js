@@ -73,6 +73,7 @@ export class HousingPlanningPage {
     this.selectedEntry = null;
     this.dragState = null;
     this.modalState = null;
+    this._boundDocumentMouseup = null;
     this._cleanup = [];
   }
 
@@ -339,8 +340,24 @@ export class HousingPlanningPage {
     return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
   }
 
+  _removeDocumentMouseup() {
+    if (this._boundDocumentMouseup) {
+      document.removeEventListener('mouseup', this._boundDocumentMouseup);
+      this._boundDocumentMouseup = null;
+    }
+  }
+
+  _resetDragState() {
+    this.dragState = null;
+    if (this.element) {
+      this.element.querySelectorAll('.planning-cell--selected').forEach(c => c.classList.remove('planning-cell--selected'));
+      this.element.querySelectorAll('.planning-cell--drag').forEach(c => c.classList.remove('planning-cell--drag'));
+    }
+  }
+
   _bindGridEvents() {
     if (!this.element) return;
+    this._resetDragState();
 
     this.element.querySelectorAll('.planning-cell').forEach(cell => {
       cell.addEventListener('mousedown', (e) => {
@@ -364,13 +381,14 @@ export class HousingPlanningPage {
       });
     });
 
-    document.addEventListener('mouseup', () => {
+    this._removeDocumentMouseup();
+    this._boundDocumentMouseup = () => {
       if (this.dragState) {
         this._onDragEnd();
-        this.dragState = null;
-        this.element.querySelectorAll('.planning-cell--selected').forEach(c => c.classList.remove('planning-cell--selected'));
+        this._resetDragState();
       }
-    });
+    };
+    document.addEventListener('mouseup', this._boundDocumentMouseup);
 
     this.element.querySelectorAll('.planning-block').forEach(el => {
       el.addEventListener('click', (e) => {
@@ -547,7 +565,10 @@ export class HousingPlanningPage {
       if (e.target === overlay) this._closeModal();
     });
     this._currentModal = overlay;
-    this._bindModalEvents(overlay);
+    void Promise.resolve(this._bindModalEvents(overlay)).catch((error) => {
+      console.error('Erreur liaison modale planning:', error);
+      notifyError(error, 'Erreur lors de l\'ouverture de la fenêtre');
+    });
   }
 
   _closeModal() {
@@ -555,6 +576,17 @@ export class HousingPlanningPage {
       this._currentModal.remove();
       this._currentModal = null;
     }
+  }
+
+  openCleaningModal(entry) {
+    if (!entry || typeof this._openModal !== 'function' || typeof this._buildCleaningModal !== 'function') return false;
+    this._openModal(this._buildCleaningModal(entry));
+    if (typeof this._loadCleaningVolunteers !== 'function' || !this._currentModal) return true;
+    void Promise.resolve(this._loadCleaningVolunteers(this._currentModal, entry)).catch((error) => {
+      console.error('Erreur chargement volontaires ménage:', error);
+      notifyError(error, 'Erreur lors du chargement des volontaires');
+    });
+    return true;
   }
 
   _showOccupantCreateModal(occupancyOverlay, index) {
@@ -1383,9 +1415,17 @@ export class HousingPlanningPage {
     const manageCleaningBtn = overlay.querySelector('[data-action="manage-cleaning"]');
     if (manageCleaningBtn) {
       manageCleaningBtn.addEventListener('click', () => {
-        this._closeModal();
-        this._openModal(this._buildCleaningModal(this.selectedEntry));
-        this._loadCleaningVolunteers(this._currentModal, this.selectedEntry);
+        try {
+          this._closeModal();
+          this._openModal(this._buildCleaningModal(this.selectedEntry));
+          void Promise.resolve(this._loadCleaningVolunteers(this._currentModal, this.selectedEntry)).catch((error) => {
+            console.error('Erreur chargement volontaires ménage:', error);
+            notifyError(error, 'Erreur lors du chargement des volontaires');
+          });
+        } catch (error) {
+          console.error('Erreur ouverture modale ménage:', error);
+          notifyError(error, 'Erreur lors de l\'ouverture du ménage');
+        }
       });
     }
 
@@ -1797,6 +1837,8 @@ export class HousingPlanningPage {
   destroy() {
     this._cleanup.forEach(fn => fn());
     this._cleanup = [];
+    this._removeDocumentMouseup();
+    this._resetDragState();
     this._closeModal();
     if (this.element) this.element.remove();
     this.element = null;

@@ -1,6 +1,12 @@
 import { authStore } from '../stores/auth.js';
 import { notifyError } from '../utils/uiError.js';
 import {
+  renderEmptyState,
+  renderErrorState,
+  renderLoadingState,
+} from '../components/DataState.js';
+import { toast } from '../components/Toast.js';
+import {
   getAgendaGroups,
   getAgendaSettings,
   updateAgendaSettings,
@@ -25,6 +31,7 @@ export class AgendaSettingsPage {
     this.groupIds = [];
     this.message = '';
     this.error = null;
+    this.loading = true;
   }
 
   get canManage() {
@@ -32,15 +39,23 @@ export class AgendaSettingsPage {
   }
 
   async initialize() {
-    if (!this.canManage) return;
+    if (!this.canManage) {
+      this.loading = false;
+      this.renderState();
+      return;
+    }
     this.error = null;
     this.message = '';
+    this.loading = true;
+    this.renderState();
     try {
       const settings = await getAgendaSettings();
       this.groupIds = settings?.planning_group_ids || [];
     } catch (error) {
       notifyError(error, 'Erreur chargement des paramètres agenda');
       this.error = error;
+      this.loading = false;
+      this.renderState();
       return;
     }
     try {
@@ -49,6 +64,8 @@ export class AgendaSettingsPage {
         notifyError(new Error('Réponse inattendue du serveur pour la liste des groupes.'), 'Erreur chargement des groupes agenda');
         this.error = new Error('Réponse inattendue du serveur pour la liste des groupes.');
         this.groups = [];
+        this.loading = false;
+        this.renderState();
         return;
       }
       this.groups = groupsResponse.groups;
@@ -56,7 +73,10 @@ export class AgendaSettingsPage {
       notifyError(error, 'Erreur chargement des groupes agenda');
       this.error = error;
       this.groups = [];
+    } finally {
+      this.loading = false;
     }
+    this.renderState();
   }
 
   render() {
@@ -93,20 +113,26 @@ export class AgendaSettingsPage {
     if (!this.canManage) {
       return `
         <div class="card">
-          <div class="card-body agenda-empty">
-            <h2>Accès refusé</h2>
-            <p>La permission « agenda.settings » est requise pour configurer l’agenda.</p>
+          <div class="card-body">
+            ${renderErrorState('Accès refusé : la permission « agenda.settings » est requise pour configurer l’agenda.')}
+          </div>
+        </div>`;
+    }
+
+    if (this.loading) {
+      return `
+        <div class="card">
+          <div class="card-body">
+            ${renderLoadingState('Chargement des paramètres…')}
           </div>
         </div>`;
     }
 
     if (this.error) {
       return `
-        <div class="card" role="alert">
-          <div class="card-body agenda-empty">
-            <h2>Impossible de charger les paramètres</h2>
-            <p>${escapeHtml(this.error.message || 'Erreur inconnue')}</p>
-            <button class="btn btn-primary" data-action="retry">Réessayer</button>
+        <div class="card">
+          <div class="card-body">
+            ${renderErrorState(this.error.message || 'Impossible de charger les paramètres', 'Réessayer')}
           </div>
         </div>`;
     }
@@ -121,7 +147,7 @@ export class AgendaSettingsPage {
               <span class="agenda-room-meta">${escapeHtml(GROUP_SOURCE_LABELS[group.source] || group.source)} · ${group.user_count} membre${group.user_count > 1 ? 's' : ''}</span>
             </span>
           </label>`).join('')
-      : '<p class="agenda-none">Aucun groupe disponible.</p>';
+      : renderEmptyState('Aucun groupe disponible dans l’annuaire.');
 
     return `
       <section class="card agenda-section">
@@ -163,9 +189,12 @@ export class AgendaSettingsPage {
       try {
         const settings = await updateAgendaSettings(groupIds);
         this.groupIds = settings?.planning_group_ids || groupIds;
+        this.error = null;
         this.message = 'Paramètres enregistrés.';
+        toast.show('Paramètres enregistrés', 'success');
       } catch (error) {
-        this.message = error.message || 'Échec de l’enregistrement.';
+        this.message = '';
+        notifyError(error, 'Échec de l’enregistrement des paramètres agenda');
       } finally {
         if (submit) submit.disabled = false;
       }

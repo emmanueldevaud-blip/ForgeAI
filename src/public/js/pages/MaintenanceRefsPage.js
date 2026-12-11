@@ -1,5 +1,9 @@
+import { authStore } from '../stores/auth.js';
 import { listEquipmentTypes } from '../services/equipmentApi.js';
 import { notifyError } from '../utils/uiError.js';
+import { renderLoadingState, renderErrorState, renderEmptyState } from '../components/DataState.js';
+
+function escapeHtml(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 export class MaintenanceRefsPage {
   constructor(router) {
@@ -8,6 +12,8 @@ export class MaintenanceRefsPage {
     this.equipmentTypes = [];
     this.loading = false;
     this.error = null;
+    this._hasLoaded = false;
+    this._loadSeq = 0;
   }
 
   async initialize() {
@@ -27,27 +33,37 @@ export class MaintenanceRefsPage {
   }
 
   async loadData() {
+    const seq = ++this._loadSeq;
     this.loading = true;
+    this.error = null;
     this._renderTypes();
-    await this._loadEquipmentTypes();
-    this.loading = false;
-    this._renderTypes();
+    try {
+      await this._loadEquipmentTypes();
+    } finally {
+      // Ne jamais laisser loading=true bloqué en cas d'exception inattendue.
+      if (seq === this._loadSeq) {
+        this.loading = false;
+        this._hasLoaded = true;
+        this._renderTypes();
+      }
+    }
   }
 
   _renderTypes() {
     if (!this.element) return;
     const container = this.element.querySelector('[data-types-list]');
     if (!container) return;
-    if (this.loading) {
-      container.innerHTML = '<div class="data-state data-state--loading"><div class="spinner"></div><p>Chargement des référentiels...</p></div>';
+    if (this.loading || !this._hasLoaded) {
+      container.innerHTML = renderLoadingState('Chargement des référentiels…');
       return;
     }
     if (this.error) {
-      container.innerHTML = `<div class="data-state data-state--error"><p>${this.error}</p></div>`;
+      container.innerHTML = renderErrorState(this.error, 'Réessayer');
+      container.querySelector('[data-action="retry"]')?.addEventListener('click', () => { void this.loadData(); });
       return;
     }
     if (this.equipmentTypes.length === 0) {
-      container.innerHTML = '<p class="empty-message">Aucun type d\'équipement</p>';
+      container.innerHTML = renderEmptyState('Aucun type d\'équipement');
       return;
     }
     container.innerHTML = `
@@ -63,9 +79,9 @@ export class MaintenanceRefsPage {
         <tbody>
           ${this.equipmentTypes.map(t => `
             <tr>
-              <td><code>${t.code || '-'}</code></td>
-              <td>${t.name}</td>
-              <td>${t.description || '-'}</td>
+              <td><code>${escapeHtml(t.code || '-')}</code></td>
+              <td>${escapeHtml(t.name || '-')}</td>
+              <td>${escapeHtml(t.description || '-')}</td>
               <td><span class="status-badge status-${t.is_active ? 'active' : 'inactive'}">${t.is_active ? 'Actif' : 'Inactif'}</span></td>
             </tr>
           `).join('')}
@@ -77,6 +93,7 @@ export class MaintenanceRefsPage {
   render() {
     this.element = document.createElement('div');
     this.element.className = 'page-content maintenance-page';
+    const canManage = authStore.hasPermission('maintenance.manage_referentials');
     this.element.innerHTML = `
       <div class="page-header">
         <div class="page-header-left">
@@ -87,10 +104,12 @@ export class MaintenanceRefsPage {
 
       <div class="refs-section">
         <h3>Types d’équipements</h3>
-        <p class="section-desc">Les types d’équipements sont gérés dans le module Équipements. <a href="/equipment/refs">Gérer les types</a></p>
+        <p class="section-desc">Les types d’équipements sont gérés dans le module Équipements. ${canManage ? '<a href="/equipment/refs">Gérer les types</a>' : ''}</p>
         <div data-types-list></div>
       </div>
     `;
+    // État initial immédiat (chargement puis données) pour éviter une zone blanche au retour.
+    this._renderTypes();
     return this.element;
   }
 

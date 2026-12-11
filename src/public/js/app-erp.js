@@ -9,6 +9,15 @@ import { createAdministrationPage } from './pages/AdministrationPage.js?v=6';
 import { createBuildingsPage } from './pages/BuildingsPage.js?v=5';
 import { createIntendanceExpensesPage } from './pages/IntendanceExpensesPage.js?v=8';
 import { createIntendanceDashboardPage } from './pages/IntendanceDashboardPage.js?v=1';
+import { createChiffrageProjectsPage } from './pages/ChiffrageProjectsPage.js?v=1';
+import { createChiffrageProjectDetailPage } from './pages/ChiffrageProjectDetailPage.js?v=1';
+import { createChiffrageImportsPage } from './pages/ChiffrageImportsPage.js?v=1';
+import { createChiffrageNomenclaturePage } from './pages/ChiffrageNomenclaturePage.js?v=1';
+import { createChiffrageVersionDetailPage } from './pages/ChiffrageVersionDetailPage.js?v=1';
+import { createChiffrageComparisonPage } from './pages/ChiffrageComparisonPage.js?v=1';
+import { createChiffrageStandardsPage } from './pages/ChiffrageStandardsPage.js?v=1';
+import { createChiffrageReferencesPage } from './pages/ChiffrageReferencesPage.js?v=1';
+import { createChiffrageAnalyticsPage } from './pages/ChiffrageAnalyticsPage.js?v=1';
 import { createBuildingRefsPage } from './pages/BuildingRefsPage.js';
 import { createEquipmentPage } from './pages/EquipmentPage.js?v=2';
 import { createEquipmentRefsPage } from './pages/EquipmentRefsPage.js';
@@ -241,6 +250,40 @@ async function initializeApp() {
     .addRoute('/buildings', async (route) => {
       await showBuildingsPage(route);
     }, { requiresAuth: true, permissions: ['building.view'], module: ['buildings', 'gestion_bureaux'] })
+    .addRoute('/chiffrage', async () => {
+      await router.navigate('/chiffrage/projects', { replace: true });
+    }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })
+    .addRoute('/chiffrage/projects', async (route) => {
+      await showChiffrageProjectsPage(route);
+    }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })
+    .addRoute('/chiffrage/projects/:id', async (route) => {
+      await showChiffrageProjectDetailPage(route);
+    }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })
+    .addRoute('/chiffrage/imports', async (route) => {
+      await showChiffrageImportsPage(route);
+    }, { requiresAuth: true, permissions: ['chiffrage.import'], module: 'quoting' })
+    .addRoute('/chiffrage/nomenclature', async (route) => {
+      await showChiffrageNomenclaturePage(route);
+    }, { requiresAuth: true, permissions: ['chiffrage.referential.view'], module: 'quoting' })
+    .addRoute('/chiffrage/versions/:id', async (route) => {
+      await showChiffrageVersionDetailPage(route);
+    }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })
+    .addRoute('/chiffrage/comparaison', async (route) => {
+      await showChiffrageComparisonPage(route);
+    }, { requiresAuth: true, permissions: ['chiffrage.compare'], module: 'quoting' })
+    .addRoute('/chiffrage/standards', async (route) => {
+      await showChiffrageStandardsPage(route);
+    }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })
+    .addRoute('/chiffrage/references', async (route) => {
+      await showChiffrageReferencesPage(route);
+    }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })
+
+    .addRoute('/chiffrage/analyse', async (route) => {
+      await showChiffrageAnalyticsPage(route);
+    }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })
+    .addRoute('/quoting', async () => {
+      await router.navigate('/chiffrage/projects', { replace: true });
+    }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })
     .addRoute('/intendance/expenses', async () => {
       if (!appShell) return;
       const page = createIntendanceExpensesPage();
@@ -840,6 +883,124 @@ async function ensureIntendanceDashboardPage() {
   }
   if (intendanceDashboardPage.initialize) await intendanceDashboardPage.initialize();
   return intendanceDashboardPage;
+}
+
+let chiffrageProjectsPage = null;
+let chiffrageProjectDetailPage = null;
+let chiffrageImportsPage = null;
+let chiffrageNomenclaturePage = null;
+let chiffrageVersionDetailPage = null;
+let chiffrageComparisonPage = null;
+let chiffrageStandardsPage = null;
+let chiffrageReferencesPage = null;
+let chiffrageAnalyticsPage = null;
+
+async function showChiffrageProjectsPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    chiffrageProjectsPage = createChiffrageProjectsPage();
+    appShell.showContent(await chiffrageProjectsPage.render(route));
+  } catch (error) {
+    console.error('Erreur affichage Chiffrage projets:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showChiffrageProjectDetailPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    chiffrageProjectDetailPage = createChiffrageProjectDetailPage();
+    appShell.showContent(await chiffrageProjectDetailPage.render(route));
+  } catch (error) {
+    console.error('Erreur affichage Chiffrage projet:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showChiffrageImportsPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    chiffrageImportsPage = createChiffrageImportsPage();
+    appShell.showContent(await chiffrageImportsPage.render(route));
+  } catch (error) {
+    console.error('Erreur affichage Chiffrage imports:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showChiffrageNomenclaturePage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    chiffrageNomenclaturePage = createChiffrageNomenclaturePage();
+    appShell.showContent(await chiffrageNomenclaturePage.render(route));
+  } catch (error) {
+    console.error('Erreur affichage Chiffrage nomenclature:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showChiffrageVersionDetailPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    chiffrageVersionDetailPage = createChiffrageVersionDetailPage();
+    appShell.showContent(await chiffrageVersionDetailPage.render(route));
+  } catch (error) {
+    console.error('Erreur affichage Chiffrage version:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showChiffrageComparisonPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    chiffrageComparisonPage = createChiffrageComparisonPage();
+    appShell.showContent(await chiffrageComparisonPage.render(route));
+  } catch (error) {
+    console.error('Erreur affichage Chiffrage comparaison:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showChiffrageStandardsPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    chiffrageStandardsPage = createChiffrageStandardsPage();
+    appShell.showContent(await chiffrageStandardsPage.render(route));
+  } catch (error) {
+    console.error('Erreur affichage Chiffrage standards:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showChiffrageReferencesPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    chiffrageReferencesPage = createChiffrageReferencesPage();
+    appShell.showContent(await chiffrageReferencesPage.render(route));
+  } catch (error) {
+    console.error('Erreur affichage Chiffrage references:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showChiffrageAnalyticsPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    chiffrageAnalyticsPage = createChiffrageAnalyticsPage();
+    appShell.showContent(await chiffrageAnalyticsPage.render(route));
+  } catch (error) {
+    console.error('Erreur affichage Chiffrage analytics:', error);
+    appShell.showError(error);
+  }
 }
 
 async function showIntendanceDashboardPage(route) {

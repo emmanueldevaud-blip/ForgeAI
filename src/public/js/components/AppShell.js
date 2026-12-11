@@ -1,4 +1,4 @@
-import { Sidebar } from './Sidebar.js?v=2';
+﻿import { Sidebar } from './Sidebar.js?v=2';
 import { Header } from './Header.js?v=4';
 import { MainContent } from './MainContent.js';
 import { MobileSidebar } from './MobileSidebar.js?v=3';
@@ -151,18 +151,19 @@ export class AppShell {
   _getModuleNameFromRoute(path) {
     const modules = {
       dashboard: 'Tableau de bord',
-      buildings: 'Bâtiments',
-      equipment: 'Équipements',
-      housing: 'Hébergements',
+      buildings: 'BÃ¢timents',
+      equipment: 'Ã‰quipements',
+      housing: 'HÃ©bergements',
       agenda: 'Agenda',
       sport: 'Sport',
       domotique: 'Domotique',
       maintenance: 'Maintenance',
       cleaning: 'Nettoyage',
       people: 'Personnes',
-      studies: 'Études',
-      surveys: 'Métrés',
+      studies: 'Ã‰tudes',
+      surveys: 'MÃ©trÃ©s',
       quoting: 'Chiffrage',
+      chiffrage: 'Chiffrage',
       inventory: 'Stocks',
       purchasing: 'Achats',
       suppliers: 'Fournisseurs',
@@ -185,18 +186,19 @@ export class AppShell {
       currentPath += '/' + part;
       if (i === parts.length - 1) return;
       const modules = {
-        buildings: 'Bâtiments',
-        equipment: 'Équipements',
-        housing: 'Hébergements',
+        buildings: 'BÃ¢timents',
+        equipment: 'Ã‰quipements',
+        housing: 'HÃ©bergements',
         agenda: 'Agenda',
         sport: 'Sport',
         domotique: 'Domotique',
         maintenance: 'Maintenance',
         cleaning: 'Nettoyage',
         people: 'Personnes',
-        studies: 'Études',
-        surveys: 'Métrés',
+        studies: 'Ã‰tudes',
+        surveys: 'MÃ©trÃ©s',
         quoting: 'Chiffrage',
+      chiffrage: 'Chiffrage',
         inventory: 'Stocks',
         purchasing: 'Achats',
         suppliers: 'Fournisseurs',
@@ -235,12 +237,12 @@ export class AppShell {
 
     // Fallback: quelques routes communes
     const fallbacks = [
-      { k: ['photo', 'photos', 'média', 'media'], path: '/photos' },
+      { k: ['photo', 'photos', 'mÃ©dia', 'media'], path: '/photos' },
       { k: ['publier', 'publisher', 'publication', 'story', 'reel'], path: '/publisher' },
       { k: ['calendrier', 'community', 'cm'], path: '/community-manager/calendar' },
-      { k: ['sport', 'garmin', 'activité'], path: '/sport' },
+      { k: ['sport', 'garmin', 'activitÃ©'], path: '/sport' },
       { k: ['utilisateur', 'users'], path: '/administration/users' },
-      { k: ['paramètre', 'settings', 'réglage'], path: '/settings' },
+      { k: ['paramÃ¨tre', 'settings', 'rÃ©glage'], path: '/settings' },
     ];
     const fb = fallbacks.find((f) => f.k.some((k) => q.includes(k) || k.includes(q)));
     if (fb) this.router.navigate(fb.path);
@@ -299,3 +301,4 @@ export class AppShell {
     window.removeEventListener('resize', this._handleResize.bind(this));
   }
 }
+

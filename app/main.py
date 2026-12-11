@@ -14,6 +14,7 @@ from app.api import (
     audit,
     auth,
     buildings,
+    chiffrage,
     community_manager,
     dashboard,
     development,
@@ -178,6 +179,7 @@ app.include_router(photos.public_router)
 app.include_router(photos.router)
 app.include_router(ai.router)
 app.include_router(intendance.router)
+app.include_router(chiffrage.router)
 app.include_router(community_manager.router)
 app.include_router(community_manager.sport_router)
 app.include_router(meta_analytics.router)

@@ -1,24 +1,25 @@
-const PERMISSION_MODULE_LABELS = {
+﻿const PERMISSION_MODULE_LABELS = {
   ad: 'Active Directory',
   admin: 'Administration',
   administration: 'Administratif',
   agenda: 'Agenda',
   ai: 'Assistant IA',
-  audit: 'Journal d’audit',
-  building: 'Bâtiments',
-  buildings: 'Bâtiments',
+  audit: 'Journal dâ€™audit',
+  building: 'BÃ¢timents',
+  buildings: 'BÃ¢timents',
+  chiffrage: 'Chiffrage',
   dashboard: 'Tableau de bord',
   documents: 'Documents',
   domotique: 'Domotique',
-  equipment: 'Équipements',
+  equipment: 'Ã‰quipements',
   groups: 'Groupes',
-  housing: 'Hébergements',
+  housing: 'HÃ©bergements',
   maintenance: 'Maintenance',
   module: 'Modules',
   modules: 'Modules',
-  rbac: 'Rôles & permissions',
-  roles: 'Rôles',
-  settings: 'Paramètres',
+  rbac: 'RÃ´les & permissions',
+  roles: 'RÃ´les',
+  settings: 'ParamÃ¨tres',
   sport: 'Sport',
   users: 'Utilisateurs',
   volunteers: 'Volontaires',
@@ -45,6 +46,7 @@ const MODULE_ENTRY_PERMISSIONS = new Set([
   'people.view',
   'purchasing.view',
   'quoting.view',
+  'chiffrage.view',
   'reports.view',
   'sport.access',
   'studies.view',
@@ -108,7 +110,7 @@ export class UserForm {
       <div class="multiselect" data-field="groups">
         <div class="multiselect-control" data-action="toggle-dropdown">
           <div class="multiselect-tags">
-            ${tagsHtml || '<span class="multiselect-placeholder">Sélectionner des groupes...</span>'}
+            ${tagsHtml || '<span class="multiselect-placeholder">SÃ©lectionner des groupes...</span>'}
           </div>
           <svg class="multiselect-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
         </div>
@@ -126,7 +128,7 @@ export class UserForm {
 
   _getAssignedRolesHtml() {
     if (!this.userRoles || this.userRoles.length === 0) {
-      return '<p class="form-hint">Aucun rôle assigné</p>';
+      return '<p class="form-hint">Aucun rÃ´le assignÃ©</p>';
     }
 
     return this.userRoles.map(r => `
@@ -140,7 +142,7 @@ export class UserForm {
           class="action-btn"
           data-action="remove-role"
           data-role-id="${r.id}"
-          aria-label="Retirer le rôle ${this._escapeHtml(r.name)}">
+          aria-label="Retirer le rÃ´le ${this._escapeHtml(r.name)}">
 
           <svg
             width="14"
@@ -180,7 +182,7 @@ export class UserForm {
     );
 
     if (available.length === 0) {
-      return '<p class="form-hint">Tous les rôles sont déjà assignés</p>';
+      return '<p class="form-hint">Tous les rÃ´les sont dÃ©jÃ  assignÃ©s</p>';
     }
 
     return available.map(r => `
@@ -209,7 +211,7 @@ export class UserForm {
       this.mode === 'create-group'
         ? 'groupe'
         : this.mode === 'create-role'
-        ? 'rôle'
+        ? 'rÃ´le'
         : this.mode === 'create-permission'
         ? 'permission'
         : 'utilisateur';
@@ -218,7 +220,7 @@ export class UserForm {
       this.mode === 'create-group'
         ? 'Nom du groupe'
         : this.mode === 'create-role'
-        ? 'Nom du rôle'
+        ? 'Nom du rÃ´le'
         : this.mode === 'create-permission'
         ? 'Code de la permission'
         : "Nom d'utilisateur";
@@ -236,7 +238,7 @@ export class UserForm {
       this.mode === 'create-group'
         ? 'Nom du groupe'
         : this.mode === 'create-role'
-        ? 'Nom du rôle'
+        ? 'Nom du rÃ´le'
         : this.mode === 'create-permission'
         ? 'Code (ex: users.view)'
         : "Nom d'utilisateur";
@@ -335,7 +337,7 @@ export class UserForm {
             name="module">
 
             <option value="">
-              -- Sélectionner --
+              -- SÃ©lectionner --
             </option>
 
             <option value="rbac">
@@ -355,7 +357,7 @@ export class UserForm {
             </option>
 
             <option value="settings">
-              Paramètres
+              ParamÃ¨tres
             </option>
 
             <option value="dashboard">
@@ -373,8 +375,8 @@ export class UserForm {
        * Pas de case "Administrateur"
        * Pas de case "Actif"
        *
-       * Le rôle détermine les permissions.
-       * Le statut actif est géré ailleurs.
+       * Le rÃ´le dÃ©termine les permissions.
+       * Le statut actif est gÃ©rÃ© ailleurs.
        */
       fieldsHtml += `
         <div class="form-group">
@@ -397,7 +399,7 @@ export class UserForm {
         <div class="form-group">
 
           <label for="phone">
-            Téléphone
+            TÃ©lÃ©phone
           </label>
 
           <input
@@ -412,7 +414,7 @@ export class UserForm {
         <div class="form-group">
 
           <label for="first_name">
-            Prénom
+            PrÃ©nom
           </label>
 
           <input
@@ -458,7 +460,7 @@ export class UserForm {
               autocomplete="new-password">
 
             <p class="form-hint">
-              Minimum 8 caractères
+              Minimum 8 caractÃ¨res
             </p>
 
           </div>
@@ -484,7 +486,7 @@ export class UserForm {
         <div class="form-group">
 
           <label for="role">
-            Rôle
+            RÃ´le
             <span class="required">*</span>
           </label>
 
@@ -494,7 +496,7 @@ export class UserForm {
             required>
 
             <option value="">
-              Sélectionner un rôle
+              SÃ©lectionner un rÃ´le
             </option>
 
             ${this._getRoleOptions()}
@@ -579,12 +581,12 @@ export class UserForm {
         <div class="form-group">
           <label for="module">Module</label>
           <select id="module" name="module">
-            <option value="">-- Sélectionner --</option>
+            <option value="">-- SÃ©lectionner --</option>
             <option value="rbac">RBAC</option>
             <option value="module">Module</option>
             <option value="ad">Active Directory</option>
             <option value="audit">Audit</option>
-            <option value="settings">Paramètres</option>
+            <option value="settings">ParamÃ¨tres</option>
             <option value="dashboard">Tableau de bord</option>
           </select>
         </div>
@@ -601,7 +603,7 @@ export class UserForm {
             name="username"
             value="${this._escapeHtml(this.user?.username || '')}"
             disabled>
-          <p class="form-hint">Le nom d'utilisateur ne peut pas être modifié</p>
+          <p class="form-hint">Le nom d'utilisateur ne peut pas Ãªtre modifiÃ©</p>
         </div>
         <div class="form-group">
           <label for="email">Email <span class="required">*</span></label>
@@ -616,7 +618,7 @@ export class UserForm {
       </div>
       <div class="form-row">
         <div class="form-group">
-          <label for="first_name">Prénom</label>
+          <label for="first_name">PrÃ©nom</label>
           <input
             type="text"
             id="first_name"
@@ -636,7 +638,7 @@ export class UserForm {
       </div>
       <div class="form-row">
         <div class="form-group">
-          <label for="phone">Téléphone</label>
+          <label for="phone">TÃ©lÃ©phone</label>
           <input
             type="tel"
             id="phone"
@@ -650,7 +652,7 @@ export class UserForm {
       <div class="form-group">
         <label>Groupes locaux</label>
         ${this._getGroupSelectHtml()}
-        <p class="form-hint">Assignez cet utilisateur à des groupes locaux uniquement</p>
+        <p class="form-hint">Assignez cet utilisateur Ã  des groupes locaux uniquement</p>
       </div>
       ` : ''}
     `;
@@ -693,7 +695,7 @@ export class UserForm {
         <div>
 
           <strong>
-            Réinitialisation du mot de passe
+            RÃ©initialisation du mot de passe
           </strong>
 
           <p>
@@ -728,7 +730,7 @@ export class UserForm {
             autocomplete="new-password">
 
           <p class="form-hint">
-            Minimum 8 caractères
+            Minimum 8 caractÃ¨res
           </p>
 
         </div>
@@ -790,12 +792,12 @@ export class UserForm {
         <div>
 
           <strong>
-            Gestion des rôles pour
+            Gestion des rÃ´les pour
             ${this._escapeHtml(this.user?.name || this.user?.username || '')}
           </strong>
 
           <p>
-            Les rôles assignés déterminent les permissions de l'utilisateur.
+            Les rÃ´les assignÃ©s dÃ©terminent les permissions de l'utilisateur.
           </p>
 
         </div>
@@ -805,7 +807,7 @@ export class UserForm {
       <div class="form-group">
 
         <label>
-          Rôles assignés
+          RÃ´les assignÃ©s
         </label>
 
         <div
@@ -821,7 +823,7 @@ export class UserForm {
       <div class="form-group">
 
         <label>
-          Rôles disponibles
+          RÃ´les disponibles
         </label>
 
         <div
@@ -896,7 +898,7 @@ export class UserForm {
 
     const modules = {};
     permissions.forEach(p => {
-      const mod = p.module || 'Non assigné';
+      const mod = p.module || 'Non assignÃ©';
       if (!modules[mod]) modules[mod] = [];
       modules[mod].push(p);
     });
@@ -915,7 +917,7 @@ export class UserForm {
             Gestion des permissions pour ${this._escapeHtml(roleName)}
           </strong>
           <p>
-            ${rolePermissions.length} permission(s) assignée(s) sur ${permissions.length} disponible(s).
+            ${rolePermissions.length} permission(s) assignÃ©e(s) sur ${permissions.length} disponible(s).
           </p>
         </div>
       </div>
@@ -924,7 +926,7 @@ export class UserForm {
         <input
           type="search"
           class="multiselect-search-input"
-          placeholder="Rechercher une permission (nom ou code)…"
+          placeholder="Rechercher une permission (nom ou code)â€¦"
           data-permission-search
           autocomplete="off">
       </div>
@@ -948,7 +950,7 @@ export class UserForm {
         </div>
       </div>
 
-      <p class="text-muted" data-permission-empty hidden>Aucune permission ne correspond à votre recherche.</p>
+      <p class="text-muted" data-permission-empty hidden>Aucune permission ne correspond Ã  votre recherche.</p>
 
       <div class="form-group" data-permissions-list>
     `;
@@ -996,7 +998,7 @@ export class UserForm {
             <span>
               <span class="permission-code">${this._escapeHtml(p.code)}</span>
               <span class="permission-name">${this._escapeHtml(p.name || '')}</span>
-              ${isEntry ? '<span class="permission-entry-badge">accès module</span>' : ''}
+              ${isEntry ? '<span class="permission-entry-badge">accÃ¨s module</span>' : ''}
             </span>
           </label>
         `;
@@ -1137,10 +1139,10 @@ export class UserForm {
             ${this.submitting ? 'disabled' : ''}>
             <span class="btn-text">
               ${isResetPassword
-                ? 'Réinitialiser'
+                ? 'RÃ©initialiser'
                 : this.mode.startsWith('edit')
                 ? 'Enregistrer'
-                : 'Créer'}
+                : 'CrÃ©er'}
             </span>
             <span class="btn-loading">
               <div class="spinner"></div>
@@ -1315,8 +1317,8 @@ export class UserForm {
          * Pas de is_admin
          * Pas de is_active
          *
-         * Le backend gère le statut par défaut
-         * et le rôle gère les permissions.
+         * Le backend gÃ¨re le statut par dÃ©faut
+         * et le rÃ´le gÃ¨re les permissions.
          */
         data.source = 'local';
 
@@ -1334,7 +1336,7 @@ export class UserForm {
           data.password.length < 8
         ) {
           this.showError(
-            'Le mot de passe doit contenir au moins 8 caractères'
+            'Le mot de passe doit contenir au moins 8 caractÃ¨res'
           );
           return;
         }
@@ -1343,7 +1345,7 @@ export class UserForm {
           data.password.length > 128
         ) {
           this.showError(
-            'Le mot de passe ne doit pas dépasser 128 caractères'
+            'Le mot de passe ne doit pas dÃ©passer 128 caractÃ¨res'
           );
           return;
         }
@@ -1353,7 +1355,7 @@ export class UserForm {
           data.username.length < 3
         ) {
           this.showError(
-            "Le nom d'utilisateur doit contenir au moins 3 caractères"
+            "Le nom d'utilisateur doit contenir au moins 3 caractÃ¨res"
           );
           return;
         }
@@ -1362,7 +1364,7 @@ export class UserForm {
           data.username.length > 50
         ) {
           this.showError(
-            "Le nom d'utilisateur ne doit pas dépasser 50 caractères"
+            "Le nom d'utilisateur ne doit pas dÃ©passer 50 caractÃ¨res"
           );
           return;
         }
@@ -1384,7 +1386,7 @@ export class UserForm {
           data.first_name.length > 100
         ) {
           this.showError(
-            'Le prénom ne doit pas dépasser 100 caractères'
+            'Le prÃ©nom ne doit pas dÃ©passer 100 caractÃ¨res'
           );
           return;
         }
@@ -1394,7 +1396,7 @@ export class UserForm {
           data.last_name.length > 100
         ) {
           this.showError(
-            'Le nom ne doit pas dépasser 100 caractères'
+            'Le nom ne doit pas dÃ©passer 100 caractÃ¨res'
           );
           return;
         }
@@ -1502,7 +1504,7 @@ export class UserForm {
         data.new_password.length < 8
       ) {
         this.showError(
-          'Le mot de passe doit contenir au moins 8 caractères'
+          'Le mot de passe doit contenir au moins 8 caractÃ¨res'
         );
         return;
       }
@@ -1643,7 +1645,7 @@ export class UserForm {
           roleSelect.value;
 
         roleSelect.innerHTML =
-          `<option value="">Sélectionner un rôle</option>` +
+          `<option value="">SÃ©lectionner un rÃ´le</option>` +
           this._getRoleOptions(
             currentValue
           );
@@ -1935,7 +1937,7 @@ export class UserForm {
 
     if (multiselect.querySelector('.multiselect-tags .multiselect-tag') === null) {
       const tagsContainer = multiselect.querySelector('.multiselect-tags');
-      tagsContainer.innerHTML = '<span class="multiselect-placeholder">Sélectionner des groupes...</span>';
+      tagsContainer.innerHTML = '<span class="multiselect-placeholder">SÃ©lectionner des groupes...</span>';
     }
   }
 

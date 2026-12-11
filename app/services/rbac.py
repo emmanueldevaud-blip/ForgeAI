@@ -458,7 +458,16 @@ async def seed_default_rbac(db: AsyncSession) -> None:
         ("people.view", "Consulter les personnes", "people"),
         ("studies.view", "Consulter les études", "studies"),
         ("surveys.view", "Consulter les enquêtes", "surveys"),
-        ("quoting.view", "Consulter le chiffrage", "quoting"),
+        ("quoting.view", "Consulter le chiffrage (legacy)", "quoting"),
+        ("chiffrage.view", "Consulter le module Chiffrage", "chiffrage"),
+        ("chiffrage.project.create", "Créer un projet de chiffrage", "chiffrage"),
+        ("chiffrage.project.update", "Modifier un projet de chiffrage", "chiffrage"),
+        ("chiffrage.project.archive", "Archiver un projet de chiffrage", "chiffrage"),
+        ("chiffrage.import", "Importer un budget Excel (Chiffrage)", "chiffrage"),
+        ("chiffrage.referential.view", "Consulter le référentiel de chiffrage", "chiffrage"),
+        ("chiffrage.compare", "Comparer les budgets/chiffrages", "chiffrage"),
+        ("chiffrage.version.validate", "Valider une version de chiffrage", "chiffrage"),
+        ("chiffrage.version.baseline", "Définir la baseline d'un chiffrage", "chiffrage"),
         ("inventory.view", "Consulter l'inventaire", "inventory"),
         ("purchasing.view", "Consulter les achats", "purchasing"),
         ("suppliers.view", "Consulter les fournisseurs", "suppliers"),
@@ -595,6 +604,25 @@ async def seed_default_rbac(db: AsyncSession) -> None:
                     except ValueError:
                         # Role already assigned to group, ignore
                         pass
+
+    # Compat transition: keep quoting.view and grant chiffrage.view to roles that already have it.
+    quoting_perm = await rbac.get_permission_by_code("quoting.view")
+    chiffrage_view_perm = await rbac.get_permission_by_code("chiffrage.view")
+    if quoting_perm and chiffrage_view_perm:
+        from app.models.rbac import RolePermission
+        roles_res = await db.execute(select(Role).options(selectinload(Role.permissions)))
+        for role_obj in roles_res.scalars().all():
+            role_codes = {p.code for p in role_obj.permissions}
+            if "quoting.view" in role_codes and "chiffrage.view" not in role_codes:
+                existing = await db.execute(
+                    select(RolePermission).where(
+                        RolePermission.role_id == role_obj.id,
+                        RolePermission.permission_id == chiffrage_view_perm.id,
+                    )
+                )
+                if existing.scalar_one_or_none() is None:
+                    db.add(RolePermission(role_id=role_obj.id, permission_id=chiffrage_view_perm.id))
+        await db.commit()
 
 async def require_permission(permission_code: str, current_user: User = None, db: AsyncSession = None):
     if current_user is None or db is None:

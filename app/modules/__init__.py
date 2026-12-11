@@ -420,14 +420,14 @@ class QuotingModule(BaseModule):
         super().__init__(ModuleInfo(
             code="quoting",
             name="Chiffrage",
-            description="Gestion des chiffrages et devis",
+            description="Gestion des projets, budgets et versions de chiffrage",
             icon="calculator",
             order=80,
             status=ModuleStatus.INACTIVE,
             version="1.0.0",
-            route_path="/quoting",
-            component_path="Quoting",
-            required_permissions=["quoting.view"],
+            route_path="/chiffrage",
+            component_path="ChiffrageProjectsPage",
+            required_permissions=["chiffrage.view"],
             is_core=False,
         ))
 
@@ -439,6 +439,62 @@ class QuotingModule(BaseModule):
 
     async def upgrade(self, db, from_version: str):
         return True
+
+    def get_navigation_items(self, user_permissions: list[str]):
+        if self.info.required_permissions:
+            if "*" not in user_permissions and not all(p in user_permissions for p in self.info.required_permissions):
+                return []
+        return [{
+            "code": self.info.code,
+            "name": self.info.name,
+            "icon": self.info.icon,
+            "route": self.info.route_path,
+            "order": self.info.order,
+            "children": [
+                {
+                    "name": "Projets",
+                    "icon": "calculator",
+                    "route": "/chiffrage/projects",
+                    "order": 1,
+                },
+                {
+                    "name": "Imports",
+                    "icon": "upload",
+                    "route": "/chiffrage/imports",
+                    "order": 2,
+                },
+                {
+                    "name": "Nomenclature",
+                    "icon": "list",
+                    "route": "/chiffrage/nomenclature",
+                    "order": 3,
+                },
+                {
+                    "name": "Comparaison",
+                    "icon": "chart",
+                    "route": "/chiffrage/comparaison",
+                    "order": 4,
+                },
+                {
+                    "name": "Standards",
+                    "icon": "bookmark",
+                    "route": "/chiffrage/standards",
+                    "order": 5,
+                },
+                {
+                    "name": "Références",
+                    "icon": "database",
+                    "route": "/chiffrage/references",
+                    "order": 6,
+                },
+                {
+                    "name": "Analyse",
+                    "icon": "bar-chart-2",
+                    "route": "/chiffrage/analyse",
+                    "order": 7,
+                }
+            ],
+        }]
 
 
 class InventoryModule(BaseModule):

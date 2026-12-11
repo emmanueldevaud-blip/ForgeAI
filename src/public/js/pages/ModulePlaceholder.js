@@ -1,4 +1,4 @@
-export class ModulePlaceholder {
+﻿export class ModulePlaceholder {
   constructor(moduleInfo) {
     this.moduleInfo = moduleInfo || {};
     this.element = null;
@@ -6,27 +6,28 @@ export class ModulePlaceholder {
 
   static getModuleInfo(route) {
     const modules = {
-      dashboard: { name: 'Tableau de bord', icon: 'dashboard', description: 'Vue d\'ensemble et indicateurs clés de votre activité' },
-      buildings: { name: 'Bâtiments', icon: 'building', description: 'Gestion des bâtiments et immeubles' },
-      housing: { name: 'Hébergements', icon: 'home', description: 'Gestion des hébergements et appartements' },
-      sport: { name: 'Sport', icon: 'run', description: 'Suivi des activités sportives et des objectifs' },
+      dashboard: { name: 'Tableau de bord', icon: 'dashboard', description: 'Vue d\'ensemble et indicateurs clÃ©s de votre activitÃ©' },
+      buildings: { name: 'BÃ¢timents', icon: 'building', description: 'Gestion des bÃ¢timents et immeubles' },
+      housing: { name: 'HÃ©bergements', icon: 'home', description: 'Gestion des hÃ©bergements et appartements' },
+      sport: { name: 'Sport', icon: 'run', description: 'Suivi des activitÃ©s sportives et des objectifs' },
       maintenance: { name: 'Maintenance', icon: 'wrench', description: 'Gestion des interventions de maintenance' },
       cleaning: { name: 'Nettoyage', icon: 'sparkles', description: 'Gestion des prestations de nettoyage' },
-      people: { name: 'Personnes', icon: 'users', description: 'Gestion des personnes (locataires, propriétaires, contacts)' },
-      studies: { name: 'Études', icon: 'file-text', description: 'Gestion des études techniques et diagnostics' },
-      surveys: { name: 'Métrés', icon: 'ruler', description: 'Gestion des métrés et relevés' },
+      people: { name: 'Personnes', icon: 'users', description: 'Gestion des personnes (locataires, propriÃ©taires, contacts)' },
+      studies: { name: 'Ã‰tudes', icon: 'file-text', description: 'Gestion des Ã©tudes techniques et diagnostics' },
+      surveys: { name: 'MÃ©trÃ©s', icon: 'ruler', description: 'Gestion des mÃ©trÃ©s et relevÃ©s' },
       quoting: { name: 'Chiffrage', icon: 'calculator', description: 'Gestion des chiffrages et devis' },
+      chiffrage: { name: 'Chiffrage', icon: 'calculator', description: 'Gestion des projets, budgets et versions de chiffrage' },
       inventory: { name: 'Stocks', icon: 'package', description: 'Gestion des stocks et inventaires' },
       purchasing: { name: 'Achats', icon: 'shopping-cart', description: 'Gestion des achats et commandes' },
       suppliers: { name: 'Fournisseurs', icon: 'truck', description: 'Gestion des fournisseurs et prestataires' },
       documents: { name: 'Documents', icon: 'folder', description: 'Gestion documentaire et archives' },
-      reports: { name: 'Rapports', icon: 'bar-chart', description: 'Génération et consultation des rapports' },
-      administration: { name: 'Administration', icon: 'settings', description: 'Administration système et configuration' },
-      'community-manager': { name: 'Community Manager IA', icon: 'megaphone', description: 'Stratégie éditoriale et génération de calendrier par IA' },
+      reports: { name: 'Rapports', icon: 'bar-chart', description: 'GÃ©nÃ©ration et consultation des rapports' },
+      administration: { name: 'Administration', icon: 'settings', description: 'Administration systÃ¨me et configuration' },
+      'community-manager': { name: 'Community Manager IA', icon: 'megaphone', description: 'StratÃ©gie Ã©ditoriale et gÃ©nÃ©ration de calendrier par IA' },
     };
 
     const code = route.split('/').filter(Boolean)[0] || 'dashboard';
-    return modules[code] || { name: code, icon: 'dashboard', description: 'Module en cours de développement' };
+    return modules[code] || { name: code, icon: 'dashboard', description: 'Module en cours de dÃ©veloppement' };
   }
 
   render() {
@@ -47,16 +48,16 @@ export class ModulePlaceholder {
         <div class="module-placeholder-body">
           <div class="module-placeholder-status">
             <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
-            <h2>Module en cours de développement</h2>
-            <p>Ce module sera disponible prochainement. Les fonctionnalités principales incluront :</p>
+            <h2>Module en cours de dÃ©veloppement</h2>
+            <p>Ce module sera disponible prochainement. Les fonctionnalitÃ©s principales incluront :</p>
           </div>
           <ul class="module-placeholder-features">
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>Listage et recherche avancée</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>Création, modification, suppression</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>Import/Export de données</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>Listage et recherche avancÃ©e</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>CrÃ©ation, modification, suppression</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>Import/Export de donnÃ©es</li>
             <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>Tableaux de bord et rapports</li>
             <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>Gestion des permissions (RBAC)</li>
-            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>Audit et traçabilité</li>
+            <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>Audit et traÃ§abilitÃ©</li>
           </ul>
           <div class="module-placeholder-actions">
             <button class="btn btn-outline" data-action="back">
@@ -133,3 +134,4 @@ export function createModulePlaceholderPage(route) {
   const placeholder = new ModulePlaceholder(moduleInfo);
   return placeholder;
 }
+

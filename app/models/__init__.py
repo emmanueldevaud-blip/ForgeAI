@@ -1,4 +1,4 @@
-from app.db.session import Base
+﻿from app.db.session import Base
 from app.models.ad_integration import ADConfig, ADGroupMapping, ADSyncLog, ADSyncStatus
 from app.models.agenda import AgendaImportBatch, AgendaImportStagedRow, AgendaPresence
 from app.models.audit import AuditLog
@@ -92,6 +92,23 @@ from app.models.sport import (SportActivity, SportActivityAnalysis, SportAgentEx
                                CommunityManagerStrategy, EditorialCalendarEntry, MediaPublishToken)
 from app.models.development import DevelopmentAgentExecution, DevelopmentTask, DevelopmentTaskStatus
 from app.models.administrative import AdministrativeAssignment, AdministrativeCapability, AdministrativeMonthlySession, AdministrativeProgramType, AdministrativeRoleType, VolunteerCapability, VolunteerUnavailability
+from app.models.chiffrage import (
+    ChiffrageArticleReference,
+    ChiffrageImportCorrectionAudit,
+    ChiffrageBudget,
+    ChiffrageImportBatch,
+    ChiffrageImportStagedRow,
+    ChiffrageLine,
+    ChiffrageNomenclatureNode,
+    ChiffrageProject,
+    ChiffrageProjectHousing,
+    ChiffrageProjectWorship,
+    ChiffrageRatioReference,
+    ChiffrageReferenceMatch,
+    ChiffrageStandardCostLine,
+    ChiffrageStandardCostSet,
+    ChiffrageVersion,
+)
 from app.models.domotique import (
     DomotiqueCycle,
     DomotiqueDevice,
@@ -219,6 +236,15 @@ __all__ = [
     "DomotiquePhase",
     "DomotiqueCycle",
     "DomotiqueEvent",
+    "ChiffrageBudget",
+    "ChiffrageImportBatch",
+    "ChiffrageImportStagedRow",
+    "ChiffrageLine",
+    "ChiffrageNomenclatureNode",
+    "ChiffrageProject",
+    "ChiffrageProjectHousing",
+    "ChiffrageProjectWorship",
+    "ChiffrageVersion",
     "ITAsset",
     "ITAssetType",
     "ITAssetStatus",
@@ -250,3 +276,4 @@ __all__ = [
     "IntendanceImportStagedRow",
     "IntendanceSite",
 ]
+

@@ -312,8 +312,16 @@ async def _sync_module_statuses(db):
     for code, reg_module in module_registry._modules.items():
         db_mod = db_modules.get(code)
         if db_mod:
+            # Align metadata from registry; NEVER touch status (DB is source of truth for activation).
             db_mod.name = reg_module.info.name
             db_mod.description = reg_module.info.description
+            db_mod.icon = reg_module.info.icon
+            db_mod.order = reg_module.info.order
+            db_mod.version = reg_module.info.version
+            db_mod.route_path = reg_module.info.route_path
+            db_mod.component_path = reg_module.info.component_path
+            db_mod.required_permissions = reg_module.info.required_permissions
+            db_mod.is_core = reg_module.info.is_core
             reg_module.info.status = db_mod.status
         else:
             new_mod = ModuleModel(

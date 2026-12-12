@@ -38,7 +38,7 @@ function deltaCell(delta, ref, pct) {
   const n = Number(delta);
   if (Number.isNaN(n)) return '<td>-</td>';
   const style = deltaStyle(n, ref);
-  const arrow = n > 0 ? '? ' : (n < 0 ? '? ' : '');
+  const arrow = n > 0 ? '▲ ' : (n < 0 ? '▼ ' : '');
   const pctText = (pct === null || pct === undefined) ? '' : ` <span style="font-size:12px;opacity:.85;">(${escapeHtml(fmtPct(pct))})</span>`;
   return `<td style="${style}">${arrow}${escapeHtml(fmtMoney(n))}${pctText}</td>`;
 }
@@ -84,9 +84,9 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
   function renderLegend() {
     return `
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:13px;">
-        <span class="text-muted">R?f?rence : <strong>Budget EDE</strong></span>
-        <span style="color:var(--color-success, #16a34a);font-weight:700;">? sous Budget EDE</span>
-        <span style="color:var(--color-danger, #dc2626);font-weight:700;">? au-dessus du Budget EDE</span>
+        <span class="text-muted">Référence : <strong>Budget EDE</strong></span>
+        <span style="color:var(--color-success, #16a34a);font-weight:700;">▼ sous Budget EDE</span>
+        <span style="color:var(--color-danger, #dc2626);font-weight:700;">▲ au-dessus du Budget EDE</span>
         <span class="text-muted">Seuls les projets présents dans les 3 sources (Budget EDE + Budget PMC + Coût réel PMC) sont affichés.</span>
       </div>`;
   }
@@ -103,7 +103,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
           <thead>
             <tr>
               <th style="min-width:220px;">Projet / Poste analytique</th>
-              <th style="min-width:140px;background:var(--color-bg-secondary, #f8fafc);">Budget EDE (r?f.)</th>
+              <th style="min-width:140px;background:var(--color-bg-secondary, #f8fafc);">Budget EDE (réf.)</th>
               <th style="min-width:140px;">Budget PMC</th>
               <th style="min-width:170px;">Écart PMC vs EDE</th>
               <th style="min-width:140px;">Coût réel PMC</th>
@@ -122,12 +122,12 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
     const collapsed = !!state.collapsed[key];
     const t = proj.totals || {};
     const lines = proj.lines || [];
-    const projectLabel = `${proj.project_no || '-'}${proj.project_name ? ' ? ' + proj.project_name : ''}`;
+    const projectLabel = `${proj.project_no || '-'}${proj.project_name ? ' — ' + proj.project_name : ''}`;
 
     const headerRow = `
       <tr class="analysis-project-row" data-toggle-project="${escapeHtml(key)}" style="cursor:pointer;background:var(--color-bg-secondary, #f3f4f6);">
         <td style="font-weight:700;">
-          <span style="display:inline-block;width:18px;">${collapsed ? '?' : '?'}</span>
+          <span style="display:inline-block;width:18px;">${collapsed ? '▸' : '▾'}</span>
           ${escapeHtml(projectLabel)}
           <span class="text-muted" style="font-weight:400;margin-left:8px;">(${lines.length} poste${lines.length > 1 ? 's' : ''})</span>
         </td>
@@ -142,7 +142,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
 
     const detailRows = lines.map(line => {
       const code = line.project_dim_code || '(sans code)';
-      const name = line.project_dimension_name ? ` ? ${line.project_dimension_name}` : '';
+      const name = line.project_dimension_name ? ` — ${line.project_dimension_name}` : '';
       return `
         <tr class="analysis-line-row">
           <td style="padding-left:28px;">

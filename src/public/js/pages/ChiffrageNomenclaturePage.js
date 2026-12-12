@@ -139,12 +139,12 @@ export function createChiffrageNomenclaturePage() {
 
   function renderTable() {
     const rows = state.items || [];
-    if (state.loading) return '<div class="loading">Chargement...</div>';
+    if (state.loading) return '<div class="empty-state">Chargement du budget...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
     if (!rows.length) return '<div class="empty-state">Aucune ligne budget affichée. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
     return `
-      <div class="table-responsive">
-        <table class="table">
+      <div class="table-wrapper">
+        <table class="users-table">
           <thead>
             <tr>
               <th>Project No.</th>
@@ -176,66 +176,63 @@ export function createChiffrageNomenclaturePage() {
       </div>`;
   }
 
+  function getProjectNoOptions() {
+    const set = new Set();
+    (state.items || []).forEach(r => { const v = (r.project_no || '').toString().trim(); if (v) set.add(v); });
+    return Array.from(set).sort((a,b) => a.localeCompare(b, 'fr', {numeric:true}));
+  }
+  function getDimCodeOptions() {
+    const set = new Set();
+    (state.items || []).forEach(r => { const v = (r.project_dim_code || '').toString().trim(); if (v) set.add(v); });
+    return Array.from(set).sort((a,b) => a.localeCompare(b, 'fr', {numeric:true}));
+  }
+
   function render() {
     if (!container) return;
     const rows = state.items || [];
     const totalPages = Math.max(1, Math.ceil((state.total || 0) / state.pageSize));
+    const projectNoOptions = getProjectNoOptions();
+    const dimCodeOptions = getDimCodeOptions();
     container.innerHTML = `
       <div class="page-header">
         <div class="page-header-left">
           <h1>Budgets</h1>
-          <p class="subtitle">Chiffrage — ${state.total} ligne(s) en base</p>
         </div>
         <div class="page-header-right">
+          <span class="page-info">${state.total} ligne(s)</span>
+        </div>
+      </div>
+
+      <div class="admin-tabs" role="tablist" aria-label="Navigation budgets">
+        <button role="tab" class="admin-tab" aria-selected="true" aria-controls="panel-budgets">Budgets</button>
+      </div>
+
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;">
+        <label class="sr-only" for="filter-q">Rechercher</label>
+        <input id="filter-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q)}" style="min-width:180px;flex:1 1 220px;">
+        <select id="filter-project_no" class="form-input" style="width:180px;flex:0 0 180px;">
+          <option value="">Tous les Project No.</option>
+          ${projectNoOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_no === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
+        </select>
+        <select id="filter-project_dim_code" class="form-input" style="width:180px;flex:0 0 180px;">
+          <option value="">Tous les Dim. Code</option>
+          ${dimCodeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_dim_code === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
+        </select>
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;">
           <input type="file" id="budget-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
           <button class="btn btn-secondary" id="budget-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
         </div>
       </div>
 
-      <div class="card filters-card">
-        <div class="filters-row" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;">
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-            <button type="button" class="btn btn-secondary btn-sm" id="budget-filters-toggle" aria-expanded="${state.filtersOpen ? 'true' : 'false'}">
-              ${state.filtersOpen ? 'Masquer les filtres' : 'Afficher les filtres'}
-            </button>
-            ${activeFiltersCount() ? `<span class="badge badge-info">${activeFiltersCount()} filtre(s) actif(s)</span>` : ''}
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span class="text-muted">${rows.length} affiché(s) / ${state.total}</span>
-            <button type="button" class="btn btn-sm btn-secondary" id="budget-filters-reset">Réinitialiser</button>
-          </div>
-        </div>
-        ${state.filtersOpen ? `
-        <div class="form-row" style="margin-top:12px;">
-          <div class="form-group">
-            <label for="filter-project_no">Project No.</label>
-            <input class="form-input" id="filter-project_no" value="${escapeHtml(state.filters.project_no)}" placeholder="N° projet">
-          </div>
-          <div class="form-group">
-            <label for="filter-project_name">Project Name</label>
-            <input class="form-input" id="filter-project_name" value="${escapeHtml(state.filters.project_name)}" placeholder="Nom projet">
-          </div>
-          <div class="form-group">
-            <label for="filter-project_dim_code">Project Dim. Code</label>
-            <input class="form-input" id="filter-project_dim_code" value="${escapeHtml(state.filters.project_dim_code)}" placeholder="Code dimension">
-          </div>
-          <div class="form-group">
-            <label for="filter-q">Recherche</label>
-            <input class="form-input" id="filter-q" value="${escapeHtml(state.filters.q)}" placeholder="Code, nom, description...">
-          </div>
-        </div>` : ''}
-      </div>
+      ${renderTable()}
 
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
-          <div class="text-muted">${rows.length} ligne(s) affichée(s)</div>
-          <div class="pagination-controls" style="display:flex;gap:8px;align-items:center;">
-            <button type="button" class="btn btn-sm btn-secondary" id="budget-prev" ${state.page <= 1 ? 'disabled' : ''}>Précédent</button>
-            <span class="text-muted">Page ${state.page} / ${totalPages}</span>
-            <button type="button" class="btn btn-sm btn-secondary" id="budget-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant</button>
-          </div>
+      <div class="users-pagination">
+        <div class="pagination-info">Page <strong>${state.page}</strong> sur <strong>${totalPages}</strong> (${state.total} total) ? <strong>${rows.length}</strong> affichée(s)</div>
+        <div class="pagination-controls">
+          <button class="btn btn-sm btn-secondary" id="budget-prev" ${state.page <= 1 ? 'disabled' : ''}>← Précédent</button>
+          <button class="btn btn-sm btn-secondary" id="budget-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant →</button>
+          <button class="btn btn-sm btn-secondary" id="budget-filters-reset">Réinitialiser</button>
         </div>
-        ${renderTable()}
       </div>
 
       ${renderPreviewModal()}
@@ -245,38 +242,30 @@ export function createChiffrageNomenclaturePage() {
   }
 
   function bind() {
-    const bindFilter = (id, key) => {
-      const el = container.querySelector(id);
-      if (!el) return;
-      const handler = (e) => {
-        state.filters = { ...state.filters, [key]: e.target.value };
-        const focusId = id;
-        const pos = e.target.selectionStart;
-        render();
-        const next = container.querySelector(focusId);
-        if (next && next.tagName !== 'SELECT') {
-          next.focus();
-          if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos);
-        }
-      };
-      el.addEventListener('input', handler);
-    };
-
-    bindFilter('#filter-project_no', 'project_no');
-    bindFilter('#filter-project_name', 'project_name');
-    bindFilter('#filter-project_dim_code', 'project_dim_code');
-    bindFilter('#filter-q', 'q');
-
-    // Enter to reload (server-side filters)
-    ['#filter-project_no', '#filter-project_name', '#filter-project_dim_code', '#filter-q'].forEach(id => {
-      container.querySelector(id)?.addEventListener('keydown', async (e) => {
-        if (e.key === 'Enter') { state.page = 1; await load(); }
-      });
+    const searchEl = container.querySelector('#filter-q');
+    searchEl?.addEventListener('input', (e) => {
+      state.filters = { ...state.filters, q: e.target.value };
+      const pos = e.target.selectionStart;
+      render();
+      const next = container.querySelector('#filter-q');
+      if (next) { next.focus(); if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos); }
+    });
+    searchEl?.addEventListener('keydown', async (e) => {
+      if (e.key === 'Enter') { state.page = 1; await load(); }
     });
 
-    container.querySelector('#budget-filters-toggle')?.addEventListener('click', () => {
-      state.filtersOpen = !state.filtersOpen;
+    // select filters (server-side)
+    container.querySelector('#filter-project_no')?.addEventListener('change', async (e) => {
+      state.filters = { ...state.filters, project_no: e.target.value };
+      state.page = 1;
       render();
+      await load();
+    });
+    container.querySelector('#filter-project_dim_code')?.addEventListener('change', async (e) => {
+      state.filters = { ...state.filters, project_dim_code: e.target.value };
+      state.page = 1;
+      render();
+      await load();
     });
 
     container.querySelector('#budget-filters-reset')?.addEventListener('click', async () => {
@@ -353,7 +342,7 @@ export function createChiffrageNomenclaturePage() {
   return {
     async render() {
       container = document.createElement('div');
-      container.className = 'page chiffrage-budgets-page';
+      container.className = 'page-content chiffrage-budgets-page';
       render();
       await load();
       return container;

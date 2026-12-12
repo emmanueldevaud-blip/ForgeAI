@@ -415,9 +415,29 @@ export function createChiffrageProjectsPage() {
       </div>`;
   }
 
+  function getGeoOptions() {
+    const set = new Set();
+    (state.projects || []).forEach(p => {
+      const v = (p.location_country || '').trim();
+      if (v) set.add(v);
+    });
+    return Array.from(set).sort((a,b) => a.localeCompare(b, 'fr'));
+  }
+
+  function getStatusOptions() {
+    const set = new Set();
+    (state.projects || []).forEach(p => {
+      const v = (p.status || '').trim();
+      if (v) set.add(v);
+    });
+    return Array.from(set).sort((a,b) => a.localeCompare(b, 'fr'));
+  }
+
   function render() {
     if (!container) return;
     const rows = filtered();
+    const geoOptions = getGeoOptions();
+    const statusOptions = getStatusOptions();
     container.innerHTML = `
       <div class="page-header">
         <div class="page-header-left">
@@ -428,14 +448,25 @@ export function createChiffrageProjectsPage() {
         </div>
       </div>
 
-      <div class="users-toolbar">
-        <input id="filter-location_country" type="search" class="form-input" placeholder="Geo Name..." value="${escapeHtml(state.filters.location_country)}">
-        <select id="filter-status" class="form-input" style="max-width:220px;">
-          <option value="">Tous les statuts</option>
-          <option value="active" ${state.filters.status === 'active' ? 'selected' : ''}>Active</option>
-          <option value="archived" ${state.filters.status === 'archived' ? 'selected' : ''}>Closed / Archived</option>
+      <div class="admin-tabs" role="tablist" aria-label="Navigation projets">
+        <button role="tab" class="admin-tab" aria-selected="true" aria-controls="panel-projects">Projets</button>
+      </div>
+
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;">
+        <label class="sr-only" for="projects-search">Rechercher dans les projets</label>
+        <input id="projects-search" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.search || '')}" style="min-width:180px;flex:1 1 220px;">
+        <select id="filter-location_country" class="form-input" style="width:180px;flex:0 0 180px;">
+          <option value="">Tous les Geo</option>
+          ${geoOptions.map(g => `<option value="${escapeHtml(g)}" ${state.filters.location_country === g ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}
         </select>
-        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+        <select id="filter-status" class="form-input" style="width:180px;flex:0 0 180px;">
+          <option value="">Tous les statuts</option>
+          ${statusOptions.map(st => {
+            const label = st === 'active' ? 'Active' : (st === 'archived' ? 'Closed / Archived' : st);
+            return `<option value="${escapeHtml(st)}" ${state.filters.status === st ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+          }).join('')}
+        </select>
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;">
           <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
           <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
           <button class="btn btn-primary" id="projects-create">+ Nouveau projet</button>
@@ -445,9 +476,9 @@ export function createChiffrageProjectsPage() {
       ${renderTable()}
 
       <div class="users-pagination">
-        <div class="pagination-info"><strong>${rows.length}</strong> affiché(s) sur <strong>${state.total}</strong></div>
+        <div class="pagination-info">Affichage <strong>${rows.length}</strong> sur <strong>${state.total}</strong></div>
         <div class="pagination-controls">
-          <button class="btn btn-sm btn-secondary" id="projects-filters-reset">Réinitialiser les filtres</button>
+          <button class="btn btn-sm btn-secondary" id="projects-filters-reset">Réinitialiser</button>
         </div>
       </div>
 
@@ -467,6 +498,15 @@ export function createChiffrageProjectsPage() {
       const file = e.target.files?.[0];
       e.target.value = '';
       if (file) await handleImport(file);
+    });
+
+    const searchEl = container.querySelector('#projects-search');
+    searchEl?.addEventListener('input', (e) => {
+      state.search = e.target.value;
+      const pos = e.target.selectionStart;
+      render();
+      const next = container.querySelector('#projects-search');
+      if (next) { next.focus(); if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos); }
     });
 
     const bindFilter = (id, key) => {

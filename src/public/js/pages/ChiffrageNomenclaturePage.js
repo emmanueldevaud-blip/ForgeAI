@@ -231,7 +231,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
       ${renderTable()}
 
       <div class="users-pagination">
-        <div class="pagination-info">Page <strong>${state.page}</strong> sur <strong>${totalPages}</strong> (${state.total} total) ? <strong>${rows.length}</strong> affichée(s)</div>
+        <div class="pagination-info">Page <strong>${state.page}</strong> sur <strong>${totalPages}</strong> (${state.total} total) — <strong>${rows.length}</strong> affichée(s)</div>
         <div class="pagination-controls">
           <button class="btn btn-sm btn-secondary" id="budget-prev" ${state.page <= 1 ? 'disabled' : ''}>← Précédent</button>
           <button class="btn btn-sm btn-secondary" id="budget-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant →</button>

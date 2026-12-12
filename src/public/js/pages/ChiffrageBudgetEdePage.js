@@ -131,25 +131,25 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
               </button>
             </div>
             <div class="modal-body">
-              <p class="text-muted" style="margin-top:0;">S?lectionnez le projet existant auquel rattacher les lignes import?es, puis choisissez le fichier Excel (onglet "Budget Details"). Seules les lignes avec une quantit? seront import?es.</p>
+              <p class="text-muted" style="margin-top:0;">Sélectionnez le projet existant auquel rattacher les lignes importées, puis choisissez le fichier Excel (onglet "Budget Details"). Seules les lignes avec une quantité seront importées.</p>
               <div class="form-group" style="margin-bottom:12px;">
                 <label for="ede-project-search"><strong>Projet *</strong></label>
-                <input id="ede-project-search" type="search" class="form-input" placeholder="Rechercher un projet (n? ou nom)..." value="${escapeHtml(state.projectPickerSearch || '')}" style="margin-bottom:8px;">
+                <input id="ede-project-search" type="search" class="form-input" placeholder="Rechercher un projet (n° ou nom)..." value="${escapeHtml(state.projectPickerSearch || '')}" style="margin-bottom:8px;">
                 <select id="ede-project-select" class="form-input" size="8" style="min-height:180px;">
                   ${state.projectsLoading ? `<option value="">Chargement des projets...</option>` : ''}
                   ${!state.projectsLoading && state.projectsLoadError ? `<option value="">Erreur: ${escapeHtml(state.projectsLoadError)}</option>` : ''}
-                  ${!state.projectsLoading && !state.projectsLoadError && !projectOptions.length ? `<option value="">Aucun projet trouv?</option>` : ''}
+                  ${!state.projectsLoading && !state.projectsLoadError && !projectOptions.length ? `<option value="">Aucun projet trouvé</option>` : ''}
                   ${!state.projectsLoading ? projectOptions.map(p => {
-                    const label = `${p.reference || '-'} ? ${p.name || '-'}`;
+                    const label = `${p.reference || '-'} — ${p.name || '-'}`;
                     return `<option value="${p.id}" ${String(state.selectedProjectId) === String(p.id) ? 'selected' : ''}>${escapeHtml(label)}</option>`;
                   }).join('') : ''}
                 </select>
-                <div class="text-muted" style="margin-top:6px;font-size:12px;">${state.projectsLoading ? 'Chargement...' : `${projectOptions.length} projet(s) affich?(s)${(state.projects||[]).length > projectOptions.length ? ` (filtr?s sur ${(state.projects||[]).length})` : ''}`}</div>
+                <div class="text-muted" style="margin-top:6px;font-size:12px;">${state.projectsLoading ? 'Chargement...' : `${projectOptions.length} projet(s) affiché(s)${(state.projects||[]).length > projectOptions.length ? ` (filtrés sur ${(state.projects||[]).length})` : ''}`}</div>
               </div>
               <div class="form-group">
                 <label for="ede-import-file"><strong>Fichier Excel *</strong></label>
                 <input type="file" id="ede-import-file" class="form-input" accept=".xlsx,.xlsm,.xls">
-                <div class="text-muted" style="margin-top:6px;font-size:12px;">Colonnes attendues : Description de l'article, Quantit?, UdM base, Co?t unitaire, Total avec inflation, Proj. Dimension...</div>
+                <div class="text-muted" style="margin-top:6px;font-size:12px;">Colonnes attendues : Description de l'article, Quantité, UdM base, Coût unitaire, Total avec inflation, Proj. Dimension...</div>
               </div>
             </div>
             <div class="form-actions" style="justify-content:flex-end;gap:8px;flex-wrap:wrap;">
@@ -172,23 +172,23 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
         <div class="modal open" style="max-width:980px;width:96vw;">
           <div class="modal-content">
             <div class="modal-header">
-              <h2>V?rification import Budget EDE</h2>
+              <h2>Vérification import Budget EDE</h2>
               <button type="button" class="modal-close" id="ede-import-preview-close" aria-label="Fermer">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
               </button>
             </div>
             <div class="modal-body" style="max-height:72vh;overflow:auto;">
-              <p class="text-muted" style="margin-top:0;">Projet: <strong>${escapeHtml(proj.reference || '-')} ? ${escapeHtml(proj.name || '-')}</strong><br>Fichier: <strong>${escapeHtml(p.source_file || state.importFile?.name || '-')}</strong> ?? ${p.total_rows || 0} ligne(s) avec quantit?</p>
+              <p class="text-muted" style="margin-top:0;">Projet: <strong>${escapeHtml(proj.reference || '-')} ? ${escapeHtml(proj.name || '-')}</strong><br>Fichier: <strong>${escapeHtml(p.source_file || state.importFile?.name || '-')}</strong> ?? ${p.total_rows || 0} ligne(s) avec quantité</p>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
                 <span class="badge badge-success">Nouvelles lignes: ${s.to_create || 0}</span>
-                <span class="badge badge-secondary">D?j?? existantes : ${s.existing || 0}</span>
-                <span class="badge badge-warning">Doublons fichier ignor?s : ${s.duplicates_in_file || 0}</span>
+                <span class="badge badge-secondary">Déjà existantes : ${s.existing || 0}</span>
+                <span class="badge badge-warning">Doublons fichier ignorés : ${s.duplicates_in_file || 0}</span>
                 <span class="badge badge-secondary">Erreurs lecture : ${s.parse_errors || 0}</span>
               </div>
-              <div class="alert alert-info" style="margin-bottom:12px;">Seules les lignes avec une quantit? sont prises en compte. Les doublons d?j? existants ne seront pas recr??s.</div>
+              <div class="alert alert-info" style="margin-bottom:12px;">Seules les lignes avec une quantité sont prises en compte. Les doublons déjà existants ne seront pas recréés.</div>
               ${(p.errors || []).length ? `
                 <div class="alert alert-warning" style="margin-bottom:12px;">
-                  <strong>Erreurs de lecture (aper?u) :</strong>
+                  <strong>Erreurs de lecture (aperçu) :</strong>
                   <div style="margin-top:6px;font-size:12px;">${(p.errors || []).slice(0, 10).map(e => `<div>${escapeHtml(e)}</div>`).join('')}</div>
                 </div>` : ''}
               ${sample.length ? `
@@ -230,7 +230,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     const rows = state.items || [];
     if (state.loading) return '<div class="empty-state">Chargement du budget EDE...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
-    if (!rows.length) return '<div class="empty-state">Aucune ligne affich?e. Utilisez ? Actualiser ? pour importer un fichier EDE (lignes avec quantit?) ou r?initialisez les filtres.</div>';
+    if (!rows.length) return '<div class="empty-state">Aucune ligne affichée. Utilisez « Actualiser » pour importer un fichier EDE (lignes avec quantité) ou réinitialisez les filtres.</div>';
     return `
       <div class="table-wrapper">
         <table class="users-table">
@@ -303,11 +303,11 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
       ${renderTable()}
 
       <div class="users-pagination">
-        <div class="pagination-info">Page <strong>${state.page}</strong> sur <strong>${totalPages}</strong> (${state.total} total) ? <strong>${rows.length}</strong> affich?e(s)</div>
+        <div class="pagination-info">Page <strong>${state.page}</strong> sur <strong>${totalPages}</strong> (${state.total} total) — <strong>${rows.length}</strong> affichée(s)</div>
         <div class="pagination-controls">
-          <button class="btn btn-sm btn-secondary" id="ede-prev" ${state.page <= 1 ? 'disabled' : ''}>?? Pr?c?dent</button>
-          <button class="btn btn-sm btn-secondary" id="ede-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant ??</button>
-          <button class="btn btn-sm btn-secondary" id="ede-filters-reset">R?initialiser</button>
+          <button class="btn btn-sm btn-secondary" id="ede-prev" ${state.page <= 1 ? 'disabled' : ''}>?← Précédent</button>
+          <button class="btn btn-sm btn-secondary" id="ede-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant →?</button>
+          <button class="btn btn-sm btn-secondary" id="ede-filters-reset">Réinitialiser</button>
         </div>
       </div>
 
@@ -382,8 +382,8 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     container.querySelector('#ede-import-analyze')?.addEventListener('click', async () => {
       const projectId = state.selectedProjectId || container.querySelector('#ede-project-select')?.value;
       const file = state.importFile || container.querySelector('#ede-import-file')?.files?.[0];
-      if (!projectId) { toast.error('S?lectionnez un projet.'); return; }
-      if (!file) { toast.error('S?lectionnez un fichier Excel.'); return; }
+      if (!projectId) { toast.error('Sélectionnez un projet.'); return; }
+      if (!file) { toast.error('Sélectionnez un fichier Excel.'); return; }
       state.selectedProjectId = projectId;
       state.importFile = file;
       setState({ importLoading: true, error: null });
@@ -411,7 +411,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
       try {
         setState({ importLoading: true });
         const result = await chiffrageApi.applyBudgetEdeDetailsImport(state.importFile, state.selectedProjectId);
-        const msg = `Import termin? : ${result.created || 0} ajout?e(s), ${result.skipped || 0} d?j? existante(s), ${result.duplicates_in_file || 0} doublon(s) fichier ignor?(s).`;
+        const msg = `Import terminé : ${result.created || 0} ajoutée(s), ${result.skipped || 0} déjà existante(s), ${result.duplicates_in_file || 0} doublon(s) fichier ignoré(s).`;
         if (result.total_errors) toast.warning(msg + ` ${result.total_errors} erreur(s).`);
         else toast.success(msg);
         state.preview = null;

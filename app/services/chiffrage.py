@@ -294,7 +294,7 @@ def _to_decimal(v):
 
 def _map_project_status(v):
     s = str(v or "").strip().lower()
-    if s in {"active", "actif", "en cours"}:
+    if s in {"active", "actif", "en cours", "open", "ouvert", "unapproved", "non approuvé", "non approuve"}:
         return "active"
     if s in {"closed", "cancelled", "canceled", "annulé", "annule", "archived", "archivé"}:
         return "archived"

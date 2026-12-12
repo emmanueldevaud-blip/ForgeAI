@@ -65,7 +65,12 @@ export function createChiffrageProjectsPage() {
   async function load() {
     setState({ loading: true, error: null });
     try {
-      const data = await chiffrageApi.listProjects({ page: state.page, page_size: state.pageSize, q: state.search || undefined });
+      const data = await chiffrageApi.listProjects({
+        page: state.page,
+        page_size: state.pageSize,
+        q: state.search || undefined,
+        status: state.filters.status || undefined,
+      });
       const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
       const total = typeof data?.total === 'number' ? data.total : items.length;
       console.debug('[ChiffrageProjects] load result', { total, items: items.length, rawKeys: data && typeof data === 'object' ? Object.keys(data) : null });
@@ -520,17 +525,26 @@ export function createChiffrageProjectsPage() {
     bindFilter('#filter-location_country', 'location_country');
     bindFilter('#filter-location_number', 'location_number');
     bindFilter('#filter-project_category', 'project_category');
-    bindFilter('#filter-status', 'status');
+    // status filter is server-side
+    const statusEl = container.querySelector('#filter-status');
+    statusEl?.addEventListener('change', async (e) => {
+      state.filters = { ...state.filters, status: e.target.value };
+      state.page = 1;
+      render();
+      await load();
+    });
 
     container.querySelector('#projects-filters-toggle')?.addEventListener('click', () => {
       state.filtersOpen = !state.filtersOpen;
       render();
     });
 
-    container.querySelector('#projects-filters-reset')?.addEventListener('click', () => {
+    container.querySelector('#projects-filters-reset')?.addEventListener('click', async () => {
       state.filters = { reference: '', name: '', location_country: '', location_number: '', project_category: '', status: '' };
       state.search = '';
+      state.page = 1;
       render();
+      await load();
     });
 
     container.querySelectorAll('[data-action="open"]').forEach(btn => {

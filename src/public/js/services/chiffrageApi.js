@@ -143,6 +143,20 @@ export const chiffrageApi = {
     fd.append('file', file);
     return request('POST', '/chiffrage/budget-details/import/apply', fd);
   },
+
+  listCostDetails(params = {}) {
+    return request('GET', '/chiffrage/cost-details', null, params);
+  },
+  previewCostDetailsImport(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request('POST', '/chiffrage/cost-details/import/preview', fd);
+  },
+  applyCostDetailsImport(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request('POST', '/chiffrage/cost-details/import/apply', fd);
+  },
   materializeImport(batchId) {
     return request('POST', `/chiffrage/imports/${batchId}/materialize`);
   },

@@ -1,6 +1,7 @@
 from pathlib import Path
 import hashlib
 from decimal import Decimal
+from datetime import datetime, date
 from fastapi import UploadFile
 from openpyxl import load_workbook
 from sqlalchemy import func, or_, select
@@ -15,6 +16,7 @@ from app.models.chiffrage import (
     ChiffrageProjectWorship,
     ChiffrageVersion,
     ChiffrageBudgetDetail,
+    ChiffrageCostDetail,
 )
 from app.schemas.chiffrage import BudgetCreate, BudgetUpdate, ProjectCreate, ProjectUpdate
 
@@ -284,6 +286,24 @@ def _to_int(v):
         return int(float(str(v).strip().replace(" ", "")))
     except Exception:
         return None
+
+def _to_datetime(v):
+    if v is None or str(v).strip() == "":
+        return None
+    if isinstance(v, datetime):
+        return v
+    if isinstance(v, date):
+        return datetime(v.year, v.month, v.day)
+    try:
+        # try common formats
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y"):
+            try:
+                return datetime.strptime(str(v).strip(), fmt)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return None
 
 def _to_decimal(v):
     if v is None or str(v).strip() == "":
@@ -845,3 +865,259 @@ async def list_budget_details(
 
 async def import_budget_details_from_excel(db: AsyncSession, *, file: UploadFile, user_id: int | None = None):
     return await apply_budget_details_import(db, file=file, user_id=user_id)
+
+
+# -------------------------
+# Cost details (PT - Cost details.xlsx)
+# -------------------------
+
+def _cost_detail_row_hash(row: dict) -> str:
+    parts = [
+        _norm_str(row.get("project_number")) or "",
+        _norm_str(row.get("proj_dim_code")) or "",
+        _norm_str(row.get("source_corp_code")) or "",
+        _norm_str(row.get("transaction_description")) or "",
+        "" if row.get("extended_cost") is None else str(row.get("extended_cost")),
+        row.get("document_date").isoformat() if row.get("document_date") else "",
+        row.get("posting_date").isoformat() if row.get("posting_date") else "",
+        _norm_str(row.get("cost_type")) or "",
+        _norm_str(row.get("source_trans_no")) or "",
+        _norm_str(row.get("transaction_type")) or "",
+        _norm_str(row.get("trans_no")) or "",
+        _norm_str(row.get("tag_sequence_number")) or "",
+        _norm_str(row.get("project_code")) or "",
+    ]
+    raw = "|".join(parts)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _parse_cost_details_xlsx(file_path: Path):
+    wb = load_workbook(file_path, read_only=False, data_only=True)
+    ws = wb[wb.sheetnames[0]]
+    headers = {}
+    header_row_idx = None
+    for i, row in enumerate(ws.iter_rows(min_row=1, max_row=10, values_only=True), start=1):
+        values = [_norm_budget_detail_header(v) for v in row]
+        if "project number" in values and "proj. dim. code" in values:
+            for idx, v in enumerate(values):
+                if v:
+                    headers[v] = idx
+            header_row_idx = i
+            break
+    if not headers:
+        raise ValueError("En-t?tes co?t r?el non trouv?s (Project Number, Proj. Dim. Code...)")
+
+    def _get(row, name):
+        idx = headers.get(_norm_budget_detail_header(name))
+        if idx is None or idx >= len(row):
+            return None
+        return row[idx]
+
+    rows = []
+    errors = []
+    seen_hashes = set()
+    for i, row in enumerate(ws.iter_rows(min_row=(header_row_idx or 1) + 1, values_only=True), start=(header_row_idx or 1) + 1):
+        if row is None or all(v is None or str(v).strip() == "" for v in row):
+            continue
+        try:
+            data = {
+                "project_number": _norm_str(_get(row, "Project Number")),
+                "proj_dim_code": _norm_str(_get(row, "Proj. Dim. Code")),
+                "source_corp_code": _norm_str(_get(row, "Source Corp. Code")),
+                "transaction_description": _norm_str(_get(row, "Transaction Description")),
+                "extended_cost": _to_decimal(_get(row, "Extended Cost")),
+                "document_date": _to_datetime(_get(row, "Document Date")),
+                "posting_date": _to_datetime(_get(row, "Posting Date")),
+                "cost_type": _norm_str(_get(row, "Cost Type")),
+                "source_trans_no": _norm_str(_get(row, "Source Trans. No.")),
+                "transaction_type": _norm_str(_get(row, "Transaction Type")),
+                "trans_no": _norm_str(_get(row, "Trans. No.")),
+                "tag_sequence_number": _norm_str(_get(row, "Tag Sequence Number")),
+                "project_code": _norm_str(_get(row, "Project Code")),
+            }
+            if not data["project_number"] and not data["proj_dim_code"] and not data["transaction_description"]:
+                continue
+            rh = _cost_detail_row_hash(data)
+            duplicate_in_file = rh in seen_hashes
+            seen_hashes.add(rh)
+            rows.append({"row_number": i, "row_hash": rh, "duplicate_in_file": duplicate_in_file, "data": data})
+        except Exception as e:
+            errors.append(f"Ligne {i}: {e}")
+    return rows, errors
+
+
+async def preview_cost_details_import_from_excel(db: AsyncSession, *, file: UploadFile):
+    import tempfile, os
+    suffix = Path(file.filename or "cost.xlsx").suffix or ".xlsx"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        content = await file.read()
+        tmp.write(content)
+        tmp_path = Path(tmp.name)
+    try:
+        rows, parse_errors = _parse_cost_details_xlsx(tmp_path)
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except Exception:
+            pass
+
+    hashes = [r["row_hash"] for r in rows]
+    existing_hashes = set()
+    chunk_size = 5000
+    for i in range(0, len(hashes), chunk_size):
+        chunk = hashes[i:i+chunk_size]
+        if not chunk:
+            continue
+        res = await db.execute(select(ChiffrageCostDetail.row_hash).where(ChiffrageCostDetail.row_hash.in_(chunk)))
+        existing_hashes.update(res.scalars().all())
+
+    to_create = 0
+    duplicates_in_file = 0
+    existing = 0
+    sample_new = []
+    for r in rows:
+        if r["duplicate_in_file"]:
+            duplicates_in_file += 1
+            continue
+        if r["row_hash"] in existing_hashes:
+            existing += 1
+        else:
+            to_create += 1
+            if len(sample_new) < 20:
+                d = dict(r["data"])
+                # serialize datetimes for JSON preview
+                for k in ("document_date", "posting_date"):
+                    if d.get(k):
+                        d[k] = d[k].isoformat()
+                sample_new.append(d)
+
+    return {
+        "source_file": file.filename,
+        "total_rows": len(rows),
+        "summary": {
+            "to_create": to_create,
+            "existing": existing,
+            "duplicates_in_file": duplicates_in_file,
+            "parse_errors": len(parse_errors),
+        },
+        "errors": parse_errors[:50],
+        "sample_new": sample_new,
+    }
+
+
+async def apply_cost_details_import(db: AsyncSession, *, file: UploadFile, user_id: int | None = None):
+    import tempfile, os
+    suffix = Path(file.filename or "cost.xlsx").suffix or ".xlsx"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        content = await file.read()
+        tmp.write(content)
+        tmp_path = Path(tmp.name)
+    try:
+        rows, parse_errors = _parse_cost_details_xlsx(tmp_path)
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except Exception:
+            pass
+
+    source_file = file.filename
+    unique_rows = []
+    seen = set()
+    duplicates_in_file = 0
+    for r in rows:
+        rh = r["row_hash"]
+        if rh in seen:
+            duplicates_in_file += 1
+            continue
+        seen.add(rh)
+        unique_rows.append(r)
+
+    hashes = [r["row_hash"] for r in unique_rows]
+    existing_hashes = set()
+    chunk_size = 5000
+    for i in range(0, len(hashes), chunk_size):
+        chunk = hashes[i:i+chunk_size]
+        if not chunk:
+            continue
+        res = await db.execute(select(ChiffrageCostDetail.row_hash).where(ChiffrageCostDetail.row_hash.in_(chunk)))
+        existing_hashes.update(res.scalars().all())
+
+    created = 0
+    skipped = 0
+    errors = list(parse_errors[:50])
+    batch = []
+    batch_size = 1000
+    for r in unique_rows:
+        rh = r["row_hash"]
+        if rh in existing_hashes:
+            skipped += 1
+            continue
+        data = r["data"]
+        try:
+            batch.append(ChiffrageCostDetail(
+                project_number=_norm_str(data.get("project_number")),
+                proj_dim_code=_norm_str(data.get("proj_dim_code")),
+                source_corp_code=_norm_str(data.get("source_corp_code")),
+                transaction_description=_norm_str(data.get("transaction_description")),
+                extended_cost=_to_decimal(data.get("extended_cost")),
+                document_date=data.get("document_date"),
+                posting_date=data.get("posting_date"),
+                cost_type=_norm_str(data.get("cost_type")),
+                source_trans_no=_norm_str(data.get("source_trans_no")),
+                transaction_type=_norm_str(data.get("transaction_type")),
+                trans_no=_norm_str(data.get("trans_no")),
+                tag_sequence_number=_norm_str(data.get("tag_sequence_number")),
+                project_code=_norm_str(data.get("project_code")),
+                row_hash=rh,
+                source_file=source_file,
+            ))
+            created += 1
+            if len(batch) >= batch_size:
+                db.add_all(batch)
+                await db.flush()
+                batch = []
+        except Exception as e:
+            errors.append(str(e))
+    if batch:
+        db.add_all(batch)
+    await db.commit()
+    return {"created": created, "skipped": skipped, "duplicates_in_file": duplicates_in_file, "errors": errors[:50], "total_errors": len(errors), "source_file": source_file, "total_rows": len(rows)}
+
+
+async def list_cost_details(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    project_number: str | None = None,
+    proj_dim_code: str | None = None,
+    cost_type: str | None = None,
+    page: int = 1,
+    page_size: int = 100,
+):
+    stmt = select(ChiffrageCostDetail)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(
+            ChiffrageCostDetail.project_number.ilike(like),
+            ChiffrageCostDetail.proj_dim_code.ilike(like),
+            ChiffrageCostDetail.transaction_description.ilike(like),
+            ChiffrageCostDetail.cost_type.ilike(like),
+            ChiffrageCostDetail.source_trans_no.ilike(like),
+            ChiffrageCostDetail.trans_no.ilike(like),
+        ))
+    if project_number:
+        stmt = stmt.where(ChiffrageCostDetail.project_number.ilike(f"%{project_number.strip()}%"))
+    if proj_dim_code:
+        stmt = stmt.where(ChiffrageCostDetail.proj_dim_code.ilike(f"%{proj_dim_code.strip()}%"))
+    if cost_type:
+        stmt = stmt.where(ChiffrageCostDetail.cost_type.ilike(f"%{cost_type.strip()}%"))
+
+    total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
+    stmt = stmt.order_by(ChiffrageCostDetail.project_number.asc(), ChiffrageCostDetail.posting_date.desc().nullslast(), ChiffrageCostDetail.id.asc())
+    stmt = stmt.offset((page - 1) * page_size).limit(page_size)
+    items = (await db.execute(stmt)).scalars().all()
+    return items, int(total)
+
+
+async def import_cost_details_from_excel(db: AsyncSession, *, file: UploadFile, user_id: int | None = None):
+    return await apply_cost_details_import(db, file=file, user_id=user_id)

@@ -19,6 +19,8 @@ from app.schemas.chiffrage import (
     NomenclatureNodeResponse,
     BudgetDetailListResponse,
     BudgetDetailResponse,
+    CostDetailListResponse,
+    CostDetailResponse,
     ProjectCreate,
     ProjectListResponse,
     ProjectResponse,
@@ -402,6 +404,62 @@ async def import_budget_details(
 ):
     try:
         return await svc.import_budget_details_from_excel(db, file=file, user_id=current_user.id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/cost-details", response_model=CostDetailListResponse)
+async def list_cost_details(
+    q: str | None = None,
+    project_number: str | None = None,
+    proj_dim_code: str | None = None,
+    cost_type: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=500),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    items, total = await svc.list_cost_details(
+        db,
+        q=q,
+        project_number=project_number,
+        proj_dim_code=proj_dim_code,
+        cost_type=cost_type,
+        page=page,
+        page_size=page_size,
+    )
+    return CostDetailListResponse(
+        items=[CostDetailResponse.model_validate(x) for x in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/cost-details/import/preview")
+async def preview_cost_details_import(
+    file: UploadFile = File(...),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.import")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await svc.preview_cost_details_import_from_excel(db, file=file)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/cost-details/import/apply")
+async def apply_cost_details_import(
+    file: UploadFile = File(...),
+    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.import")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await svc.apply_cost_details_import(db, file=file, user_id=current_user.id)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 

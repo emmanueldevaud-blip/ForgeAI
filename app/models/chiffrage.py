@@ -426,3 +426,31 @@ class ChiffrageBudgetDetail(Base):
     source_file: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class ChiffrageCostDetail(Base):
+    __tablename__ = "chiffrage_cost_details"
+    __table_args__ = (
+        Index("ix_chiffrage_cost_details_project_number", "project_number"),
+        Index("ix_chiffrage_cost_details_dim_code", "proj_dim_code"),
+        Index("ix_chiffrage_cost_details_row_hash", "row_hash", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    project_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    proj_dim_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    source_corp_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    transaction_description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    extended_cost: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
+    document_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    posting_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cost_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    source_trans_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    transaction_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    trans_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    tag_sequence_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    project_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    row_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_file: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

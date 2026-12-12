@@ -1,0 +1,360 @@
+import { chiffrageApi } from '../services/chiffrageApi.js';
+import { toast } from '../components/Toast.js';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtNum(v) {
+  if (v === null || v === undefined || v === '') return '-';
+  const n = Number(v);
+  if (Number.isNaN(n)) return String(v);
+  return n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+}
+
+function fmtDate(v) {
+  if (!v) return '-';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return escapeHtml(String(v));
+  return d.toLocaleDateString('fr-FR');
+}
+
+export function createChiffrageCostDetailsPage({ embedded = false } = {}) {
+  let container = null;
+  let state = {
+    loading: false,
+    error: null,
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: 100,
+    filters: {
+      q: '',
+      project_number: '',
+      proj_dim_code: '',
+      cost_type: '',
+    },
+    importLoading: false,
+    preview: null,
+    importFile: null,
+  };
+
+  function setState(p) { state = { ...state, ...p }; render(); }
+
+  async function load() {
+    setState({ loading: true, error: null });
+    try {
+      const params = {
+        page: state.page,
+        page_size: state.pageSize,
+        q: state.filters.q || undefined,
+        project_number: state.filters.project_number || undefined,
+        proj_dim_code: state.filters.proj_dim_code || undefined,
+        cost_type: state.filters.cost_type || undefined,
+      };
+      const res = await chiffrageApi.listCostDetails(params);
+      const items = Array.isArray(res?.items) ? res.items : [];
+      const total = typeof res?.total === 'number' ? res.total : items.length;
+      setState({ loading: false, items, total });
+    } catch (e) {
+      setState({ loading: false, error: e?.message || 'Erreur de chargement du co\u00fbt r\u00e9el' });
+    }
+  }
+
+  function closePreview() {
+    state.preview = null;
+    state.importFile = null;
+    state.importLoading = false;
+    render();
+  }
+
+  function getProjectNoOptions() {
+    const set = new Set();
+    (state.items || []).forEach(r => { const v = (r.project_number || '').toString().trim(); if (v) set.add(v); });
+    return Array.from(set).sort((a,b) => a.localeCompare(b, 'fr', {numeric:true}));
+  }
+  function getDimCodeOptions() {
+    const set = new Set();
+    (state.items || []).forEach(r => { const v = (r.proj_dim_code || '').toString().trim(); if (v) set.add(v); });
+    return Array.from(set).sort((a,b) => a.localeCompare(b, 'fr', {numeric:true}));
+  }
+  function getCostTypeOptions() {
+    const set = new Set();
+    (state.items || []).forEach(r => { const v = (r.cost_type || '').toString().trim(); if (v) set.add(v); });
+    return Array.from(set).sort((a,b) => a.localeCompare(b, 'fr'));
+  }
+
+  function renderPreviewModal() {
+    if (!state.preview) return '';
+    const p = state.preview;
+    const s = p.summary || {};
+    const sample = p.sample_new || [];
+    return `
+      <div class="modal-overlay" id="cost-import-preview-modal">
+        <div class="modal open" style="max-width:1100px;width:96vw;">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2>V\u00e9rification import co\u00fbt r\u00e9el</h2>
+              <button type="button" class="modal-close" id="cost-import-preview-close" aria-label="Fermer">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
+            </div>
+            <div class="modal-body" style="max-height:72vh;overflow:auto;">
+              <p class="text-muted" style="margin-top:0;">Fichier: <strong>${escapeHtml(p.source_file || state.importFile?.name || '-')}</strong> \u00b7 ${p.total_rows || 0} ligne(s) lue(s)</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                <span class="badge badge-success">Nouvelles lignes: ${s.to_create || 0}</span>
+                <span class="badge badge-secondary">D\u00e9j\u00e0 existantes: ${s.existing || 0}</span>
+                <span class="badge badge-warning">Doublons fichier ignor\u00e9s: ${s.duplicates_in_file || 0}</span>
+                <span class="badge badge-secondary">Erreurs lecture: ${s.parse_errors || 0}</span>
+              </div>
+              <div class="alert alert-info" style="margin-bottom:12px;">Les lignes d\u00e9j\u00e0 existantes (doublons) ne seront pas recr\u00e9\u00e9es. Seules les lignes manquantes seront ajout\u00e9es.</div>
+              ${(p.errors || []).length ? `
+                <div class="alert alert-warning" style="margin-bottom:12px;">
+                  <strong>Erreurs de lecture (aper\u00e7u) :</strong>
+                  <div style="margin-top:6px;font-size:12px;">${(p.errors || []).slice(0, 10).map(e => `<div>${escapeHtml(e)}</div>`).join('')}</div>
+                </div>` : ''}
+              ${sample.length ? `
+                <h3 style="margin:16px 0 8px;font-size:15px;">Aper\u00e7u des lignes \u00e0 ajouter (${Math.min(sample.length, 20)} / ${s.to_create || 0})</h3>
+                <div class="table-responsive">
+                  <table class="table">
+                    <thead><tr>
+                      <th>Project Number</th><th>Proj. Dim. Code</th><th>Description</th><th>Extended Cost</th><th>Posting Date</th><th>Cost Type</th><th>Trans. No.</th>
+                    </tr></thead>
+                    <tbody>
+                      ${sample.map(r => `
+                        <tr>
+                          <td>${escapeHtml(r.project_number || '-')}</td>
+                          <td>${escapeHtml(r.proj_dim_code || '-')}</td>
+                          <td>${escapeHtml(r.transaction_description || '-')}</td>
+                          <td>${fmtNum(r.extended_cost)}</td>
+                          <td>${fmtDate(r.posting_date)}</td>
+                          <td>${escapeHtml(r.cost_type || '-')}</td>
+                          <td>${escapeHtml(r.trans_no || '-')}</td>
+                        </tr>`).join('')}
+                    </tbody>
+                  </table>
+                </div>` : '<div class="empty-state" style="padding:24px 0;">Aucune nouvelle ligne \u00e0 ajouter. Tout est d\u00e9j\u00e0 \u00e0 jour.</div>'}
+            </div>
+            <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+              <span class="text-muted">${s.to_create || 0} ligne(s) \u00e0 ajouter</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary" id="cost-import-preview-cancel">Annuler</button>
+                <button type="button" class="btn btn-primary" id="cost-import-preview-apply" ${state.importLoading || !(s.to_create || 0) ? 'disabled' : ''}>${state.importLoading ? 'Import en cours...' : 'Ajouter les lignes manquantes'}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderTable() {
+    const rows = state.items || [];
+    if (state.loading) return '<div class="empty-state">Chargement du co\u00fbt r\u00e9el...</div>';
+    if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
+    if (!rows.length) return '<div class="empty-state">Aucune ligne affich\u00e9e. Utilisez \u00ab Actualiser \u00bb pour importer le fichier Excel ou r\u00e9initialisez les filtres.</div>';
+    return `
+      <div class="table-wrapper">
+        <table class="users-table">
+          <thead>
+            <tr>
+              <th>Project Number</th>
+              <th>Proj. Dim. Code</th>
+              <th>Source Corp. Code</th>
+              <th>Transaction Description</th>
+              <th>Extended Cost</th>
+              <th>Document Date</th>
+              <th>Posting Date</th>
+              <th>Cost Type</th>
+              <th>Source Trans. No.</th>
+              <th>Transaction Type</th>
+              <th>Trans. No.</th>
+              <th>Tag Sequence Number</th>
+              <th>Project Code</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(r => `
+              <tr>
+                <td>${escapeHtml(r.project_number || '-')}</td>
+                <td><code>${escapeHtml(r.proj_dim_code || '-')}</code></td>
+                <td>${escapeHtml(r.source_corp_code || '-')}</td>
+                <td>${escapeHtml(r.transaction_description || '-')}</td>
+                <td>${fmtNum(r.extended_cost)}</td>
+                <td>${fmtDate(r.document_date)}</td>
+                <td>${fmtDate(r.posting_date)}</td>
+                <td>${escapeHtml(r.cost_type || '-')}</td>
+                <td>${escapeHtml(r.source_trans_no || '-')}</td>
+                <td>${escapeHtml(r.transaction_type || '-')}</td>
+                <td>${escapeHtml(r.trans_no || '-')}</td>
+                <td>${escapeHtml(r.tag_sequence_number || '-')}</td>
+                <td>${escapeHtml(r.project_code || '-')}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  function render() {
+    if (!container) return;
+    const rows = state.items || [];
+    const totalPages = Math.max(1, Math.ceil((state.total || 0) / state.pageSize));
+    const projectNoOptions = getProjectNoOptions();
+    const dimCodeOptions = getDimCodeOptions();
+    const costTypeOptions = getCostTypeOptions();
+    container.innerHTML = `
+      ${embedded ? '' : `
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1>Co\u00fbt r\u00e9el</h1>
+        </div>
+        <div class="page-header-right">
+          <span class="page-info">${state.total} ligne(s)</span>
+        </div>
+      </div>
+      <div class="admin-tabs" role="tablist" aria-label="Navigation co\u00fbt r\u00e9el">
+        <button role="tab" class="admin-tab" aria-selected="true">Co\u00fbt r\u00e9el</button>
+      </div>
+      `}
+
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;">
+        <label class="sr-only" for="cost-filter-q">Rechercher</label>
+        <input id="cost-filter-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q)}" style="min-width:140px;flex:1 1 180px;">
+        <select id="cost-filter-project_number" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
+          <option value="">Tous les Project No.</option>
+          ${projectNoOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_number === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
+        </select>
+        <select id="cost-filter-proj_dim_code" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
+          <option value="">Tous les Dim. Code</option>
+          ${dimCodeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.proj_dim_code === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
+        </select>
+        <select id="cost-filter-cost_type" class="form-input" style="width:160px;min-width:120px;flex:0 0 160px;">
+          <option value="">Tous les Cost Type</option>
+          ${costTypeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.cost_type === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
+        </select>
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
+          <input type="file" id="cost-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
+          <button class="btn btn-secondary" id="cost-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
+        </div>
+      </div>
+
+      ${renderTable()}
+
+      <div class="users-pagination">
+        <div class="pagination-info">Page <strong>${state.page}</strong> sur <strong>${totalPages}</strong> (${state.total} total) \u2014 <strong>${rows.length}</strong> affich\u00e9e(s)</div>
+        <div class="pagination-controls">
+          <button class="btn btn-sm btn-secondary" id="cost-prev" ${state.page <= 1 ? 'disabled' : ''}>\u2190 Pr\u00e9c\u00e9dent</button>
+          <button class="btn btn-sm btn-secondary" id="cost-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant \u2192</button>
+          <button class="btn btn-sm btn-secondary" id="cost-filters-reset">R\u00e9initialiser</button>
+        </div>
+      </div>
+
+      ${renderPreviewModal()}
+    `;
+
+    bind();
+  }
+
+  function bind() {
+    const searchEl = container.querySelector('#cost-filter-q');
+    searchEl?.addEventListener('input', (e) => {
+      state.filters = { ...state.filters, q: e.target.value };
+      const pos = e.target.selectionStart;
+      render();
+      const next = container.querySelector('#cost-filter-q');
+      if (next) { next.focus(); if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos); }
+    });
+    searchEl?.addEventListener('keydown', async (e) => {
+      if (e.key === 'Enter') { state.page = 1; await load(); }
+    });
+
+    container.querySelector('#cost-filter-project_number')?.addEventListener('change', async (e) => {
+      state.filters = { ...state.filters, project_number: e.target.value };
+      state.page = 1; render(); await load();
+    });
+    container.querySelector('#cost-filter-proj_dim_code')?.addEventListener('change', async (e) => {
+      state.filters = { ...state.filters, proj_dim_code: e.target.value };
+      state.page = 1; render(); await load();
+    });
+    container.querySelector('#cost-filter-cost_type')?.addEventListener('change', async (e) => {
+      state.filters = { ...state.filters, cost_type: e.target.value };
+      state.page = 1; render(); await load();
+    });
+
+    container.querySelector('#cost-filters-reset')?.addEventListener('click', async () => {
+      state.filters = { q: '', project_number: '', proj_dim_code: '', cost_type: '' };
+      state.page = 1; render(); await load();
+    });
+
+    container.querySelector('#cost-prev')?.addEventListener('click', async () => {
+      if (state.page <= 1) return; state.page -= 1; await load();
+    });
+    container.querySelector('#cost-next')?.addEventListener('click', async () => {
+      const totalPages = Math.max(1, Math.ceil((state.total || 0) / state.pageSize));
+      if (state.page >= totalPages) return; state.page += 1; await load();
+    });
+
+    container.querySelector('#cost-refresh-import')?.addEventListener('click', () => {
+      container.querySelector('#cost-import-file')?.click();
+    });
+    container.querySelector('#cost-import-file')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      state.importFile = file;
+      setState({ importLoading: true, error: null });
+      try {
+        const preview = await chiffrageApi.previewCostDetailsImport(file);
+        state.preview = preview;
+        state.importLoading = false;
+        render();
+      } catch (err) {
+        console.error('[CostDetails] preview import error', err);
+        state.importLoading = false;
+        toast.error(err?.message || "Erreur lors de l'analyse du fichier Excel");
+        render();
+      }
+    });
+
+    container.querySelector('#cost-import-preview-close')?.addEventListener('click', closePreview);
+    container.querySelector('#cost-import-preview-cancel')?.addEventListener('click', closePreview);
+    container.querySelector('#cost-import-preview-modal')?.addEventListener('click', (e) => {
+      if (e.target?.id === 'cost-import-preview-modal') closePreview();
+    });
+    container.querySelector('#cost-import-preview-apply')?.addEventListener('click', async () => {
+      if (!state.importFile) { toast.error("Fichier import introuvable. Relancez l'analyse."); return; }
+      try {
+        setState({ importLoading: true });
+        const result = await chiffrageApi.applyCostDetailsImport(state.importFile);
+        const msg = `Import termin\u00e9 : ${result.created || 0} ajout\u00e9e(s), ${result.skipped || 0} d\u00e9j\u00e0 existante(s), ${result.duplicates_in_file || 0} doublon(s) fichier ignor\u00e9(s).`;
+        if (result.total_errors) toast.warning(msg + ` ${result.total_errors} erreur(s).`);
+        else toast.success(msg);
+        state.preview = null;
+        state.importFile = null;
+        state.importLoading = false;
+        state.page = 1;
+        await load();
+      } catch (err) {
+        console.error('[CostDetails] apply import error', err);
+        state.importLoading = false;
+        toast.error(err?.message || "Erreur lors de l'import");
+        render();
+      }
+    });
+  }
+
+  return {
+    async render() {
+      container = document.createElement('div');
+      container.className = embedded ? 'chiffrage-costs-embedded' : 'page-content chiffrage-costs-page';
+      render();
+      await load();
+      return container;
+    },
+    unmount() { container = null; }
+  };
+}

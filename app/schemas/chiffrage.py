@@ -421,3 +421,32 @@ class BudgetDetailListResponse(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class CostDetailResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    project_number: str | None = None
+    proj_dim_code: str | None = None
+    source_corp_code: str | None = None
+    transaction_description: str | None = None
+    extended_cost: Decimal | None = None
+    document_date: datetime | None = None
+    posting_date: datetime | None = None
+    cost_type: str | None = None
+    source_trans_no: str | None = None
+    transaction_type: str | None = None
+    trans_no: str | None = None
+    tag_sequence_number: str | None = None
+    project_code: str | None = None
+    source_file: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CostDetailListResponse(BaseModel):
+    items: list[CostDetailResponse]
+    total: int
+    page: int
+    page_size: int

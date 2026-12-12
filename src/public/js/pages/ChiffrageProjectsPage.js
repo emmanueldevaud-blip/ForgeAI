@@ -1,5 +1,6 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
 import { createChiffrageNomenclaturePage } from './ChiffrageNomenclaturePage.js';
+import { createChiffrageCostDetailsPage } from './ChiffrageCostDetailsPage.js';
 import { toast } from '../components/Toast.js';
 
 function escapeHtml(value) {
@@ -38,6 +39,7 @@ function fmtVal(v) {
 export function createChiffrageProjectsPage() {
   let container = null;
   let budgetPage = null;
+  let costPage = null;
   let state = {
     activeTab: 'projets',
     loading: false,
@@ -484,6 +486,14 @@ export function createChiffrageProjectsPage() {
     host.replaceWith(el);
   }
 
+  async function mountCostTab() {
+    const host = container?.querySelector('#cost-tab-host');
+    if (!host) return;
+    if (!costPage) costPage = createChiffrageCostDetailsPage({ embedded: true });
+    const el = await costPage.render();
+    host.replaceWith(el);
+  }
+
   function render() {
     if (!container) return;
     container.innerHTML = `
@@ -499,16 +509,19 @@ export function createChiffrageProjectsPage() {
       <div class="admin-tabs" role="tablist" aria-label="Navigation chiffrage">
         <button role="tab" class="admin-tab" data-tab="projets" aria-selected="${state.activeTab === 'projets'}">Projets</button>
         <button role="tab" class="admin-tab" data-tab="budgets" aria-selected="${state.activeTab === 'budgets'}">Budgets</button>
+        <button role="tab" class="admin-tab" data-tab="couts" aria-selected="${state.activeTab === 'couts'}">Coût réel</button>
       </div>
 
       <div data-tab-content>
-        ${state.activeTab === 'projets' ? renderProjectsTab() : '<div id="budget-tab-host"></div>'}
+        ${state.activeTab === 'projets' ? renderProjectsTab() : (state.activeTab === 'budgets' ? '<div id="budget-tab-host"></div>' : '<div id="cost-tab-host"></div>')}
       </div>
     `;
 
     bind();
     if (state.activeTab === 'budgets') {
       mountBudgetTab();
+    } else if (state.activeTab === 'couts') {
+      mountCostTab();
     }
   }
 
@@ -670,11 +683,11 @@ export function createChiffrageProjectsPage() {
       container = document.createElement('div');
       container.className = 'page-content chiffrage-projects-page';
       const tab = route?.initialTab || route?.query?.tab;
-      state.activeTab = (tab === 'budgets' || tab === 'budget') ? 'budgets' : 'projets';
+      state.activeTab = (tab === 'budgets' || tab === 'budget') ? 'budgets' : ((tab === 'couts' || tab === 'cout-reel' || tab === 'costs') ? 'couts' : 'projets');
       render();
       if (state.activeTab === 'projets') await load();
       return container;
     },
-    unmount() { container = null; budgetPage = null; }
+    unmount() { container = null; budgetPage = null; costPage = null; }
   };
 }

@@ -44,6 +44,14 @@ export function createChiffrageProjectsPage() {
     page: 1,
     pageSize: 200,
     search: '',
+    filters: {
+      reference: '',
+      name: '',
+      location_country: '',
+      location_number: '',
+      project_category: '',
+      status: '',
+    },
     showForm: false,
     editing: null,
     importLoading: false,
@@ -69,11 +77,20 @@ export function createChiffrageProjectsPage() {
 
   function filtered() {
     const q = normalize(state.search).trim();
-    if (!q) return state.projects;
+    const f = state.filters || {};
     return state.projects.filter(p => {
-      const hay = [p.reference, p.name, p.location_country, p.location_number, p.project_category, p.status, p.building_area_m2, p.land_area_m2, p.seats_count]
-        .map(normalize).join(' ');
-      return hay.includes(q);
+      if (q) {
+        const hay = [p.reference, p.name, p.location_country, p.location_number, p.project_category, p.status, p.building_area_m2, p.land_area_m2, p.seats_count]
+          .map(normalize).join(' ');
+        if (!hay.includes(q)) return false;
+      }
+      if (f.reference && !normalize(p.reference).includes(normalize(f.reference))) return false;
+      if (f.name && !normalize(p.name).includes(normalize(f.name))) return false;
+      if (f.location_country && !normalize(p.location_country).includes(normalize(f.location_country))) return false;
+      if (f.location_number && !normalize(p.location_number).includes(normalize(f.location_number))) return false;
+      if (f.project_category && !normalize(p.project_category).includes(normalize(f.project_category))) return false;
+      if (f.status && String(p.status || '').toLowerCase() !== String(f.status).toLowerCase()) return false;
+      return true;
     });
   }
 
@@ -345,7 +362,7 @@ export function createChiffrageProjectsPage() {
     const rows = filtered();
     if (state.loading) return '<div class="loading">Chargement...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
-    if (!rows.length) return '<div class="empty-state">Aucun projet affiché (total API: ' + escapeHtml(String(state.total)) + ', items reçus: ' + escapeHtml(String(state.projects.length)) + '). Utilisez “Actualiser” pour importer le fichier Excel ou videz la recherche.</div>';
+    if (!rows.length) return '<div class="empty-state">Aucun projet affiché (total API: ' + escapeHtml(String(state.total)) + ', items reçus: ' + escapeHtml(String(state.projects.length)) + '). Utilisez “Actualiser” pour importer le fichier Excel ou réinitialisez les filtres.</div>';
     return `
       <div class="table-responsive">
         <table class="table">
@@ -376,9 +393,13 @@ export function createChiffrageProjectsPage() {
                 <td>${fmtNum(p.seats_count)}</td>
                 <td>${statusBadge(p.status)}</td>
                 <td>
-                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:nowrap;">
-                    <button class="btn btn-sm btn-secondary" data-action="open" data-id="${p.id}">Ouvrir</button>
-                    <button class="btn btn-sm btn-secondary" data-action="edit" data-id="${p.id}">Modifier</button>
+                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;">
+                    <button type="button" class="action-btn" data-action="open" data-id="${p.id}" aria-label="Ouvrir" title="Ouvrir" data-tooltip="Ouvrir">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                    </button>
+                    <button type="button" class="action-btn" data-action="edit" data-id="${p.id}" aria-label="Modifier" title="Modifier" data-tooltip="Modifier">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                    </button>
                   </div>
                 </td>
               </tr>`).join('')}
@@ -404,12 +425,42 @@ export function createChiffrageProjectsPage() {
       </div>
 
       <div class="card" style="margin-bottom:16px;">
-        <div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end;">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+          <h3 style="margin:0;font-size:1rem;">Filtres</h3>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span class="text-muted">${rows.length} affiché(s)</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="projects-filters-reset">Réinitialiser</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
           <label class="form-group" style="margin:0;">
-            <span>Recherche</span>
-            <input class="form-control" id="projects-search" type="search" placeholder="N°, nom, pays, location, catégorie, statut..." value="${escapeHtml(state.search)}">
+            <span>Project No.</span>
+            <input class="form-control" id="filter-reference" value="${escapeHtml(state.filters.reference)}" placeholder="N°">
           </label>
-          <div class="text-muted" style="padding-bottom:10px;">${rows.length} affiché(s)</div>
+          <label class="form-group" style="margin:0;">
+            <span>Project</span>
+            <input class="form-control" id="filter-name" value="${escapeHtml(state.filters.name)}" placeholder="Nom du projet">
+          </label>
+          <label class="form-group" style="margin:0;">
+            <span>Geo Name</span>
+            <input class="form-control" id="filter-location_country" value="${escapeHtml(state.filters.location_country)}" placeholder="Pays">
+          </label>
+          <label class="form-group" style="margin:0;">
+            <span>Location Number</span>
+            <input class="form-control" id="filter-location_number" value="${escapeHtml(state.filters.location_number)}" placeholder="Location">
+          </label>
+          <label class="form-group" style="margin:0;">
+            <span>Category</span>
+            <input class="form-control" id="filter-project_category" value="${escapeHtml(state.filters.project_category)}" placeholder="Catégorie">
+          </label>
+          <label class="form-group" style="margin:0;">
+            <span>Project Status</span>
+            <select class="form-control" id="filter-status">
+              <option value="">Tous</option>
+              <option value="active" ${state.filters.status === 'active' ? 'selected' : ''}>Active</option>
+              <option value="archived" ${state.filters.status === 'archived' ? 'selected' : ''}>Closed / Archived</option>
+            </select>
+          </label>
         </div>
       </div>
 
@@ -436,12 +487,33 @@ export function createChiffrageProjectsPage() {
       if (file) await handleImport(file);
     });
 
-    const search = container.querySelector('#projects-search');
-    search?.addEventListener('input', (e) => {
-      state.search = e.target.value;
+    const bindFilter = (id, key) => {
+      const el = container.querySelector(id);
+      if (!el) return;
+      const eventName = el.tagName === 'SELECT' ? 'change' : 'input';
+      el.addEventListener(eventName, (e) => {
+        state.filters = { ...state.filters, [key]: e.target.value };
+        const focusId = id;
+        const pos = e.target.selectionStart;
+        render();
+        const next = container.querySelector(focusId);
+        if (next && next.tagName !== 'SELECT') {
+          next.focus();
+          if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos);
+        }
+      });
+    };
+    bindFilter('#filter-reference', 'reference');
+    bindFilter('#filter-name', 'name');
+    bindFilter('#filter-location_country', 'location_country');
+    bindFilter('#filter-location_number', 'location_number');
+    bindFilter('#filter-project_category', 'project_category');
+    bindFilter('#filter-status', 'status');
+
+    container.querySelector('#projects-filters-reset')?.addEventListener('click', () => {
+      state.filters = { reference: '', name: '', location_country: '', location_number: '', project_category: '', status: '' };
+      state.search = '';
       render();
-      const s = container.querySelector('#projects-search');
-      if (s) { s.focus(); s.selectionStart = s.selectionEnd = s.value.length; }
     });
 
     container.querySelectorAll('[data-action="open"]').forEach(btn => {

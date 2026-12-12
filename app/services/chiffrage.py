@@ -1113,7 +1113,7 @@ async def list_cost_details(
         stmt = stmt.where(ChiffrageCostDetail.cost_type.ilike(f"%{cost_type.strip()}%"))
 
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
-    stmt = stmt.order_by(ChiffrageCostDetail.project_number.asc(), ChiffrageCostDetail.posting_date.desc().nullslast(), ChiffrageCostDetail.id.asc())
+    stmt = stmt.order_by(ChiffrageCostDetail.project_number.asc(), ChiffrageCostDetail.posting_date.desc(), ChiffrageCostDetail.id.asc())
     stmt = stmt.offset((page - 1) * page_size).limit(page_size)
     items = (await db.execute(stmt)).scalars().all()
     return items, int(total)

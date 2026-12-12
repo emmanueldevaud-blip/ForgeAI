@@ -46,11 +46,7 @@ export function createChiffrageProjectsPage() {
     search: '',
     filtersOpen: false,
     filters: {
-      reference: '',
-      name: '',
       location_country: '',
-      location_number: '',
-      project_category: '',
       status: '',
     },
     showForm: false,
@@ -95,11 +91,7 @@ export function createChiffrageProjectsPage() {
           .map(normalize).join(' ');
         if (!hay.includes(q)) return false;
       }
-      if (f.reference && !normalize(p.reference).includes(normalize(f.reference))) return false;
-      if (f.name && !normalize(p.name).includes(normalize(f.name))) return false;
       if (f.location_country && !normalize(p.location_country).includes(normalize(f.location_country))) return false;
-      if (f.location_number && !normalize(p.location_number).includes(normalize(f.location_number))) return false;
-      if (f.project_category && !normalize(p.project_category).includes(normalize(f.project_category))) return false;
       if (f.status && String(p.status || '').toLowerCase() !== String(f.status).toLowerCase()) return false;
       return true;
     });
@@ -449,26 +441,10 @@ export function createChiffrageProjectsPage() {
           </div>
         </div>
         ${state.filtersOpen ? `
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:12px;">
-          <label class="form-group" style="margin:0;">
-            <span>Project No.</span>
-            <input class="form-control" id="filter-reference" value="${escapeHtml(state.filters.reference)}" placeholder="N°">
-          </label>
-          <label class="form-group" style="margin:0;">
-            <span>Project</span>
-            <input class="form-control" id="filter-name" value="${escapeHtml(state.filters.name)}" placeholder="Nom du projet">
-          </label>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px;">
           <label class="form-group" style="margin:0;">
             <span>Geo Name</span>
             <input class="form-control" id="filter-location_country" value="${escapeHtml(state.filters.location_country)}" placeholder="Pays">
-          </label>
-          <label class="form-group" style="margin:0;">
-            <span>Location Number</span>
-            <input class="form-control" id="filter-location_number" value="${escapeHtml(state.filters.location_number)}" placeholder="Location">
-          </label>
-          <label class="form-group" style="margin:0;">
-            <span>Category</span>
-            <input class="form-control" id="filter-project_category" value="${escapeHtml(state.filters.project_category)}" placeholder="Catégorie">
           </label>
           <label class="form-group" style="margin:0;">
             <span>Project Status</span>
@@ -520,11 +496,7 @@ export function createChiffrageProjectsPage() {
         }
       });
     };
-    bindFilter('#filter-reference', 'reference');
-    bindFilter('#filter-name', 'name');
     bindFilter('#filter-location_country', 'location_country');
-    bindFilter('#filter-location_number', 'location_number');
-    bindFilter('#filter-project_category', 'project_category');
     // status filter is server-side
     const statusEl = container.querySelector('#filter-status');
     statusEl?.addEventListener('change', async (e) => {
@@ -540,7 +512,7 @@ export function createChiffrageProjectsPage() {
     });
 
     container.querySelector('#projects-filters-reset')?.addEventListener('click', async () => {
-      state.filters = { reference: '', name: '', location_country: '', location_number: '', project_category: '', status: '' };
+      state.filters = { location_country: '', status: '' };
       state.search = '';
       state.page = 1;
       render();

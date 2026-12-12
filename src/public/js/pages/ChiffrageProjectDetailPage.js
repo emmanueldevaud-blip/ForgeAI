@@ -56,6 +56,7 @@ export function createChiffrageProjectDetailPage() {
     return `
     <div class="modal-overlay" id="chiffrage-budget-modal">
       <div class="modal" style="max-width:700px;width:95vw;">
+        <div class="modal-content">
         <div class="modal-header"><h2>${isEdit?'Modifier le budget':'Nouveau budget'}</h2><button class="btn-icon" data-action="close-budget">×</button></div>
         <div class="modal-body">
           <label class="form-group"><span>Nom *</span><input class="form-control" id="cbf-name" value="${escapeHtml(f.name||'')}"></label>
@@ -72,6 +73,7 @@ export function createChiffrageProjectDetailPage() {
         <div class="modal-footer">
           <button class="btn btn-secondary" data-action="close-budget">Annuler</button>
           <button class="btn btn-primary" data-action="save-budget">${isEdit?'Enregistrer':'Créer'}</button>
+        </div>
         </div>
       </div>
     </div>`;

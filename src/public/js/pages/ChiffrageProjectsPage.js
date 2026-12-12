@@ -123,35 +123,37 @@ export function createChiffrageProjectsPage() {
     return `
       <div class="modal-overlay" id="project-modal">
         <div class="modal" style="max-width:760px;width:95vw;">
-          <div class="modal-header">
-            <h2>${p.id ? 'Modifier le projet' : 'Nouveau projet'}</h2>
-            <button class="btn-icon" id="project-form-close" title="Fermer" type="button">×</button>
-          </div>
-          <form id="project-form">
-            <div class="modal-body">
-              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
-                <label class="form-group"><span>Project No.</span><input class="form-control" name="reference" value="${escapeHtml(p.reference || '')}"></label>
-                <label class="form-group"><span>Project *</span><input class="form-control" name="name" required value="${escapeHtml(p.name || '')}"></label>
-                <label class="form-group"><span>Geo Name</span><input class="form-control" name="location_country" value="${escapeHtml(p.location_country || '')}"></label>
-                <label class="form-group"><span>Location Number</span><input class="form-control" name="location_number" value="${escapeHtml(p.location_number || '')}"></label>
-                <label class="form-group" style="grid-column:1/-1;"><span>Project Category Local Description</span><input class="form-control" name="project_category" value="${escapeHtml(p.project_category || '')}"></label>
-                <label class="form-group"><span>Building Area</span><input class="form-control" name="building_area_m2" type="number" step="0.01" value="${p.building_area_m2 ?? ''}"></label>
-                <label class="form-group"><span>Property Area</span><input class="form-control" name="land_area_m2" type="number" step="0.01" value="${p.land_area_m2 ?? ''}"></label>
-                <label class="form-group"><span>Seats</span><input class="form-control" name="seats_count" type="number" step="1" value="${p.seats_count ?? ''}"></label>
-                <label class="form-group"><span>Project Status</span>
-                  <select class="form-control" name="status">
-                    <option value="active" ${String(p.status||'active')==='active'?'selected':''}>Active</option>
-                    <option value="archived" ${String(p.status||'')==='archived'?'selected':''}>Closed / Archived</option>
-                  </select>
-                </label>
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2>${p.id ? 'Modifier le projet' : 'Nouveau projet'}</h2>
+              <button class="btn-icon" id="project-form-close" title="Fermer" type="button">×</button>
+            </div>
+            <form id="project-form">
+              <div class="modal-body">
+                <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
+                  <label class="form-group"><span>Project No.</span><input class="form-control" name="reference" value="${escapeHtml(p.reference || '')}"></label>
+                  <label class="form-group"><span>Project *</span><input class="form-control" name="name" required value="${escapeHtml(p.name || '')}"></label>
+                  <label class="form-group"><span>Geo Name</span><input class="form-control" name="location_country" value="${escapeHtml(p.location_country || '')}"></label>
+                  <label class="form-group"><span>Location Number</span><input class="form-control" name="location_number" value="${escapeHtml(p.location_number || '')}"></label>
+                  <label class="form-group" style="grid-column:1/-1;"><span>Project Category Local Description</span><input class="form-control" name="project_category" value="${escapeHtml(p.project_category || '')}"></label>
+                  <label class="form-group"><span>Building Area</span><input class="form-control" name="building_area_m2" type="number" step="0.01" value="${p.building_area_m2 ?? ''}"></label>
+                  <label class="form-group"><span>Property Area</span><input class="form-control" name="land_area_m2" type="number" step="0.01" value="${p.land_area_m2 ?? ''}"></label>
+                  <label class="form-group"><span>Seats</span><input class="form-control" name="seats_count" type="number" step="1" value="${p.seats_count ?? ''}"></label>
+                  <label class="form-group"><span>Project Status</span>
+                    <select class="form-control" name="status">
+                      <option value="active" ${String(p.status||'active')==='active'?'selected':''}>Active</option>
+                      <option value="archived" ${String(p.status||'')==='archived'?'selected':''}>Closed / Archived</option>
+                    </select>
+                  </label>
+                </div>
+                <input type="hidden" name="typology" value="${escapeHtml(p.typology || 'SALLE_DE_CULTE')}">
               </div>
-              <input type="hidden" name="typology" value="${escapeHtml(p.typology || 'SALLE_DE_CULTE')}">
-            </div>
-            <div class="modal-footer">
-              <button type="button" class="btn btn-secondary" id="project-form-cancel">Annuler</button>
-              <button type="submit" class="btn btn-primary">${p.id ? 'Enregistrer' : 'Créer'}</button>
-            </div>
-          </form>
+              <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="project-form-cancel">Annuler</button>
+                <button type="submit" class="btn btn-primary">${p.id ? 'Enregistrer' : 'Créer'}</button>
+              </div>
+            </form>
+          </div>
         </div>
       </div>`;
   }

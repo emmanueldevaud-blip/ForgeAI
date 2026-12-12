@@ -17,6 +17,8 @@ from app.schemas.chiffrage import (
     MaterializeResponse,
     NomenclatureListResponse,
     NomenclatureNodeResponse,
+    BudgetDetailListResponse,
+    BudgetDetailResponse,
     ProjectCreate,
     ProjectListResponse,
     ProjectResponse,
@@ -332,6 +334,76 @@ async def list_nomenclature(
         search=search,
     )
     return NomenclatureListResponse(items=[NomenclatureNodeResponse.model_validate(x) for x in items], total=len(items))
+
+
+@router.get("/budget-details", response_model=BudgetDetailListResponse)
+async def list_budget_details(
+    q: str | None = None,
+    project_no: str | None = None,
+    project_name: str | None = None,
+    project_dim_code: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=500),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    items, total = await svc.list_budget_details(
+        db,
+        q=q,
+        project_no=project_no,
+        project_name=project_name,
+        project_dim_code=project_dim_code,
+        page=page,
+        page_size=page_size,
+    )
+    return BudgetDetailListResponse(
+        items=[BudgetDetailResponse.model_validate(x) for x in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/budget-details/import/preview")
+async def preview_budget_details_import(
+    file: UploadFile = File(...),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.import")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await svc.preview_budget_details_import_from_excel(db, file=file)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/budget-details/import/apply")
+async def apply_budget_details_import(
+    file: UploadFile = File(...),
+    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.import")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await svc.apply_budget_details_import(db, file=file, user_id=current_user.id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/budget-details/import")
+async def import_budget_details(
+    file: UploadFile = File(...),
+    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.import")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await svc.import_budget_details_from_excel(db, file=file, user_id=current_user.id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/imports/{batch_id}/materialize", response_model=MaterializeResponse)

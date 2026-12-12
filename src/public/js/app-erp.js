@@ -265,6 +265,9 @@ async function initializeApp() {
     .addRoute('/chiffrage/nomenclature', async (route) => {
       await showChiffrageNomenclaturePage(route);
     }, { requiresAuth: true, permissions: ['chiffrage.referential.view'], module: 'quoting' })
+    .addRoute('/chiffrage/budget', async (route) => {
+      await showChiffrageNomenclaturePage(route);
+    }, { requiresAuth: true, permissions: ['chiffrage.referential.view'], module: 'quoting' })
     .addRoute('/chiffrage/versions/:id', async (route) => {
       await showChiffrageVersionDetailPage(route);
     }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })

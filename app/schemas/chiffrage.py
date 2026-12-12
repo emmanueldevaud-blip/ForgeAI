@@ -396,3 +396,28 @@ class CompareProjectsRequest(BaseModel):
     project_ids: list[int] = Field(min_length=2)
     version_ids: list[int] | None = None
     level: int = Field(default=2, ge=1, le=4)
+
+
+class BudgetDetailResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    project_no: str | None = None
+    project_name: str | None = None
+    project_dim_code: str | None = None
+    project_dimension_name: str | None = None
+    item_description: str | None = None
+    quantity: Decimal | None = None
+    base_uom_code: str | None = None
+    unit_price: Decimal | None = None
+    material_total: Decimal | None = None
+    source_file: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class BudgetDetailListResponse(BaseModel):
+    items: list[BudgetDetailResponse]
+    total: int
+    page: int
+    page_size: int

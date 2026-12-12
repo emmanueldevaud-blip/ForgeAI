@@ -129,6 +129,20 @@ export const chiffrageApi = {
   listNomenclature(params = {}) {
     return request('GET', '/chiffrage/nomenclature', null, params);
   },
+
+  listBudgetDetails(params = {}) {
+    return request('GET', '/chiffrage/budget-details', null, params);
+  },
+  previewBudgetDetailsImport(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request('POST', '/chiffrage/budget-details/import/preview', fd);
+  },
+  applyBudgetDetailsImport(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request('POST', '/chiffrage/budget-details/import/apply', fd);
+  },
   materializeImport(batchId) {
     return request('POST', `/chiffrage/imports/${batchId}/materialize`);
   },

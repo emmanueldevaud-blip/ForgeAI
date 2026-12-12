@@ -659,7 +659,7 @@ def _parse_budget_details_xlsx(file_path: Path):
             header_row_idx = i
             break
     if not headers:
-        raise ValueError("En-t?tes budget non trouv?s (Project No., Project Dim. Code...)")
+        raise ValueError("En-têtes budget non trouvés (Project No., Project Dim. Code...)")
 
     def _get(row, name):
         idx = headers.get(_norm_budget_detail_header(name))
@@ -888,36 +888,79 @@ def _budget_ede_row_hash(row: dict) -> str:
 
 def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_name: str | None):
     wb = load_workbook(file_path, read_only=False, data_only=True)
-    # find sheet
+
+    def _find_headers(candidate):
+        hdrs = {}
+        hdr_row = None
+        for i, row in enumerate(candidate.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
+            values = [_norm_budget_detail_header(v) for v in row]
+            if "description de l'article" in values and ("quantité" in values or "quantite" in values):
+                for idx, v in enumerate(values):
+                    if v:
+                        hdrs[v] = idx
+                hdr_row = i
+                break
+        return hdrs, hdr_row
+
+    # Prefer exact "Budget Details" sheet, then other matching sheets (skip "Explications")
+    candidates = []
+    for name in wb.sheetnames:
+        low = (name or "").strip().lower()
+        if low == "budget details":
+            candidates.insert(0, name)
+        elif "budget" in low and "explication" not in low:
+            candidates.append(name)
+    # fallback: any sheet
+    for name in wb.sheetnames:
+        if name not in candidates:
+            candidates.append(name)
+
     ws = None
     header_row_idx = None
     headers = {}
-    for name in wb.sheetnames:
+    for name in candidates:
         candidate = wb[name]
-        for i, row in enumerate(candidate.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
-            values = [_norm_budget_detail_header(v) for v in row]
-            if "description de l'article" in values and ("quantit?" in values or "quantite" in values):
-                ws = candidate
-                header_row_idx = i
-                for idx, v in enumerate(values):
-                    if v:
-                        headers[v] = idx
+        hdrs, hdr_row = _find_headers(candidate)
+        if hdrs:
+            ws = candidate
+            headers = hdrs
+            header_row_idx = hdr_row
+            # if this sheet actually has quantity data rows, use it
+            has_qty = False
+            for row in candidate.iter_rows(min_row=(hdr_row or 1) + 1, max_row=(hdr_row or 1) + 200, values_only=True):
+                if row is None:
+                    continue
+                # quick check quantity column
+                qty_idx = hdrs.get("quantité")
+                if qty_idx is None:
+                    qty_idx = hdrs.get("quantite")
+                if qty_idx is not None and qty_idx < len(row):
+                    v = row[qty_idx]
+                    if v is not None and str(v).strip() != "":
+                        has_qty = True
+                        break
+            if has_qty:
                 break
-        if ws is not None:
-            break
-    if ws is None or not headers:
-        # fallback: try first sheet
-        ws = wb[wb.sheetnames[0]]
-        for i, row in enumerate(ws.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
-            values = [_norm_budget_detail_header(v) for v in row]
-            if any(v in ("quantit?", "quantite") for v in values):
-                header_row_idx = i
-                for idx, v in enumerate(values):
-                    if v:
-                        headers[v] = idx
+            # keep as fallback but continue looking for a better sheet
+            # (ws/headers/header_row_idx already set)
+
+    if not headers:
+        # fallback: first sheet with any quantity-like header
+        for name in wb.sheetnames:
+            candidate = wb[name]
+            for i, row in enumerate(candidate.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
+                values = [_norm_budget_detail_header(v) for v in row]
+                if any(v in ("quantité", "quantite") for v in values):
+                    for idx, v in enumerate(values):
+                        if v:
+                            headers[v] = idx
+                    header_row_idx = i
+                    ws = candidate
+                    break
+            if headers:
                 break
     if not headers:
-        raise ValueError("En-t?tes Budget EDE non trouv?s (Description de l'article, Quantit?...)")
+        raise ValueError("En-têtes Budget EDE non trouvés (Description de l'article, Quantité...)")
 
     def _get(row, *names):
         for name in names:
@@ -933,7 +976,7 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
         if row is None or all(v is None or str(v).strip() == "" for v in row):
             continue
         try:
-            qty_raw = _get(row, "Quantit?", "Quantite", "Quantity")
+            qty_raw = _get(row, "Quantité", "Quantite", "Quantity")
             quantity = _to_decimal(qty_raw)
             # keep only rows with a quantity
             if quantity is None:
@@ -946,8 +989,8 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
                 "item_description": _norm_str(_get(row, "Description de l'article", "Item Description")),
                 "quantity": quantity,
                 "base_uom_code": _norm_str(_get(row, "UdM base", "Base UOM Code", "UOM")),
-                "unit_price": _to_decimal(_get(row, "Co?t unitaire", "Cout unitaire", "Unit Price")),
-                "material_total": _to_decimal(_get(row, "Total avec inflation", "Total mat?riaux (USD)", "Total materiaux (USD)", "Material Total", "Total sans inflation")),
+                "unit_price": _to_decimal(_get(row, "Coût unitaire", "Cout unitaire", "Unit Price")),
+                "material_total": _to_decimal(_get(row, "Total avec inflation", "Total matériaux (USD)", "Total materiaux (USD)", "Material Total", "Total sans inflation")),
             }
             if not data["project_dim_code"] and not data["item_description"]:
                 continue
@@ -1172,7 +1215,7 @@ def _parse_cost_details_xlsx(file_path: Path):
             header_row_idx = i
             break
     if not headers:
-        raise ValueError("En-t?tes co?t r?el non trouv?s (Project Number, Proj. Dim. Code...)")
+        raise ValueError("En-têtes coût réel non trouvés (Project Number, Proj. Dim. Code...)")
 
     def _get(row, name):
         idx = headers.get(_norm_budget_detail_header(name))

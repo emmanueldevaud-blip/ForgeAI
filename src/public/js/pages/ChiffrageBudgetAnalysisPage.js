@@ -87,7 +87,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
         <span class="text-muted">R?f?rence : <strong>Budget EDE</strong></span>
         <span style="color:var(--color-success, #16a34a);font-weight:700;">? sous Budget EDE</span>
         <span style="color:var(--color-danger, #dc2626);font-weight:700;">? au-dessus du Budget EDE</span>
-        <span class="text-muted">Seuls les projets pr?sents dans les 3 sources (Budget EDE + Budget PMC + Co?t r?el PMC) sont affich?s.</span>
+        <span class="text-muted">Seuls les projets présents dans les 3 sources (Budget EDE + Budget PMC + Coût réel PMC) sont affichés.</span>
       </div>`;
   }
 
@@ -95,7 +95,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
     const items = state.items || [];
     if (state.loading) return '<div class="empty-state">Chargement de l\'analyse...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
-    if (!items.length) return '<div class="empty-state">Aucun projet avec les 3 sources (Budget EDE, Budget PMC, Co?t r?el PMC) pour les filtres s?lectionn?s.</div>';
+    if (!items.length) return '<div class="empty-state">Aucun projet avec les 3 sources (Budget EDE, Budget PMC, Coût réel PMC) pour les filtres sélectionnés.</div>';
 
     return `
       <div class="table-wrapper">
@@ -105,9 +105,9 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
               <th style="min-width:220px;">Projet / Poste analytique</th>
               <th style="min-width:140px;background:var(--color-bg-secondary, #f8fafc);">Budget EDE (r?f.)</th>
               <th style="min-width:140px;">Budget PMC</th>
-              <th style="min-width:170px;">?cart PMC vs EDE</th>
-              <th style="min-width:140px;">Co?t r?el PMC</th>
-              <th style="min-width:170px;">?cart Co?t r?el vs EDE</th>
+              <th style="min-width:170px;">Écart PMC vs EDE</th>
+              <th style="min-width:140px;">Coût réel PMC</th>
+              <th style="min-width:170px;">Écart Coût réel vs EDE</th>
             </tr>
           </thead>
           <tbody>

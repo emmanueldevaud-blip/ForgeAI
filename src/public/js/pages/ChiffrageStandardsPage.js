@@ -43,13 +43,13 @@ export function createChiffrageStandardsPage(){
     const sel=state.selected; const cmp=state.compare;
     container.innerHTML = `
       <div class="page-header"><div><h1>Chiffrage — Standards de coûts</h1><p class="text-muted">Référentiels de standards (Lot 6). Comparaison au standard uniquement si typologie/devise/unité/périmètre compatibles.</p></div><div><button class="btn btn-secondary" id="std-refresh">Actualiser</button></div></div>
-      <div class="grid grid-2" style="gap:16px;align-items:start;">
+      <div class="grid grid-2" style="gap:16px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));">
         <div class="card"><h2>Standards</h2>
           <div class="table-responsive"><table class="table"><thead><tr><th>Nom</th><th>Typologie</th><th>Unité</th><th>Devise</th><th>Actif</th><th></th></tr></thead>
           <tbody>${(state.items||[]).map(s=>`<tr><td>${escapeHtml(s.name)}</td><td>${escapeHtml(s.typology)}</td><td>${escapeHtml(s.unit_code)}</td><td>${escapeHtml(s.currency_code)}</td><td>${s.is_active?'Oui':'Non'}</td><td><button class="btn btn-sm btn-secondary" data-action="open-std" data-id="${s.id}">Ouvrir</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty-state">Aucun standard.</td></tr>'}</tbody></table></div>
           <hr/>
           <h3>Créer un standard</h3>
-          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+          <div class="form-grid-2" style="gap:8px;">
             <label class="form-group"><span>Nom</span><input class="form-control" id="std-name" value="${escapeHtml(state.form.name)}"></label>
             <label class="form-group"><span>Typologie</span><select class="form-control" id="std-typology"><option value="SALLE_DE_CULTE" ${state.form.typology==='SALLE_DE_CULTE'?'selected':''}>SALLE_DE_CULTE</option><option value="LOGEMENT" ${state.form.typology==='LOGEMENT'?'selected':''}>LOGEMENT</option></select></label>
             <label class="form-group"><span>Unité</span><select class="form-control" id="std-unit_code">${['m2_batiment','m2_plancher','m2_habitable','logement','place','forfait','unite'].map(u=>`<option value="${u}" ${state.form.unit_code===u?'selected':''}>${u}</option>`).join('')}</select></label>
@@ -58,7 +58,7 @@ export function createChiffrageStandardsPage(){
             <label class="form-group"><span>Notes</span><input class="form-control" id="std-notes" value="${escapeHtml(state.form.notes||'')}"></label>
           </div>
           <h4>Lignes de standard (L4 par défaut)</h4>
-          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
             <input class="form-control" id="stdl-area_code" placeholder="Area" value="${escapeHtml(state.lineForm.area_code)}">
             <input class="form-control" id="stdl-element_code" placeholder="Element" value="${escapeHtml(state.lineForm.element_code)}">
             <input class="form-control" id="stdl-subelement_code" placeholder="Subelement" value="${escapeHtml(state.lineForm.subelement_code)}">
@@ -75,7 +75,7 @@ export function createChiffrageStandardsPage(){
           <div class="table-responsive" style="margin-top:8px;"><table class="table"><thead><tr><th>Code</th><th>Libellé</th><th>Montant std</th><th>Unité</th></tr></thead><tbody>${(sel.lines||[]).map(l=>`<tr><td>${escapeHtml([l.area_code,l.element_code,l.subelement_code].filter(Boolean).join(' / ')||'-')}</td><td>${escapeHtml(l.label||'')}</td><td>${fmt(l.amount)}</td><td>${escapeHtml(l.unit_code||'')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty-state">Aucune ligne.</td></tr>'}</tbody></table></div>
           <hr/>
           <h3>Comparer à une version</h3>
-          <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;align-items:end;">
             <label class="form-group"><span>Projet</span><select class="form-control" id="std-project"><option value="">Sélectionner...</option>${state.projects.map(p=>`<option value="${p.id}" ${String(state.projectId)===String(p.id)?'selected':''}>${escapeHtml(p.name)}</option>`).join('')}</select></label>
             <label class="form-group"><span>Version</span><select class="form-control" id="std-version"><option value="">Sélectionner...</option>${state.versions.map(v=>`<option value="${v.id}" ${String(state.versionId)===String(v.id)?'selected':''}>v${v.version_number} - ${escapeHtml(v.label||'')}</option>`).join('')}</select></label>
             <div><button class="btn btn-primary" id="std-compare">Comparer</button></div>

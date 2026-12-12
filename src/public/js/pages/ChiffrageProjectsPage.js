@@ -212,16 +212,18 @@ export function createChiffrageProjectsPage() {
           <div class="modal-content">
             <div class="modal-header">
               <h2>${p.id ? 'Modifier le projet' : 'Nouveau projet'}</h2>
-              <button class="btn-icon" id="project-form-close" title="Fermer" type="button">×</button>
+              <button class="btn-icon" id="project-form-close" title="Fermer" type="button" aria-label="Fermer">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
             </div>
             <form id="project-form">
               <div class="modal-body">
-                <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
+                <div class="form-grid-2">
                   <label class="form-group"><span>Project No.</span><input class="form-control" name="reference" value="${escapeHtml(p.reference || '')}"></label>
                   <label class="form-group"><span>Project *</span><input class="form-control" name="name" required value="${escapeHtml(p.name || '')}"></label>
                   <label class="form-group"><span>Geo Name</span><input class="form-control" name="location_country" value="${escapeHtml(p.location_country || '')}"></label>
                   <label class="form-group"><span>Location Number</span><input class="form-control" name="location_number" value="${escapeHtml(p.location_number || '')}"></label>
-                  <label class="form-group" style="grid-column:1/-1;"><span>Project Category Local Description</span><input class="form-control" name="project_category" value="${escapeHtml(p.project_category || '')}"></label>
+                  <label class="form-group form-group-full"><span>Project Category Local Description</span><input class="form-control" name="project_category" value="${escapeHtml(p.project_category || '')}"></label>
                   <label class="form-group"><span>Building Area</span><input class="form-control" name="building_area_m2" type="number" step="0.01" value="${p.building_area_m2 ?? ''}"></label>
                   <label class="form-group"><span>Property Area</span><input class="form-control" name="land_area_m2" type="number" step="0.01" value="${p.land_area_m2 ?? ''}"></label>
                   <label class="form-group"><span>Seats</span><input class="form-control" name="seats_count" type="number" step="1" value="${p.seats_count ?? ''}"></label>
@@ -291,9 +293,9 @@ export function createChiffrageProjectsPage() {
                   const k = fieldKey(row, c.field);
                   const checked = !!state.previewSelected[k];
                   return `
-                    <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer;">
+                    <label class="preview-change-row" style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer;flex-wrap:wrap;">
                       <input type="checkbox" data-preview-key="${escapeHtml(k)}" ${checked ? 'checked' : ''} style="margin-top:3px;">
-                      <span style="min-width:170px;color:var(--color-text-muted,#6b7280);">${escapeHtml(c.label)}</span>
+                      <span class="preview-change-label" style="min-width:170px;color:var(--color-text-muted,#6b7280);">${escapeHtml(c.label)}</span>
                       <span style="flex:1;min-width:0;">${fmtVal(c.old)} <span style="opacity:.7">→</span> <strong>${fmtVal(c.new)}</strong></span>
                     </label>`;
                 }).join('')}
@@ -309,7 +311,9 @@ export function createChiffrageProjectsPage() {
           <div class="modal-content">
             <div class="modal-header">
               <h2>Vérification import projets</h2>
-              <button class="btn-icon" id="import-preview-close" title="Fermer" type="button">×</button>
+              <button class="btn-icon" id="import-preview-close" title="Fermer" type="button" aria-label="Fermer">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
             </div>
             <div class="modal-body" style="max-height:72vh;overflow:auto;">
               <p class="text-muted" style="margin-top:0;">Fichier: <strong>${escapeHtml(p.source_file || '-')}</strong> · ${p.total_rows || 0} ligne(s) lue(s)</p>

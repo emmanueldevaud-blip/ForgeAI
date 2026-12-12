@@ -11760,3 +11760,26 @@
 .data-state-empty .data-state-message {
   color: var(--color-text-tertiary, #6b7280);
 }
+
+
+/* Chiffrage / generic responsive helpers */
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.form-grid-2 .form-group-full { grid-column: 1 / -1; }
+@media (max-width: 640px) {
+  .form-grid-2 { grid-template-columns: 1fr; }
+  .form-grid-2 .form-group-full { grid-column: auto; }
+  .modal-content { width: min(100vw - 24px, 96vw); max-height: calc(100dvh - 24px); border-radius: var(--radius-lg, 10px); }
+  .modal-header { padding: 14px 16px; }
+  .modal-body { padding: 14px 16px; }
+  .modal-footer { padding: 12px 16px; flex-wrap: wrap; gap: 8px; }
+  .modal-footer .btn { flex: 1 1 auto; }
+  .preview-change-row { flex-wrap: wrap; }
+  .preview-change-label { min-width: 0 !important; width: 100%; }
+}
+@media (max-width: 900px) {
+  .modal .modal-content, .modal-content { max-width: calc(100vw - 24px); }
+}

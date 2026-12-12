@@ -57,7 +57,7 @@ export function createChiffrageProjectDetailPage() {
     <div class="modal-overlay" id="chiffrage-budget-modal">
       <div class="modal" style="max-width:700px;width:95vw;">
         <div class="modal-content">
-        <div class="modal-header"><h2>${isEdit?'Modifier le budget':'Nouveau budget'}</h2><button class="btn-icon" data-action="close-budget">×</button></div>
+        <div class="modal-header"><h2>${isEdit?'Modifier le budget':'Nouveau budget'}</h2><button class="btn-icon" data-action="close-budget" aria-label="Fermer" title="Fermer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button></div>
         <div class="modal-body">
           <label class="form-group"><span>Nom *</span><input class="form-control" id="cbf-name" value="${escapeHtml(f.name||'')}"></label>
           <label class="form-group"><span>Phase d'étude</span><input class="form-control" id="cbf-phase" value="${escapeHtml(f.phase||'')}" placeholder="ESQ / APS / APD / PRO / DCE..."></label>
@@ -117,7 +117,7 @@ export function createChiffrageProjectDetailPage() {
           <h1>${p ? escapeHtml(p.name) : 'Projet de chiffrage'}</h1>
           <p class="text-muted">${p ? `${escapeHtml(labelTypology(p.typology))} · ${escapeHtml(p.reference || 'Sans référence')} · ${badge(p.status)}` : ''}</p>
         </div>
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-secondary" id="chiffrage-refresh">Actualiser</button>
           ${p ? `<button class="btn btn-primary" id="chiffrage-add-budget">Nouveau budget</button>` : ''}
           <a class="btn btn-secondary" href="/chiffrage/projects/${projectId}/export.pdf" target="_blank">Synthèse PDF</a>

@@ -1,0 +1,402 @@
+import { chiffrageApi } from '../services/chiffrageApi.js';
+import { toast } from '../components/Toast.js';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtNum(v) {
+  if (v === null || v === undefined || v === '') return '-';
+  const n = Number(v);
+  if (Number.isNaN(n)) return String(v);
+  return n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+}
+
+export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilters = null } = {}) {
+  let container = null;
+  let state = {
+    loading: false,
+    error: null,
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: 100,
+    filters: { project_no: '', project_name: '', project_dim_code: '', q: '' },
+    importLoading: false,
+    preview: null,
+    importFile: null,
+    projects: [],
+    selectedProjectId: '',
+    showProjectPicker: false,
+  };
+
+  function setState(p) { state = { ...state, ...p }; render(); }
+
+  async function load() {
+    setState({ loading: true, error: null });
+    try {
+      const params = {
+        page: state.page,
+        page_size: state.pageSize,
+        q: ((getCommonFilters && getCommonFilters().q) || state.filters.q) || undefined,
+        project_no: ((getCommonFilters && getCommonFilters().project_no) || state.filters.project_no) || undefined,
+        project_name: state.filters.project_name || undefined,
+        project_dim_code: state.filters.project_dim_code || undefined,
+      };
+      const res = await chiffrageApi.listBudgetEdeDetails(params);
+      const items = Array.isArray(res?.items) ? res.items : [];
+      const total = typeof res?.total === 'number' ? res.total : items.length;
+      setState({ loading: false, items, total });
+    } catch (e) {
+      setState({ loading: false, error: e?.message || 'Erreur de chargement du budget EDE' });
+    }
+  }
+
+  async function loadProjectsForPicker() {
+    try {
+      const res = await chiffrageApi.listProjects({ page: 1, page_size: 500, status: 'active' });
+      const items = Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : []);
+      // also include archived? keep active+all by doing a second call if needed; simple: load all
+      const resAll = await chiffrageApi.listProjects({ page: 1, page_size: 1000 });
+      const all = Array.isArray(resAll?.items) ? resAll.items : (Array.isArray(resAll) ? resAll : items);
+      state.projects = all;
+    } catch (e) {
+      console.error('[BudgetEDE] load projects error', e);
+      state.projects = [];
+    }
+  }
+
+  function closePreview() {
+    state.preview = null;
+    state.importFile = null;
+    state.importLoading = false;
+    render();
+  }
+
+  function closePicker() {
+    state.showProjectPicker = false;
+    state.importLoading = false;
+    render();
+  }
+
+  function getProjectNoOptions() {
+    const set = new Set();
+    (state.items || []).forEach(r => { const v = (r.project_no || '').toString().trim(); if (v) set.add(v); });
+    return Array.from(set).sort((a,b) => a.localeCompare(b, 'fr', {numeric:true}));
+  }
+  function getDimCodeOptions() {
+    const set = new Set();
+    (state.items || []).forEach(r => { const v = (r.project_dim_code || '').toString().trim(); if (v) set.add(v); });
+    return Array.from(set).sort((a,b) => a.localeCompare(b, 'fr', {numeric:true}));
+  }
+
+  function renderProjectPickerModal() {
+    if (!state.showProjectPicker) return '';
+    const projects = state.projects || [];
+    return `
+      <div class="modal-overlay" id="ede-import-picker-modal">
+        <div class="modal open" style="max-width:760px;width:96vw;">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2>Import Budget EDE</h2>
+              <button type="button" class="modal-close" id="ede-import-picker-close" aria-label="Fermer">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
+            </div>
+            <div class="modal-body">
+              <p class="text-muted" style="margin-top:0;">S?lectionnez le projet existant auquel rattacher les lignes import?es, puis choisissez le fichier Excel (onglet "Budget Details"). Seules les lignes avec une quantit? seront import?es.</p>
+              <div class="form-group" style="margin-bottom:12px;">
+                <label for="ede-project-select"><strong>Projet *</strong></label>
+                <select id="ede-project-select" class="form-input">
+                  <option value="">S?lectionner un projet...</option>
+                  ${projects.map(p => {
+                    const label = `${p.reference || '-'} ? ${p.name || '-'}`;
+                    return `<option value="${p.id}" ${String(state.selectedProjectId) === String(p.id) ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+                  }).join('')}
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="ede-import-file"><strong>Fichier Excel *</strong></label>
+                <input type="file" id="ede-import-file" class="form-input" accept=".xlsx,.xlsm,.xls">
+                <div class="text-muted" style="margin-top:6px;font-size:12px;">Colonnes attendues : Description de l'article, Quantit?, UdM base, Co?t unitaire, Total avec inflation, Proj. Dimension...</div>
+              </div>
+            </div>
+            <div class="form-actions" style="justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" id="ede-import-picker-cancel">Annuler</button>
+              <button type="button" class="btn btn-primary" id="ede-import-analyze" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Analyser'}</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderPreviewModal() {
+    if (!state.preview) return '';
+    const p = state.preview;
+    const s = p.summary || {};
+    const sample = p.sample_new || [];
+    const proj = p.project || {};
+    return `
+      <div class="modal-overlay" id="ede-import-preview-modal">
+        <div class="modal open" style="max-width:980px;width:96vw;">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2>V?rification import Budget EDE</h2>
+              <button type="button" class="modal-close" id="ede-import-preview-close" aria-label="Fermer">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
+            </div>
+            <div class="modal-body" style="max-height:72vh;overflow:auto;">
+              <p class="text-muted" style="margin-top:0;">Projet: <strong>${escapeHtml(proj.reference || '-')} ? ${escapeHtml(proj.name || '-')}</strong><br>Fichier: <strong>${escapeHtml(p.source_file || state.importFile?.name || '-')}</strong> ?? ${p.total_rows || 0} ligne(s) avec quantit?</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                <span class="badge badge-success">Nouvelles lignes: ${s.to_create || 0}</span>
+                <span class="badge badge-secondary">D?j?? existantes : ${s.existing || 0}</span>
+                <span class="badge badge-warning">Doublons fichier ignor?s : ${s.duplicates_in_file || 0}</span>
+                <span class="badge badge-secondary">Erreurs lecture : ${s.parse_errors || 0}</span>
+              </div>
+              <div class="alert alert-info" style="margin-bottom:12px;">Seules les lignes avec une quantit? sont prises en compte. Les doublons d?j?? existants ne seront pas recr??s.</div>
+              ${(p.errors || []).length ? `
+                <div class="alert alert-warning" style="margin-bottom:12px;">
+                  <strong>Erreurs de lecture (aper??u) :</strong>
+                  <div style="margin-top:6px;font-size:12px;">${(p.errors || []).slice(0, 10).map(e => `<div>${escapeHtml(e)}</div>`).join('')}</div>
+                </div>` : ''}
+              ${sample.length ? `
+                <h3 style="margin:16px 0 8px;font-size:15px;">Aper??u des lignes ?? ajouter (${Math.min(sample.length, 20)} / ${s.to_create || 0})</h3>
+                <div class="table-responsive">
+                  <table class="table">
+                    <thead><tr>
+                      <th>Project No.</th><th>Project Name</th><th>Dim. Code</th><th>Item Description</th><th>Qty</th><th>UOM</th><th>Unit Price</th><th>Total</th>
+                    </tr></thead>
+                    <tbody>
+                      ${sample.map(r => `
+                        <tr>
+                          <td>${escapeHtml(r.project_no || '-')}</td>
+                          <td>${escapeHtml(r.project_name || '-')}</td>
+                          <td>${escapeHtml(r.project_dim_code || '-')}</td>
+                          <td>${escapeHtml(r.item_description || '-')}</td>
+                          <td>${fmtNum(r.quantity)}</td>
+                          <td>${escapeHtml(r.base_uom_code || '-')}</td>
+                          <td>${fmtNum(r.unit_price)}</td>
+                          <td>${fmtNum(r.material_total)}</td>
+                        </tr>`).join('')}
+                    </tbody>
+                  </table>
+                </div>` : '<div class="empty-state" style="padding:24px 0;">Aucune nouvelle ligne ?? ajouter.</div>'}
+            </div>
+            <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
+              <span class="text-muted">${s.to_create || 0} ligne(s) ?? ajouter</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary" id="ede-import-preview-cancel">Annuler</button>
+                <button type="button" class="btn btn-primary" id="ede-import-preview-apply" ${state.importLoading || !(s.to_create || 0) ? 'disabled' : ''}>${state.importLoading ? 'Import en cours...' : 'Ajouter les lignes manquantes'}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderTable() {
+    const rows = state.items || [];
+    if (state.loading) return '<div class="empty-state">Chargement du budget EDE...</div>';
+    if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
+    if (!rows.length) return '<div class="empty-state">Aucune ligne affich?e. Utilisez ? Actualiser ? pour importer un fichier EDE (lignes avec quantit?) ou r?initialisez les filtres.</div>';
+    return `
+      <div class="table-wrapper">
+        <table class="users-table">
+          <thead>
+            <tr>
+              <th>Project No.</th>
+              <th>Project Name</th>
+              <th>Project Dim. Code</th>
+              <th>Project Dimension Name</th>
+              <th>Item Description</th>
+              <th>Quantity</th>
+              <th>UOM</th>
+              <th>Unit Price</th>
+              <th>Material Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(r => `
+              <tr>
+                <td>${escapeHtml(r.project_no || '-')}</td>
+                <td>${escapeHtml(r.project_name || '-')}</td>
+                <td><code>${escapeHtml(r.project_dim_code || '-')}</code></td>
+                <td>${escapeHtml(r.project_dimension_name || '-')}</td>
+                <td>${escapeHtml(r.item_description || '-')}</td>
+                <td>${fmtNum(r.quantity)}</td>
+                <td>${escapeHtml(r.base_uom_code || '-')}</td>
+                <td>${fmtNum(r.unit_price)}</td>
+                <td>${fmtNum(r.material_total)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  function render() {
+    if (!container) return;
+    const rows = state.items || [];
+    const totalPages = Math.max(1, Math.ceil((state.total || 0) / state.pageSize));
+    const projectNoOptions = getProjectNoOptions();
+    const dimCodeOptions = getDimCodeOptions();
+    container.innerHTML = `
+      ${embedded ? '' : `
+      <div class="page-header">
+        <div class="page-header-left"><h1>Budget EDE</h1></div>
+        <div class="page-header-right"><span class="page-info">${state.total} ligne(s)</span></div>
+      </div>
+      <div class="admin-tabs" role="tablist" aria-label="Navigation budget EDE">
+        <button role="tab" class="admin-tab" aria-selected="true">Budget EDE</button>
+      </div>
+      `}
+
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
+        ${embedded ? '' : `
+        <label class="sr-only" for="ede-filter-q">Rechercher</label>
+        <input id="ede-filter-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q)}" style="min-width:140px;flex:1 1 180px;">
+        <select id="ede-filter-project_no" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
+          <option value="">Tous les Project No.</option>
+          ${projectNoOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_no === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
+        </select>
+        `}
+        <select id="ede-filter-project_dim_code" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
+          <option value="">Tous les Dim. Code</option>
+          ${dimCodeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_dim_code === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
+        </select>
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
+          <button class="btn btn-secondary" id="ede-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
+        </div>
+      </div>
+
+      ${renderTable()}
+
+      <div class="users-pagination">
+        <div class="pagination-info">Page <strong>${state.page}</strong> sur <strong>${totalPages}</strong> (${state.total} total) ? <strong>${rows.length}</strong> affich?e(s)</div>
+        <div class="pagination-controls">
+          <button class="btn btn-sm btn-secondary" id="ede-prev" ${state.page <= 1 ? 'disabled' : ''}>?? Pr?c?dent</button>
+          <button class="btn btn-sm btn-secondary" id="ede-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant ??</button>
+          <button class="btn btn-sm btn-secondary" id="ede-filters-reset">R?initialiser</button>
+        </div>
+      </div>
+
+      ${renderProjectPickerModal()}
+      ${renderPreviewModal()}
+    `;
+
+    bind();
+  }
+
+  function bind() {
+    const searchEl = container.querySelector('#ede-filter-q');
+    searchEl?.addEventListener('input', (e) => {
+      state.filters = { ...state.filters, q: e.target.value };
+      const pos = e.target.selectionStart;
+      render();
+      const next = container.querySelector('#ede-filter-q');
+      if (next) { next.focus(); if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos); }
+    });
+    searchEl?.addEventListener('keydown', async (e) => { if (e.key === 'Enter') { state.page = 1; await load(); } });
+
+    container.querySelector('#ede-filter-project_no')?.addEventListener('change', async (e) => {
+      state.filters = { ...state.filters, project_no: e.target.value }; state.page = 1; render(); await load();
+    });
+    container.querySelector('#ede-filter-project_dim_code')?.addEventListener('change', async (e) => {
+      state.filters = { ...state.filters, project_dim_code: e.target.value }; state.page = 1; render(); await load();
+    });
+    container.querySelector('#ede-filters-reset')?.addEventListener('click', async () => {
+      state.filters = { project_no: '', project_name: '', project_dim_code: '', q: '' }; state.page = 1; render(); await load();
+    });
+    container.querySelector('#ede-prev')?.addEventListener('click', async () => { if (state.page <= 1) return; state.page -= 1; await load(); });
+    container.querySelector('#ede-next')?.addEventListener('click', async () => {
+      const totalPages = Math.max(1, Math.ceil((state.total || 0) / state.pageSize));
+      if (state.page >= totalPages) return; state.page += 1; await load();
+    });
+
+    // Import: open project picker
+    container.querySelector('#ede-refresh-import')?.addEventListener('click', async () => {
+      state.showProjectPicker = true;
+      state.importFile = null;
+      render();
+      await loadProjectsForPicker();
+      // re-render to show projects
+      render();
+    });
+
+    container.querySelector('#ede-import-picker-close')?.addEventListener('click', closePicker);
+    container.querySelector('#ede-import-picker-cancel')?.addEventListener('click', closePicker);
+    container.querySelector('#ede-import-picker-modal')?.addEventListener('click', (e) => {
+      if (e.target?.id === 'ede-import-picker-modal') closePicker();
+    });
+    container.querySelector('#ede-project-select')?.addEventListener('change', (e) => {
+      state.selectedProjectId = e.target.value;
+    });
+    container.querySelector('#ede-import-file')?.addEventListener('change', (e) => {
+      state.importFile = e.target.files?.[0] || null;
+    });
+    container.querySelector('#ede-import-analyze')?.addEventListener('click', async () => {
+      const projectId = state.selectedProjectId || container.querySelector('#ede-project-select')?.value;
+      const file = state.importFile || container.querySelector('#ede-import-file')?.files?.[0];
+      if (!projectId) { toast.error('S?lectionnez un projet.'); return; }
+      if (!file) { toast.error('S?lectionnez un fichier Excel.'); return; }
+      state.selectedProjectId = projectId;
+      state.importFile = file;
+      setState({ importLoading: true, error: null });
+      try {
+        const preview = await chiffrageApi.previewBudgetEdeDetailsImport(file, projectId);
+        state.preview = preview;
+        state.showProjectPicker = false;
+        state.importLoading = false;
+        render();
+      } catch (err) {
+        console.error('[BudgetEDE] preview import error', err);
+        state.importLoading = false;
+        toast.error(err?.message || "Erreur lors de l'analyse du fichier Excel");
+        render();
+      }
+    });
+
+    container.querySelector('#ede-import-preview-close')?.addEventListener('click', closePreview);
+    container.querySelector('#ede-import-preview-cancel')?.addEventListener('click', closePreview);
+    container.querySelector('#ede-import-preview-modal')?.addEventListener('click', (e) => {
+      if (e.target?.id === 'ede-import-preview-modal') closePreview();
+    });
+    container.querySelector('#ede-import-preview-apply')?.addEventListener('click', async () => {
+      if (!state.importFile || !state.selectedProjectId) { toast.error("Fichier ou projet manquant. Relancez l'analyse."); return; }
+      try {
+        setState({ importLoading: true });
+        const result = await chiffrageApi.applyBudgetEdeDetailsImport(state.importFile, state.selectedProjectId);
+        const msg = `Import termin? : ${result.created || 0} ajout?e(s), ${result.skipped || 0} d?j?? existante(s), ${result.duplicates_in_file || 0} doublon(s) fichier ignor?(s).`;
+        if (result.total_errors) toast.warning(msg + ` ${result.total_errors} erreur(s).`);
+        else toast.success(msg);
+        state.preview = null;
+        state.importFile = null;
+        state.importLoading = false;
+        state.page = 1;
+        await load();
+      } catch (err) {
+        console.error('[BudgetEDE] apply import error', err);
+        state.importLoading = false;
+        toast.error(err?.message || "Erreur lors de l'import");
+        render();
+      }
+    });
+  }
+
+  return {
+    async reload() { state.page = 1; await load(); },
+    async render() {
+      container = document.createElement('div');
+      container.className = embedded ? 'chiffrage-budget-ede-embedded' : 'page-content chiffrage-budget-ede-page';
+      render();
+      await load();
+      return container;
+    },
+    unmount() { container = null; }
+  };
+}

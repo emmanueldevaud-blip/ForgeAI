@@ -16,6 +16,7 @@ from app.models.chiffrage import (
     ChiffrageProjectWorship,
     ChiffrageVersion,
     ChiffrageBudgetDetail,
+    ChiffrageBudgetEdeDetail,
     ChiffrageCostDetail,
 )
 from app.schemas.chiffrage import BudgetCreate, BudgetUpdate, ProjectCreate, ProjectUpdate
@@ -865,6 +866,272 @@ async def list_budget_details(
 
 async def import_budget_details_from_excel(db: AsyncSession, *, file: UploadFile, user_id: int | None = None):
     return await apply_budget_details_import(db, file=file, user_id=user_id)
+
+
+# -------------------------
+# Budget EDE details (FRAxxxx_D-002_CHIFFRAGE.xlsx - sheet Budget Details)
+# -------------------------
+
+def _budget_ede_row_hash(row: dict) -> str:
+    parts = [
+        _norm_str(row.get("project_no")) or "",
+        _norm_str(row.get("project_dim_code")) or "",
+        _norm_str(row.get("item_description")) or "",
+        "" if row.get("quantity") is None else str(row.get("quantity")),
+        _norm_str(row.get("base_uom_code")) or "",
+        "" if row.get("unit_price") is None else str(row.get("unit_price")),
+        "" if row.get("material_total") is None else str(row.get("material_total")),
+    ]
+    raw = "|".join(parts)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_name: str | None):
+    wb = load_workbook(file_path, read_only=False, data_only=True)
+    # find sheet
+    ws = None
+    header_row_idx = None
+    headers = {}
+    for name in wb.sheetnames:
+        candidate = wb[name]
+        for i, row in enumerate(candidate.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
+            values = [_norm_budget_detail_header(v) for v in row]
+            if "description de l'article" in values and ("quantit?" in values or "quantite" in values):
+                ws = candidate
+                header_row_idx = i
+                for idx, v in enumerate(values):
+                    if v:
+                        headers[v] = idx
+                break
+        if ws is not None:
+            break
+    if ws is None or not headers:
+        # fallback: try first sheet
+        ws = wb[wb.sheetnames[0]]
+        for i, row in enumerate(ws.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
+            values = [_norm_budget_detail_header(v) for v in row]
+            if any(v in ("quantit?", "quantite") for v in values):
+                header_row_idx = i
+                for idx, v in enumerate(values):
+                    if v:
+                        headers[v] = idx
+                break
+    if not headers:
+        raise ValueError("En-t?tes Budget EDE non trouv?s (Description de l'article, Quantit?...)")
+
+    def _get(row, *names):
+        for name in names:
+            idx = headers.get(_norm_budget_detail_header(name))
+            if idx is not None and idx < len(row):
+                return row[idx]
+        return None
+
+    rows = []
+    errors = []
+    seen_hashes = set()
+    for i, row in enumerate(ws.iter_rows(min_row=(header_row_idx or 1) + 1, values_only=True), start=(header_row_idx or 1) + 1):
+        if row is None or all(v is None or str(v).strip() == "" for v in row):
+            continue
+        try:
+            qty_raw = _get(row, "Quantit?", "Quantite", "Quantity")
+            quantity = _to_decimal(qty_raw)
+            # keep only rows with a quantity
+            if quantity is None:
+                continue
+            data = {
+                "project_no": _norm_str(project_no),
+                "project_name": _norm_str(project_name),
+                "project_dim_code": _norm_str(_get(row, "Proj. Dimension", "Project Dim. Code")),
+                "project_dimension_name": _norm_str(_get(row, "Project Dimension Name")),  # usually absent
+                "item_description": _norm_str(_get(row, "Description de l'article", "Item Description")),
+                "quantity": quantity,
+                "base_uom_code": _norm_str(_get(row, "UdM base", "Base UOM Code", "UOM")),
+                "unit_price": _to_decimal(_get(row, "Co?t unitaire", "Cout unitaire", "Unit Price")),
+                "material_total": _to_decimal(_get(row, "Total avec inflation", "Total mat?riaux (USD)", "Total materiaux (USD)", "Material Total", "Total sans inflation")),
+            }
+            if not data["project_dim_code"] and not data["item_description"]:
+                continue
+            rh = _budget_ede_row_hash(data)
+            duplicate_in_file = rh in seen_hashes
+            seen_hashes.add(rh)
+            rows.append({"row_number": i, "row_hash": rh, "duplicate_in_file": duplicate_in_file, "data": data})
+        except Exception as e:
+            errors.append(f"Ligne {i}: {e}")
+    return rows, errors
+
+
+async def preview_budget_ede_details_import_from_excel(db: AsyncSession, *, file: UploadFile, project_id: int):
+    project = await db.get(ChiffrageProject, project_id)
+    if not project:
+        raise ValueError("Projet introuvable")
+    import tempfile, os
+    suffix = Path(file.filename or "budget_ede.xlsx").suffix or ".xlsx"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        content = await file.read()
+        tmp.write(content)
+        tmp_path = Path(tmp.name)
+    try:
+        rows, parse_errors = _parse_budget_ede_xlsx(tmp_path, project_no=project.reference, project_name=project.name)
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except Exception:
+            pass
+
+    hashes = [r["row_hash"] for r in rows]
+    existing_hashes = set()
+    chunk_size = 5000
+    for i in range(0, len(hashes), chunk_size):
+        chunk = hashes[i:i+chunk_size]
+        if not chunk:
+            continue
+        res = await db.execute(select(ChiffrageBudgetEdeDetail.row_hash).where(ChiffrageBudgetEdeDetail.row_hash.in_(chunk)))
+        existing_hashes.update(res.scalars().all())
+
+    to_create = 0
+    duplicates_in_file = 0
+    existing = 0
+    sample_new = []
+    for r in rows:
+        if r["duplicate_in_file"]:
+            duplicates_in_file += 1
+            continue
+        if r["row_hash"] in existing_hashes:
+            existing += 1
+        else:
+            to_create += 1
+            if len(sample_new) < 20:
+                sample_new.append(r["data"])
+
+    return {
+        "source_file": file.filename,
+        "project": {"id": project.id, "reference": project.reference, "name": project.name},
+        "total_rows": len(rows),
+        "summary": {
+            "to_create": to_create,
+            "existing": existing,
+            "duplicates_in_file": duplicates_in_file,
+            "parse_errors": len(parse_errors),
+        },
+        "errors": parse_errors[:50],
+        "sample_new": sample_new,
+    }
+
+
+async def apply_budget_ede_details_import(db: AsyncSession, *, file: UploadFile, project_id: int, user_id: int | None = None):
+    project = await db.get(ChiffrageProject, project_id)
+    if not project:
+        raise ValueError("Projet introuvable")
+    import tempfile, os
+    suffix = Path(file.filename or "budget_ede.xlsx").suffix or ".xlsx"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        content = await file.read()
+        tmp.write(content)
+        tmp_path = Path(tmp.name)
+    try:
+        rows, parse_errors = _parse_budget_ede_xlsx(tmp_path, project_no=project.reference, project_name=project.name)
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except Exception:
+            pass
+
+    source_file = file.filename
+    unique_rows = []
+    seen = set()
+    duplicates_in_file = 0
+    for r in rows:
+        rh = r["row_hash"]
+        if rh in seen:
+            duplicates_in_file += 1
+            continue
+        seen.add(rh)
+        unique_rows.append(r)
+
+    hashes = [r["row_hash"] for r in unique_rows]
+    existing_hashes = set()
+    chunk_size = 5000
+    for i in range(0, len(hashes), chunk_size):
+        chunk = hashes[i:i+chunk_size]
+        if not chunk:
+            continue
+        res = await db.execute(select(ChiffrageBudgetEdeDetail.row_hash).where(ChiffrageBudgetEdeDetail.row_hash.in_(chunk)))
+        existing_hashes.update(res.scalars().all())
+
+    created = 0
+    skipped = 0
+    errors = list(parse_errors[:50])
+    batch = []
+    batch_size = 1000
+    for r in unique_rows:
+        rh = r["row_hash"]
+        if rh in existing_hashes:
+            skipped += 1
+            continue
+        data = r["data"]
+        try:
+            batch.append(ChiffrageBudgetEdeDetail(
+                project_no=_norm_str(data.get("project_no")),
+                project_name=_norm_str(data.get("project_name")),
+                project_dim_code=_norm_str(data.get("project_dim_code")),
+                project_dimension_name=_norm_str(data.get("project_dimension_name")),
+                item_description=_norm_str(data.get("item_description")),
+                quantity=_to_decimal(data.get("quantity")),
+                base_uom_code=_norm_str(data.get("base_uom_code")),
+                unit_price=_to_decimal(data.get("unit_price")),
+                material_total=_to_decimal(data.get("material_total")),
+                row_hash=rh,
+                source_file=source_file,
+            ))
+            created += 1
+            if len(batch) >= batch_size:
+                db.add_all(batch)
+                await db.flush()
+                batch = []
+        except Exception as e:
+            errors.append(str(e))
+    if batch:
+        db.add_all(batch)
+    await db.commit()
+    return {"created": created, "skipped": skipped, "duplicates_in_file": duplicates_in_file, "errors": errors[:50], "total_errors": len(errors), "source_file": source_file, "total_rows": len(rows), "project": {"id": project.id, "reference": project.reference, "name": project.name}}
+
+
+async def list_budget_ede_details(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    project_no: str | None = None,
+    project_name: str | None = None,
+    project_dim_code: str | None = None,
+    page: int = 1,
+    page_size: int = 100,
+):
+    stmt = select(ChiffrageBudgetEdeDetail)
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(
+            ChiffrageBudgetEdeDetail.project_no.ilike(like),
+            ChiffrageBudgetEdeDetail.project_name.ilike(like),
+            ChiffrageBudgetEdeDetail.project_dim_code.ilike(like),
+            ChiffrageBudgetEdeDetail.project_dimension_name.ilike(like),
+            ChiffrageBudgetEdeDetail.item_description.ilike(like),
+        ))
+    if project_no:
+        stmt = stmt.where(ChiffrageBudgetEdeDetail.project_no.ilike(f"%{project_no.strip()}%"))
+    if project_name:
+        stmt = stmt.where(ChiffrageBudgetEdeDetail.project_name.ilike(f"%{project_name.strip()}%"))
+    if project_dim_code:
+        stmt = stmt.where(ChiffrageBudgetEdeDetail.project_dim_code.ilike(f"%{project_dim_code.strip()}%"))
+
+    total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
+    stmt = stmt.order_by(ChiffrageBudgetEdeDetail.project_no.asc(), ChiffrageBudgetEdeDetail.project_dim_code.asc(), ChiffrageBudgetEdeDetail.id.asc())
+    stmt = stmt.offset((page - 1) * page_size).limit(page_size)
+    items = (await db.execute(stmt)).scalars().all()
+    return items, int(total)
+
+
+async def import_budget_ede_details_from_excel(db: AsyncSession, *, file: UploadFile, project_id: int, user_id: int | None = None):
+    return await apply_budget_ede_details_import(db, file=file, project_id=project_id, user_id=user_id)
 
 
 # -------------------------

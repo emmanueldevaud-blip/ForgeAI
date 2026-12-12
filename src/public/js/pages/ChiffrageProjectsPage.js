@@ -1,6 +1,7 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
 import { createChiffrageNomenclaturePage } from './ChiffrageNomenclaturePage.js';
 import { createChiffrageCostDetailsPage } from './ChiffrageCostDetailsPage.js';
+import { createChiffrageBudgetEdePage } from './ChiffrageBudgetEdePage.js';
 import { toast } from '../components/Toast.js';
 
 function escapeHtml(value) {
@@ -40,7 +41,9 @@ export function createChiffrageProjectsPage() {
   let container = null;
   let budgetPage = null;
   let costPage = null;
+  let edePage = null;
   let state = {
+    common: { q: '', project_no: '' },
     activeTab: 'projets',
     loading: false,
     error: null,
@@ -88,7 +91,8 @@ export function createChiffrageProjectsPage() {
   }
 
   function filtered() {
-    const q = normalize(state.search).trim();
+    const q = normalize(state.common?.q || state.search).trim();
+    const projectNo = normalize(state.common?.project_no).trim();
     const f = state.filters || {};
     return state.projects.filter(p => {
       if (q) {
@@ -96,6 +100,7 @@ export function createChiffrageProjectsPage() {
           .map(normalize).join(' ');
         if (!hay.includes(q)) return false;
       }
+      if (projectNo && !normalize(p.reference).includes(projectNo)) return false;
       if (f.location_country && !normalize(p.location_country).includes(normalize(f.location_country))) return false;
       if (f.status && String(p.status || '').toLowerCase() !== String(f.status).toLowerCase()) return false;
       return true;
@@ -440,30 +445,7 @@ export function createChiffrageProjectsPage() {
 
   function renderProjectsTab() {
     const rows = filtered();
-    const geoOptions = getGeoOptions();
-    const statusOptions = getStatusOptions();
     return `
-      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;">
-        <label class="sr-only" for="projects-search">Rechercher dans les projets</label>
-        <input id="projects-search" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.search || '')}" style="min-width:140px;flex:1 1 180px;">
-        <select id="filter-location_country" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
-          <option value="">Tous les Geo</option>
-          ${geoOptions.map(g => `<option value="${escapeHtml(g)}" ${state.filters.location_country === g ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}
-        </select>
-        <select id="filter-status" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
-          <option value="">Tous les statuts</option>
-          ${statusOptions.map(st => {
-            const label = st === 'active' ? 'Active' : (st === 'archived' ? 'Closed / Archived' : st);
-            return `<option value="${escapeHtml(st)}" ${state.filters.status === st ? 'selected' : ''}>${escapeHtml(label)}</option>`;
-          }).join('')}
-        </select>
-        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
-          <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
-          <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
-          <button class="btn btn-primary" id="projects-create">+ Nouveau projet</button>
-        </div>
-      </div>
-
       ${renderTable()}
 
       <div class="users-pagination">
@@ -481,7 +463,7 @@ export function createChiffrageProjectsPage() {
   async function mountBudgetTab() {
     const host = container?.querySelector('#budget-tab-host');
     if (!host) return;
-    if (!budgetPage) budgetPage = createChiffrageNomenclaturePage({ embedded: true });
+    if (!budgetPage) budgetPage = createChiffrageNomenclaturePage({ embedded: true, getCommonFilters: () => state.common });
     const el = await budgetPage.render();
     host.replaceWith(el);
   }
@@ -489,8 +471,16 @@ export function createChiffrageProjectsPage() {
   async function mountCostTab() {
     const host = container?.querySelector('#cost-tab-host');
     if (!host) return;
-    if (!costPage) costPage = createChiffrageCostDetailsPage({ embedded: true });
+    if (!costPage) costPage = createChiffrageCostDetailsPage({ embedded: true, getCommonFilters: () => state.common });
     const el = await costPage.render();
+    host.replaceWith(el);
+  }
+
+  async function mountEdeTab() {
+    const host = container?.querySelector('#ede-tab-host');
+    if (!host) return;
+    if (!edePage) edePage = createChiffrageBudgetEdePage({ embedded: true, getCommonFilters: () => state.common });
+    const el = await edePage.render();
     host.replaceWith(el);
   }
 
@@ -508,12 +498,35 @@ export function createChiffrageProjectsPage() {
 
       <div class="admin-tabs" role="tablist" aria-label="Navigation chiffrage">
         <button role="tab" class="admin-tab" data-tab="projets" aria-selected="${state.activeTab === 'projets'}">Projets</button>
-        <button role="tab" class="admin-tab" data-tab="budgets" aria-selected="${state.activeTab === 'budgets'}">Budgets</button>
-        <button role="tab" class="admin-tab" data-tab="couts" aria-selected="${state.activeTab === 'couts'}">Coût réel</button>
+        <button role="tab" class="admin-tab" data-tab="budgets" aria-selected="${state.activeTab === 'budgets'}">Budget PMC</button>
+        <button role="tab" class="admin-tab" data-tab="couts" aria-selected="${state.activeTab === 'couts'}">Coût réel PMC</button>
+      </div>
+
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
+        <label class="sr-only" for="common-search">Rechercher</label>
+        <input id="common-search" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.common.q || '')}" style="min-width:140px;flex:1 1 180px;">
+        <input id="common-project-no" type="search" class="form-input" placeholder="Project No..." value="${escapeHtml(state.common.project_no || '')}" style="width:150px;min-width:120px;flex:0 0 150px;">
+        ${state.activeTab === 'projets' ? `
+        <select id="filter-location_country" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
+          <option value="">Tous les Geo</option>
+          ${getGeoOptions().map(g => `<option value="${escapeHtml(g)}" ${state.filters.location_country === g ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}
+        </select>
+        <select id="filter-status" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
+          <option value="">Tous les statuts</option>
+          ${getStatusOptions().map(st => { const label = st === 'active' ? 'Active' : (st === 'archived' ? 'Closed / Archived' : st); return `<option value="${escapeHtml(st)}" ${state.filters.status === st ? 'selected' : ''}>${escapeHtml(label)}</option>`; }).join('')}
+        </select>
+        ` : ''}
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
+          ${state.activeTab === 'projets' ? `
+            <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
+            <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
+            <button class="btn btn-primary" id="projects-create">+ Nouveau projet</button>
+          ` : `<button class="btn btn-sm btn-secondary" id="common-filters-reset">Réinitialiser</button>`}
+        </div>
       </div>
 
       <div data-tab-content>
-        ${state.activeTab === 'projets' ? renderProjectsTab() : (state.activeTab === 'budgets' ? '<div id="budget-tab-host"></div>' : '<div id="cost-tab-host"></div>')}
+        ${state.activeTab === 'projets' ? renderProjectsTab() : (state.activeTab === 'budgets' ? '<div id="budget-tab-host"></div>' : (state.activeTab === 'couts' ? '<div id="cost-tab-host"></div>' : '<div id="ede-tab-host"></div>'))}
       </div>
     `;
 
@@ -522,6 +535,8 @@ export function createChiffrageProjectsPage() {
       mountBudgetTab();
     } else if (state.activeTab === 'couts') {
       mountCostTab();
+    } else if (state.activeTab === 'ede') {
+      mountEdeTab();
     }
   }
 
@@ -548,13 +563,55 @@ export function createChiffrageProjectsPage() {
       if (file) await handleImport(file);
     });
 
-    const searchEl = container.querySelector('#projects-search');
+    const searchEl = container.querySelector('#common-search');
     searchEl?.addEventListener('input', (e) => {
+      state.common = { ...state.common, q: e.target.value };
       state.search = e.target.value;
-      const pos = e.target.selectionStart;
+      if (state.activeTab === 'projets') {
+        const pos = e.target.selectionStart;
+        render();
+        const next = container.querySelector('#common-search');
+        if (next) { next.focus(); if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos); }
+      }
+      // for budget/cost tabs: wait for Enter to reload
+    });
+    searchEl?.addEventListener('keydown', async (e) => {
+      if (e.key === 'Enter') {
+        if (state.activeTab === 'budgets' && budgetPage?.reload) await budgetPage.reload();
+        if (state.activeTab === 'couts' && costPage?.reload) await costPage.reload();
+        if (state.activeTab === 'ede' && edePage?.reload) await edePage.reload();
+      }
+    });
+
+    const projNoEl = container.querySelector('#common-project-no');
+    projNoEl?.addEventListener('input', (e) => {
+      state.common = { ...state.common, project_no: e.target.value };
+      if (state.activeTab === 'projets') {
+        const pos = e.target.selectionStart;
+        render();
+        const next = container.querySelector('#common-project-no');
+        if (next) { next.focus(); if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos); }
+      }
+      // for budget/cost tabs: wait for Enter to reload
+    });
+    projNoEl?.addEventListener('keydown', async (e) => {
+      if (e.key === 'Enter') {
+        if (state.activeTab === 'budgets' && budgetPage?.reload) await budgetPage.reload();
+        if (state.activeTab === 'couts' && costPage?.reload) await costPage.reload();
+        if (state.activeTab === 'ede' && edePage?.reload) await edePage.reload();
+      }
+    });
+
+    container.querySelector('#common-filters-reset')?.addEventListener('click', async () => {
+      state.filters = { location_country: '', status: '' };
+      state.search = '';
+      state.common = { q: '', project_no: '' };
+      state.page = 1;
       render();
-      const next = container.querySelector('#projects-search');
-      if (next) { next.focus(); if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos); }
+      if (state.activeTab === 'projets') await load();
+      if (state.activeTab === 'budgets' && budgetPage?.reload) await budgetPage.reload();
+      if (state.activeTab === 'couts' && costPage?.reload) await costPage.reload();
+      if (state.activeTab === 'ede' && edePage?.reload) await edePage.reload();
     });
 
     const bindFilter = (id, key) => {
@@ -591,6 +648,7 @@ export function createChiffrageProjectsPage() {
     container.querySelector('#projects-filters-reset')?.addEventListener('click', async () => {
       state.filters = { location_country: '', status: '' };
       state.search = '';
+      state.common = { q: '', project_no: '' };
       state.page = 1;
       render();
       await load();
@@ -683,11 +741,13 @@ export function createChiffrageProjectsPage() {
       container = document.createElement('div');
       container.className = 'page-content chiffrage-projects-page';
       const tab = route?.initialTab || route?.query?.tab;
-      state.activeTab = (tab === 'budgets' || tab === 'budget') ? 'budgets' : ((tab === 'couts' || tab === 'cout-reel' || tab === 'costs') ? 'couts' : 'projets');
+      state.activeTab = (tab === 'budgets' || tab === 'budget') ? 'budgets'
+        : ((tab === 'couts' || tab === 'cout-reel' || tab === 'costs') ? 'couts'
+        : ((tab === 'ede' || tab === 'budget-ede') ? 'ede' : 'projets'));
       render();
       if (state.activeTab === 'projets') await load();
       return container;
     },
-    unmount() { container = null; budgetPage = null; costPage = null; }
+    unmount() { container = null; budgetPage = null; costPage = null; edePage = null; }
   };
 }

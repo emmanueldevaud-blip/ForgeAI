@@ -1,4 +1,4 @@
-﻿from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+﻿from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,8 @@ from app.schemas.chiffrage import (
     NomenclatureNodeResponse,
     BudgetDetailListResponse,
     BudgetDetailResponse,
+    BudgetEdeDetailListResponse,
+    BudgetEdeDetailResponse,
     CostDetailListResponse,
     CostDetailResponse,
     ProjectCreate,
@@ -407,6 +409,64 @@ async def import_budget_details(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+
+
+@router.get("/budget-ede-details", response_model=BudgetEdeDetailListResponse)
+async def list_budget_ede_details(
+    q: str | None = None,
+    project_no: str | None = None,
+    project_name: str | None = None,
+    project_dim_code: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=500),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    items, total = await svc.list_budget_ede_details(
+        db,
+        q=q,
+        project_no=project_no,
+        project_name=project_name,
+        project_dim_code=project_dim_code,
+        page=page,
+        page_size=page_size,
+    )
+    return BudgetEdeDetailListResponse(
+        items=[BudgetEdeDetailResponse.model_validate(x) for x in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/budget-ede-details/import/preview")
+async def preview_budget_ede_details_import(
+    project_id: int = Form(...),
+    file: UploadFile = File(...),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.import")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await svc.preview_budget_ede_details_import_from_excel(db, file=file, project_id=project_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/budget-ede-details/import/apply")
+async def apply_budget_ede_details_import(
+    project_id: int = Form(...),
+    file: UploadFile = File(...),
+    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.import")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await svc.apply_budget_ede_details_import(db, file=file, project_id=project_id, user_id=current_user.id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @router.get("/cost-details", response_model=CostDetailListResponse)
 async def list_cost_details(

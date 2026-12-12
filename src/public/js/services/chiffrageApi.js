@@ -144,6 +144,22 @@ export const chiffrageApi = {
     return request('POST', '/chiffrage/budget-details/import/apply', fd);
   },
 
+  listBudgetEdeDetails(params = {}) {
+    return request('GET', '/chiffrage/budget-ede-details', null, params);
+  },
+  previewBudgetEdeDetailsImport(file, projectId) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('project_id', String(projectId));
+    return request('POST', '/chiffrage/budget-ede-details/import/preview', fd);
+  },
+  applyBudgetEdeDetailsImport(file, projectId) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('project_id', String(projectId));
+    return request('POST', '/chiffrage/budget-ede-details/import/apply', fd);
+  },
+
   listCostDetails(params = {}) {
     return request('GET', '/chiffrage/cost-details', null, params);
   },

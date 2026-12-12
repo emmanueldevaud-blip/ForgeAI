@@ -428,6 +428,30 @@ class ChiffrageBudgetDetail(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+class ChiffrageBudgetEdeDetail(Base):
+    __tablename__ = "chiffrage_budget_ede_details"
+    __table_args__ = (
+        Index("ix_chiffrage_budget_ede_details_project_no", "project_no"),
+        Index("ix_chiffrage_budget_ede_details_dim_code", "project_dim_code"),
+        Index("ix_chiffrage_budget_ede_details_row_hash", "row_hash", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    project_no: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    project_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    project_dim_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    project_dimension_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    item_description: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    base_uom_code: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
+    material_total: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
+    row_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_file: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
 class ChiffrageCostDetail(Base):
     __tablename__ = "chiffrage_cost_details"
     __table_args__ = (

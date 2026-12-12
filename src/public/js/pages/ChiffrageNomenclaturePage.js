@@ -17,7 +17,7 @@ function fmtNum(v) {
   return n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 }
 
-export function createChiffrageNomenclaturePage({ embedded = false } = {}) {
+export function createChiffrageNomenclaturePage({ embedded = false, getCommonFilters = null } = {}) {
   let container = null;
   let state = {
     loading: false,
@@ -50,8 +50,8 @@ export function createChiffrageNomenclaturePage({ embedded = false } = {}) {
       const params = {
         page: state.page,
         page_size: state.pageSize,
-        q: state.filters.q || undefined,
-        project_no: state.filters.project_no || undefined,
+        q: ((getCommonFilters && getCommonFilters().q) || state.filters.q) || undefined,
+        project_no: ((getCommonFilters && getCommonFilters().project_no) || state.filters.project_no) || undefined,
         project_name: state.filters.project_name || undefined,
         project_dim_code: state.filters.project_dim_code || undefined,
       };
@@ -197,25 +197,27 @@ export function createChiffrageNomenclaturePage({ embedded = false } = {}) {
       ${embedded ? '' : `
       <div class="page-header">
         <div class="page-header-left">
-          <h1>Budgets</h1>
+          <h1>Budget PMC</h1>
         </div>
         <div class="page-header-right">
           <span class="page-info">${state.total} ligne(s)</span>
         </div>
       </div>
 
-      <div class="admin-tabs" role="tablist" aria-label="Navigation budgets">
-        <button role="tab" class="admin-tab" aria-selected="true" aria-controls="panel-budgets">Budgets</button>
+      <div class="admin-tabs" role="tablist" aria-label="Navigation budget PMC">
+        <button role="tab" class="admin-tab" aria-selected="true" aria-controls="panel-budgets">Budget PMC</button>
       </div>
       `}
 
-      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;">
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
+        ${embedded ? '' : `
         <label class="sr-only" for="filter-q">Rechercher</label>
         <input id="filter-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q)}" style="min-width:140px;flex:1 1 180px;">
         <select id="filter-project_no" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
           <option value="">Tous les Project No.</option>
           ${projectNoOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_no === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
+        `}
         <select id="filter-project_dim_code" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
           <option value="">Tous les Dim. Code</option>
           ${dimCodeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_dim_code === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
@@ -342,6 +344,7 @@ export function createChiffrageNomenclaturePage({ embedded = false } = {}) {
   }
 
   return {
+    async reload() { state.page = 1; await load(); },
     async render() {
       container = document.createElement('div');
       container.className = embedded ? 'chiffrage-budgets-embedded' : 'page-content chiffrage-budgets-page';

@@ -423,6 +423,17 @@ class BudgetDetailListResponse(BaseModel):
     page_size: int
 
 
+class BudgetEdeDetailResponse(BudgetDetailResponse):
+    pass
+
+
+class BudgetEdeDetailListResponse(BaseModel):
+    items: list[BudgetEdeDetailResponse]
+    total: int
+    page: int
+    page_size: int
+
+
 class CostDetailResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

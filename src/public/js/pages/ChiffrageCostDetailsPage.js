@@ -24,7 +24,7 @@ function fmtDate(v) {
   return d.toLocaleDateString('fr-FR');
 }
 
-export function createChiffrageCostDetailsPage({ embedded = false } = {}) {
+export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilters = null } = {}) {
   let container = null;
   let state = {
     loading: false,
@@ -52,8 +52,8 @@ export function createChiffrageCostDetailsPage({ embedded = false } = {}) {
       const params = {
         page: state.page,
         page_size: state.pageSize,
-        q: state.filters.q || undefined,
-        project_number: state.filters.project_number || undefined,
+        q: ((getCommonFilters && getCommonFilters().q) || state.filters.q) || undefined,
+        project_number: ((getCommonFilters && getCommonFilters().project_no) || state.filters.project_number) || undefined,
         proj_dim_code: state.filters.proj_dim_code || undefined,
         cost_type: state.filters.cost_type || undefined,
       };
@@ -221,13 +221,15 @@ export function createChiffrageCostDetailsPage({ embedded = false } = {}) {
       </div>
       `}
 
-      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;">
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
+        ${embedded ? '' : `
         <label class="sr-only" for="cost-filter-q">Rechercher</label>
         <input id="cost-filter-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q)}" style="min-width:140px;flex:1 1 180px;">
         <select id="cost-filter-project_number" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
           <option value="">Tous les Project No.</option>
           ${projectNoOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_number === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
+        `}
         <select id="cost-filter-proj_dim_code" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
           <option value="">Tous les Dim. Code</option>
           ${dimCodeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.proj_dim_code === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
@@ -348,6 +350,7 @@ export function createChiffrageCostDetailsPage({ embedded = false } = {}) {
   }
 
   return {
+    async reload() { state.page = 1; await load(); },
     async render() {
       container = document.createElement('div');
       container.className = embedded ? 'chiffrage-costs-embedded' : 'page-content chiffrage-costs-page';

@@ -458,40 +458,34 @@ class QuotingModule(BaseModule):
                     "order": 1,
                 },
                 {
-                    "name": "Imports",
-                    "icon": "upload",
-                    "route": "/chiffrage/imports",
-                    "order": 2,
-                },
-                {
-                    "name": "Nomenclature",
+                    "name": "Budgets",
                     "icon": "list",
-                    "route": "/chiffrage/nomenclature",
-                    "order": 3,
+                    "route": "/chiffrage/budget",
+                    "order": 2,
                 },
                 {
                     "name": "Comparaison",
                     "icon": "chart",
                     "route": "/chiffrage/comparaison",
-                    "order": 4,
+                    "order": 3,
                 },
                 {
                     "name": "Standards",
                     "icon": "bookmark",
                     "route": "/chiffrage/standards",
-                    "order": 5,
+                    "order": 4,
                 },
                 {
                     "name": "Références",
                     "icon": "database",
                     "route": "/chiffrage/references",
-                    "order": 6,
+                    "order": 5,
                 },
                 {
                     "name": "Analyse",
                     "icon": "bar-chart-2",
                     "route": "/chiffrage/analyse",
-                    "order": 7,
+                    "order": 6,
                 }
             ],
         }]

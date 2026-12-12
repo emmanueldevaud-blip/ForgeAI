@@ -367,12 +367,12 @@ export function createChiffrageProjectsPage() {
 
   function renderTable() {
     const rows = filtered();
-    if (state.loading) return '<div class="loading">Chargement...</div>';
+    if (state.loading) return '<div class="empty-state">Chargement des projets...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
-    if (!rows.length) return '<div class="empty-state">Aucun projet affiché (total API: ' + escapeHtml(String(state.total)) + ', items reçus: ' + escapeHtml(String(state.projects.length)) + '). Utilisez “Actualiser” pour importer le fichier Excel ou réinitialisez les filtres.</div>';
+        if (!rows.length) return '<div class="empty-state">Aucun projet affiché. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
     return `
-      <div class="table-responsive">
-        <table class="table">
+      <div class="table-wrapper">
+        <table class="users-table">
           <thead>
             <tr>
               <th>Project No.</th>
@@ -400,7 +400,7 @@ export function createChiffrageProjectsPage() {
                 <td>${fmtNum(p.seats_count)}</td>
                 <td>${statusBadge(p.status)}</td>
                 <td>
-                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;">
+                  <div class="table-actions">
                     <button type="button" class="action-btn" data-action="open" data-id="${p.id}" aria-label="Ouvrir le tableau des coûts" title="Ouvrir le tableau des coûts" data-tooltip="Ouvrir le tableau des coûts">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                     </button>
@@ -422,47 +422,33 @@ export function createChiffrageProjectsPage() {
       <div class="page-header">
         <div class="page-header-left">
           <h1>Projets</h1>
-          <p class="subtitle">Chiffrage — ${state.total} projet(s)</p>
         </div>
         <div class="page-header-right">
+          <span class="page-info">${state.total} projet(s)</span>
+        </div>
+      </div>
+
+      <div class="users-toolbar">
+        <input id="filter-location_country" type="search" class="form-input" placeholder="Geo Name..." value="${escapeHtml(state.filters.location_country)}">
+        <select id="filter-status" class="form-input" style="max-width:220px;">
+          <option value="">Tous les statuts</option>
+          <option value="active" ${state.filters.status === 'active' ? 'selected' : ''}>Active</option>
+          <option value="archived" ${state.filters.status === 'archived' ? 'selected' : ''}>Closed / Archived</option>
+        </select>
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
           <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
           <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
           <button class="btn btn-primary" id="projects-create">+ Nouveau projet</button>
         </div>
       </div>
 
-      <div class="card filters-card">
-        <div class="filters-row" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;">
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-            <button type="button" class="btn btn-secondary btn-sm" id="projects-filters-toggle" aria-expanded="${state.filtersOpen ? 'true' : 'false'}">
-              ${state.filtersOpen ? 'Masquer les filtres' : 'Afficher les filtres'}
-            </button>
-            ${activeFiltersCount() ? `<span class="badge badge-info">${activeFiltersCount()} filtre(s) actif(s)</span>` : ''}
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span class="text-muted">${rows.length} affiché(s) / ${state.total}</span>
-            <button type="button" class="btn btn-sm btn-secondary" id="projects-filters-reset">Réinitialiser</button>
-          </div>
-        </div>
-        ${state.filtersOpen ? `
-        <div class="form-row" style="margin-top:12px;">
-          <div class="form-group">
-            <label for="filter-location_country">Geo Name</label>
-            <input class="form-input" id="filter-location_country" value="${escapeHtml(state.filters.location_country)}" placeholder="Pays">
-          </div>
-          <div class="form-group">
-            <label for="filter-status">Project Status</label>
-            <select class="form-input" id="filter-status">
-              <option value="">Tous</option>
-              <option value="active" ${state.filters.status === 'active' ? 'selected' : ''}>Active</option>
-              <option value="archived" ${state.filters.status === 'archived' ? 'selected' : ''}>Closed / Archived</option>
-            </select>
-          </div>
-        </div>` : ''}
-      </div>
+      ${renderTable()}
 
-      <div class="card">
-        ${renderTable()}
+      <div class="users-pagination">
+        <div class="pagination-info"><strong>${rows.length}</strong> affiché(s) sur <strong>${state.total}</strong></div>
+        <div class="pagination-controls">
+          <button class="btn btn-sm btn-secondary" id="projects-filters-reset">Réinitialiser les filtres</button>
+        </div>
       </div>
 
       ${renderForm()}
@@ -607,7 +593,7 @@ export function createChiffrageProjectsPage() {
   return {
     async render() {
       container = document.createElement('div');
-      container.className = 'page chiffrage-projects-page';
+      container.className = 'page-content chiffrage-projects-page';
       render();
       await load();
       return container;

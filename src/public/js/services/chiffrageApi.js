@@ -8,12 +8,42 @@ function clean(params = {}) {
   return out;
 }
 
+// Chiffrage routes are served at /chiffrage/... (not under /auth prefix).
+async function request(method, path, body, params) {
+  let url = path;
+  if (params && typeof params === 'object') {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(clean(params))) {
+      if (v !== undefined && v !== null && v !== '') qs.append(k, String(v));
+    }
+    const s = qs.toString();
+    if (s) url += (url.includes('?') ? '&' : '?') + s;
+  }
+  const token = api.token;
+  const headers = { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+  const opts = { method, headers, credentials: 'include' };
+  if (body instanceof FormData) {
+    opts.body = body;
+  } else if (body !== undefined && body !== null) {
+    headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(url, opts);
+  const ct = res.headers.get('content-type') || '';
+  const data = ct.includes('application/json') ? await res.json().catch(() => null) : await res.text().catch(() => null);
+  if (!res.ok) {
+    const msg = (data && (data.detail || data.message)) || `Erreur ${res.status}`;
+    throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+  }
+  return data;
+}
+
 export const chiffrageApi = {
   listProjects(params = {}) {
-    return api.get('/chiffrage/projects', { params: clean(params) });
+    return request('GET', '/chiffrage/projects', null, params);
   },
   getProject(id) {
-    return api.get(`/chiffrage/projects/${id}`);
+    return request('GET', `/chiffrage/projects/${id}`);
   },
   async createProject(payload) {
     const token = api.token;
@@ -68,72 +98,72 @@ export const chiffrageApi = {
     return r.json();
   },
   archiveProject(id, archived = true) {
-    return api.post(`/chiffrage/projects/${id}/archive?archived=${archived ? 'true' : 'false'}`);
+    return request('POST', `/chiffrage/projects/${id}/archive?archived=${archived ? 'true' : 'false'}`);
   },
   listBudgets(projectId) {
-    return api.get(`/chiffrage/projects/${projectId}/budgets`);
+    return request('GET', `/chiffrage/projects/${projectId}/budgets`);
   },
   createBudget(projectId, payload) {
-    return api.post(`/chiffrage/projects/${projectId}/budgets`, payload);
+    return request('POST', `/chiffrage/projects/${projectId}/budgets`, payload);
   },
   updateBudget(budgetId, payload) {
-    return api.put(`/chiffrage/budgets/${budgetId}`, payload);
+    return request('PUT', `/chiffrage/budgets/${budgetId}`, payload);
   },
   analyzeImport({ projectId, budgetId, file }) {
     const form = new FormData();
     form.append('file', file);
-    return api.post(`/chiffrage/imports/analyze?project_id=${encodeURIComponent(projectId)}&budget_id=${encodeURIComponent(budgetId)}`, form);
+    return request('POST', `/chiffrage/imports/analyze?project_id=${encodeURIComponent(projectId)}&budget_id=${encodeURIComponent(budgetId)}`, form);
   },
   listImports(params = {}) {
-    return api.get('/chiffrage/imports', { params: clean(params) });
+    return request('GET', '/chiffrage/imports', null, params);
   },
   getImport(batchId) {
-    return api.get(`/chiffrage/imports/${batchId}`);
+    return request('GET', `/chiffrage/imports/${batchId}`);
   },
   getImportRows(batchId, params = {}) {
-    return api.get(`/chiffrage/imports/${batchId}/rows`, { params: clean(params) });
+    return request('GET', `/chiffrage/imports/${batchId}/rows`, null, params);
   },
   validateImport(batchId) {
-    return api.post(`/chiffrage/imports/${batchId}/validate`);
+    return request('POST', `/chiffrage/imports/${batchId}/validate`);
   },
   listNomenclature(params = {}) {
-    return api.get('/chiffrage/nomenclature', { params: clean(params) });
+    return request('GET', '/chiffrage/nomenclature', null, params);
   },
   materializeImport(batchId) {
-    return api.post(`/chiffrage/imports/${batchId}/materialize`);
+    return request('POST', `/chiffrage/imports/${batchId}/materialize`);
   },
   listVersions(budgetId) {
-    return api.get(`/chiffrage/budgets/${budgetId}/versions`);
+    return request('GET', `/chiffrage/budgets/${budgetId}/versions`);
   },
   getVersion(versionId) {
-    return api.get(`/chiffrage/versions/${versionId}`);
+    return request('GET', `/chiffrage/versions/${versionId}`);
   },
   listVersionLines(versionId, params = {}) {
-    return api.get(`/chiffrage/versions/${versionId}/lines`, { params: clean(params) });
+    return request('GET', `/chiffrage/versions/${versionId}/lines`, null, params);
   },
   validateVersion(versionId) {
-    return api.post(`/chiffrage/versions/${versionId}/validate-version`);
+    return request('POST', `/chiffrage/versions/${versionId}/validate-version`);
   },
   setBaseline(versionId) {
-    return api.post(`/chiffrage/versions/${versionId}/set-baseline`);
+    return request('POST', `/chiffrage/versions/${versionId}/set-baseline`);
   },
   compareVersions(projectId, params = {}) {
-    return api.get(`/chiffrage/projects/${projectId}/comparison/versions`, { params: clean(params) });
+    return request('GET', `/chiffrage/projects/${projectId}/comparison/versions`, null, params);
   },
   compareProjects(payload) {
-    return api.post('/chiffrage/compare/projects', payload);
+    return request('POST', '/chiffrage/compare/projects', payload);
   },
-  listStandards(params = {}) { return api.get('/chiffrage/standards', { params: clean(params) }); },
-  createStandard(payload) { return api.post('/chiffrage/standards', payload); },
-  getStandard(id) { return api.get(`/chiffrage/standards/${id}`); },
-  compareVersionToStandard(versionId, standardId, params = {}) { return api.get(`/chiffrage/versions/${versionId}/compare-standard/${standardId}`, { params: clean(params) }); },
+  listStandards(params = {}) { return request('GET', '/chiffrage/standards', null, params); },
+  createStandard(payload) { return request('POST', '/chiffrage/standards', payload); },
+  getStandard(id) { return request('GET', `/chiffrage/standards/${id}`); },
+  compareVersionToStandard(versionId, standardId, params = {}) { return request('GET', `/chiffrage/versions/${versionId}/compare-standard/${standardId}`, null, params); },
   exportVersionCsv(versionId) { return `/chiffrage/versions/${versionId}/export.csv`; },
   exportImportAnomaliesCsv(batchId) { return `/chiffrage/imports/${batchId}/anomalies/export.csv`; },
-  resolveImportRow(batchId, rowId, payload) { return api.post(`/chiffrage/imports/${batchId}/rows/${rowId}/resolve`, payload); },
-  getProjectAnalytics(projectId) { return api.get(`/chiffrage/projects/${projectId}/analytics`); },
+  resolveImportRow(batchId, rowId, payload) { return request('POST', `/chiffrage/imports/${batchId}/rows/${rowId}/resolve`, payload); },
+  getProjectAnalytics(projectId) { return request('GET', `/chiffrage/projects/${projectId}/analytics`); },
   exportVersionXlsx(versionId) { return `/chiffrage/versions/${versionId}/export.xlsx`; },
-  listRatioReferences(params={}) { return api.get('/chiffrage/references/ratios', { params: clean(params) }); },
-  listArticleReferences(params={}) { return api.get('/chiffrage/references/articles', { params: clean(params) }); },
+  listRatioReferences(params={}) { return request('GET', '/chiffrage/references/ratios', null, params); },
+  listArticleReferences(params={}) { return request('GET', '/chiffrage/references/articles', null, params); },
   importReferences(file, replaceSource=false) {
     const form = new FormData();
     form.append('file', file);

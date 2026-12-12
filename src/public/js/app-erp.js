@@ -11,7 +11,6 @@ import { createIntendanceExpensesPage } from './pages/IntendanceExpensesPage.js?
 import { createIntendanceDashboardPage } from './pages/IntendanceDashboardPage.js?v=1';
 import { createChiffrageProjectsPage } from './pages/ChiffrageProjectsPage.js?v=1';
 import { createChiffrageProjectDetailPage } from './pages/ChiffrageProjectDetailPage.js?v=1';
-import { createChiffrageImportsPage } from './pages/ChiffrageImportsPage.js?v=1';
 import { createChiffrageNomenclaturePage } from './pages/ChiffrageNomenclaturePage.js?v=1';
 import { createChiffrageVersionDetailPage } from './pages/ChiffrageVersionDetailPage.js?v=1';
 import { createChiffrageComparisonPage } from './pages/ChiffrageComparisonPage.js?v=1';
@@ -259,14 +258,11 @@ async function initializeApp() {
     .addRoute('/chiffrage/projects/:id', async (route) => {
       await showChiffrageProjectDetailPage(route);
     }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })
-    .addRoute('/chiffrage/imports', async (route) => {
-      await showChiffrageImportsPage(route);
-    }, { requiresAuth: true, permissions: ['chiffrage.import'], module: 'quoting' })
     .addRoute('/chiffrage/nomenclature', async (route) => {
-      await showChiffrageNomenclaturePage(route);
+      await showChiffrageBudgetPage(route);
     }, { requiresAuth: true, permissions: ['chiffrage.referential.view'], module: 'quoting' })
     .addRoute('/chiffrage/budget', async (route) => {
-      await showChiffrageNomenclaturePage(route);
+      await showChiffrageBudgetPage(route);
     }, { requiresAuth: true, permissions: ['chiffrage.referential.view'], module: 'quoting' })
     .addRoute('/chiffrage/versions/:id', async (route) => {
       await showChiffrageVersionDetailPage(route);
@@ -890,8 +886,7 @@ async function ensureIntendanceDashboardPage() {
 
 let chiffrageProjectsPage = null;
 let chiffrageProjectDetailPage = null;
-let chiffrageImportsPage = null;
-let chiffrageNomenclaturePage = null;
+let chiffrageBudgetPage = null;
 let chiffrageVersionDetailPage = null;
 let chiffrageComparisonPage = null;
 let chiffrageStandardsPage = null;
@@ -922,26 +917,14 @@ async function showChiffrageProjectDetailPage(route) {
   }
 }
 
-async function showChiffrageImportsPage(route) {
+async function showChiffrageBudgetPage(route) {
   if (!appShell) return;
   appShell.showLoading();
   try {
-    chiffrageImportsPage = createChiffrageImportsPage();
-    appShell.showContent(await chiffrageImportsPage.render(route));
+    chiffrageBudgetPage = createChiffrageNomenclaturePage();
+    appShell.showContent(await chiffrageBudgetPage.render(route));
   } catch (error) {
-    console.error('Erreur affichage Chiffrage imports:', error);
-    appShell.showError(error);
-  }
-}
-
-async function showChiffrageNomenclaturePage(route) {
-  if (!appShell) return;
-  appShell.showLoading();
-  try {
-    chiffrageNomenclaturePage = createChiffrageNomenclaturePage();
-    appShell.showContent(await chiffrageNomenclaturePage.render(route));
-  } catch (error) {
-    console.error('Erreur affichage Chiffrage nomenclature:', error);
+    console.error('Erreur affichage Chiffrage budgets:', error);
     appShell.showError(error);
   }
 }

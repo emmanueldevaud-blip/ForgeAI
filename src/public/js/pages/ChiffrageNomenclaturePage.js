@@ -78,12 +78,12 @@ export function createChiffrageNomenclaturePage() {
     const sample = p.sample_new || [];
     return `
       <div class="modal-overlay" id="budget-import-preview-modal">
-        <div class="modal" style="max-width:980px;width:96vw;">
+        <div class="modal open" style="max-width:980px;width:96vw;">
           <div class="modal-content">
             <div class="modal-header">
               <h2>Vérification import budget</h2>
-              <button class="btn-icon" id="budget-import-preview-close" title="Fermer" type="button" aria-label="Fermer">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              <button type="button" class="modal-close" id="budget-import-preview-close" aria-label="Fermer">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
               </button>
             </div>
             <div class="modal-body" style="max-height:72vh;overflow:auto;">
@@ -125,9 +125,9 @@ export function createChiffrageNomenclaturePage() {
                   </table>
                 </div>` : '<div class="empty-state" style="padding:24px 0;">Aucune nouvelle ligne à ajouter. Tout est déjà à jour.</div>'}
             </div>
-            <div class="modal-footer" style="display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
+            <div class="form-actions" style="justify-content:space-between;flex-wrap:wrap;">
               <span class="text-muted">${s.to_create || 0} ligne(s) à ajouter</span>
-              <div style="display:flex;gap:8px;">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button type="button" class="btn btn-secondary" id="budget-import-preview-cancel">Annuler</button>
                 <button type="button" class="btn btn-primary" id="budget-import-preview-apply" ${state.importLoading || !(s.to_create || 0) ? 'disabled' : ''}>${state.importLoading ? 'Import en cours...' : 'Ajouter les lignes manquantes'}</button>
               </div>
@@ -181,55 +181,55 @@ export function createChiffrageNomenclaturePage() {
     const rows = state.items || [];
     const totalPages = Math.max(1, Math.ceil((state.total || 0) / state.pageSize));
     container.innerHTML = `
-      <div class="page-header" style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap;">
-        <div>
-          <h1>Chiffrage — Budget</h1>
-          <p class="text-muted">Détails budget (source: PT - Budget details). ${state.total} ligne(s) en base.</p>
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1>Budgets</h1>
+          <p class="subtitle">Chiffrage — ${state.total} ligne(s) en base</p>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <div class="page-header-right">
           <input type="file" id="budget-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
           <button class="btn btn-secondary" id="budget-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:16px;">
-        <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;">
+      <div class="card filters-card">
+        <div class="filters-row" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;">
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary btn-sm" id="budget-filters-toggle" aria-expanded="${state.filtersOpen ? 'true' : 'false'}">
               ${state.filtersOpen ? 'Masquer les filtres' : 'Afficher les filtres'}
             </button>
             ${activeFiltersCount() ? `<span class="badge badge-info">${activeFiltersCount()} filtre(s) actif(s)</span>` : ''}
           </div>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <span class="text-muted">${rows.length} affiché(s) / ${state.total} en base</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span class="text-muted">${rows.length} affiché(s) / ${state.total}</span>
             <button type="button" class="btn btn-sm btn-secondary" id="budget-filters-reset">Réinitialiser</button>
           </div>
         </div>
         ${state.filtersOpen ? `
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px;">
-          <label class="form-group" style="margin:0;">
-            <span>Project No.</span>
-            <input class="form-control" id="filter-project_no" value="${escapeHtml(state.filters.project_no)}" placeholder="N° projet">
-          </label>
-          <label class="form-group" style="margin:0;">
-            <span>Project Name</span>
-            <input class="form-control" id="filter-project_name" value="${escapeHtml(state.filters.project_name)}" placeholder="Nom projet">
-          </label>
-          <label class="form-group" style="margin:0;">
-            <span>Project Dim. Code</span>
-            <input class="form-control" id="filter-project_dim_code" value="${escapeHtml(state.filters.project_dim_code)}" placeholder="Code dimension">
-          </label>
-          <label class="form-group" style="margin:0;">
-            <span>Recherche</span>
-            <input class="form-control" id="filter-q" value="${escapeHtml(state.filters.q)}" placeholder="Code, nom, description...">
-          </label>
+        <div class="form-row" style="margin-top:12px;">
+          <div class="form-group">
+            <label for="filter-project_no">Project No.</label>
+            <input class="form-input" id="filter-project_no" value="${escapeHtml(state.filters.project_no)}" placeholder="N° projet">
+          </div>
+          <div class="form-group">
+            <label for="filter-project_name">Project Name</label>
+            <input class="form-input" id="filter-project_name" value="${escapeHtml(state.filters.project_name)}" placeholder="Nom projet">
+          </div>
+          <div class="form-group">
+            <label for="filter-project_dim_code">Project Dim. Code</label>
+            <input class="form-input" id="filter-project_dim_code" value="${escapeHtml(state.filters.project_dim_code)}" placeholder="Code dimension">
+          </div>
+          <div class="form-group">
+            <label for="filter-q">Recherche</label>
+            <input class="form-input" id="filter-q" value="${escapeHtml(state.filters.q)}" placeholder="Code, nom, description...">
+          </div>
         </div>` : ''}
       </div>
 
       <div class="card">
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
           <div class="text-muted">${rows.length} ligne(s) affichée(s)</div>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div class="pagination-controls" style="display:flex;gap:8px;align-items:center;">
             <button type="button" class="btn btn-sm btn-secondary" id="budget-prev" ${state.page <= 1 ? 'disabled' : ''}>Précédent</button>
             <span class="text-muted">Page ${state.page} / ${totalPages}</span>
             <button type="button" class="btn btn-sm btn-secondary" id="budget-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant</button>
@@ -353,7 +353,7 @@ export function createChiffrageNomenclaturePage() {
   return {
     async render() {
       container = document.createElement('div');
-      container.className = 'page chiffrage-budget-page';
+      container.className = 'page chiffrage-budgets-page';
       render();
       await load();
       return container;

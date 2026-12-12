@@ -208,35 +208,35 @@ export function createChiffrageProjectsPage() {
     const p = state.editing || {};
     return `
       <div class="modal-overlay" id="project-modal">
-        <div class="modal" style="max-width:760px;width:95vw;">
+        <div class="modal open" style="max-width:760px;width:95vw;">
           <div class="modal-content">
             <div class="modal-header">
               <h2>${p.id ? 'Modifier le projet' : 'Nouveau projet'}</h2>
-              <button class="btn-icon" id="project-form-close" title="Fermer" type="button" aria-label="Fermer">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              <button type="button" class="modal-close" id="project-form-close" aria-label="Fermer">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
               </button>
             </div>
             <form id="project-form">
               <div class="modal-body">
                 <div class="form-grid-2">
-                  <label class="form-group"><span>Project No.</span><input class="form-control" name="reference" value="${escapeHtml(p.reference || '')}"></label>
-                  <label class="form-group"><span>Project *</span><input class="form-control" name="name" required value="${escapeHtml(p.name || '')}"></label>
-                  <label class="form-group"><span>Geo Name</span><input class="form-control" name="location_country" value="${escapeHtml(p.location_country || '')}"></label>
-                  <label class="form-group"><span>Location Number</span><input class="form-control" name="location_number" value="${escapeHtml(p.location_number || '')}"></label>
-                  <label class="form-group form-group-full"><span>Project Category Local Description</span><input class="form-control" name="project_category" value="${escapeHtml(p.project_category || '')}"></label>
-                  <label class="form-group"><span>Building Area</span><input class="form-control" name="building_area_m2" type="number" step="0.01" value="${p.building_area_m2 ?? ''}"></label>
-                  <label class="form-group"><span>Property Area</span><input class="form-control" name="land_area_m2" type="number" step="0.01" value="${p.land_area_m2 ?? ''}"></label>
-                  <label class="form-group"><span>Seats</span><input class="form-control" name="seats_count" type="number" step="1" value="${p.seats_count ?? ''}"></label>
-                  <label class="form-group"><span>Project Status</span>
-                    <select class="form-control" name="status">
+                  <div class="form-group"><label>Project No.</label><input class="form-input" name="reference" value="${escapeHtml(p.reference || '')}"></div>
+                  <div class="form-group"><label>Project *</label><input class="form-input" name="name" required value="${escapeHtml(p.name || '')}"></div>
+                  <div class="form-group"><label>Geo Name</label><input class="form-input" name="location_country" value="${escapeHtml(p.location_country || '')}"></div>
+                  <div class="form-group"><label>Location Number</label><input class="form-input" name="location_number" value="${escapeHtml(p.location_number || '')}"></div>
+                  <div class="form-group form-group-full"><label>Project Category Local Description</label><input class="form-input" name="project_category" value="${escapeHtml(p.project_category || '')}"></div>
+                  <div class="form-group"><label>Building Area</label><input class="form-input" name="building_area_m2" type="number" step="0.01" value="${p.building_area_m2 ?? ''}"></div>
+                  <div class="form-group"><label>Property Area</label><input class="form-input" name="land_area_m2" type="number" step="0.01" value="${p.land_area_m2 ?? ''}"></div>
+                  <div class="form-group"><label>Seats</label><input class="form-input" name="seats_count" type="number" step="1" value="${p.seats_count ?? ''}"></div>
+                  <div class="form-group"><label>Project Status</label>
+                    <select class="form-input" name="status">
                       <option value="active" ${String(p.status||'active')==='active'?'selected':''}>Active</option>
                       <option value="archived" ${String(p.status||'')==='archived'?'selected':''}>Closed / Archived</option>
                     </select>
-                  </label>
+                  </div>
                 </div>
                 <input type="hidden" name="typology" value="${escapeHtml(p.typology || 'SALLE_DE_CULTE')}">
               </div>
-              <div class="modal-footer">
+              <div class="form-actions">
                 <button type="button" class="btn btn-secondary" id="project-form-cancel">Annuler</button>
                 <button type="submit" class="btn btn-primary">${p.id ? 'Enregistrer' : 'Créer'}</button>
               </div>
@@ -419,50 +419,49 @@ export function createChiffrageProjectsPage() {
     if (!container) return;
     const rows = filtered();
     container.innerHTML = `
-      <div class="page-header" style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap;">
-        <div>
-          <h1>Chiffrage — Projets</h1>
-          <p class="text-muted">Liste des projets (source: PT - Liste des projets). ${state.total} projet(s) en base.</p>
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1>Projets</h1>
+          <p class="subtitle">Chiffrage — ${state.total} projet(s)</p>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <div class="page-header-right">
           <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
           <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
-          <button class="btn btn-primary" id="projects-create">Nouveau projet</button>
+          <button class="btn btn-primary" id="projects-create">+ Nouveau projet</button>
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:16px;">
-        <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;">
+      <div class="card filters-card">
+        <div class="filters-row" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;">
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary btn-sm" id="projects-filters-toggle" aria-expanded="${state.filtersOpen ? 'true' : 'false'}">
               ${state.filtersOpen ? 'Masquer les filtres' : 'Afficher les filtres'}
             </button>
             ${activeFiltersCount() ? `<span class="badge badge-info">${activeFiltersCount()} filtre(s) actif(s)</span>` : ''}
           </div>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <span class="text-muted">${rows.length} affiché(s) / ${state.total} en base</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span class="text-muted">${rows.length} affiché(s) / ${state.total}</span>
             <button type="button" class="btn btn-sm btn-secondary" id="projects-filters-reset">Réinitialiser</button>
           </div>
         </div>
         ${state.filtersOpen ? `
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px;">
-          <label class="form-group" style="margin:0;">
-            <span>Geo Name</span>
-            <input class="form-control" id="filter-location_country" value="${escapeHtml(state.filters.location_country)}" placeholder="Pays">
-          </label>
-          <label class="form-group" style="margin:0;">
-            <span>Project Status</span>
-            <select class="form-control" id="filter-status">
+        <div class="form-row" style="margin-top:12px;">
+          <div class="form-group">
+            <label for="filter-location_country">Geo Name</label>
+            <input class="form-input" id="filter-location_country" value="${escapeHtml(state.filters.location_country)}" placeholder="Pays">
+          </div>
+          <div class="form-group">
+            <label for="filter-status">Project Status</label>
+            <select class="form-input" id="filter-status">
               <option value="">Tous</option>
               <option value="active" ${state.filters.status === 'active' ? 'selected' : ''}>Active</option>
               <option value="archived" ${state.filters.status === 'archived' ? 'selected' : ''}>Closed / Archived</option>
             </select>
-          </label>
+          </div>
         </div>` : ''}
       </div>
 
       <div class="card">
-        <div class="text-muted" style="margin-bottom:8px;">${rows.length} projet(s) affiché(s)</div>
         ${renderTable()}
       </div>
 

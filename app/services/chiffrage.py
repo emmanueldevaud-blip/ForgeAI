@@ -296,12 +296,8 @@ async def import_projects_from_excel(db: AsyncSession, *, file: UploadFile, user
     content = await file.read()
     if not content:
         raise ValueError("Fichier vide.")
-    tmp = Path("data") / "chiffrage" / "imports"
-    tmp.mkdir(parents=True, exist_ok=True)
-    safe = "".join(c for c in (file.filename or "projects.xlsx") if c.isalnum() or c in ("-","_",".")).strip() or "projects.xlsx"
-    p = tmp / f"_projects_{safe}"
-    p.write_bytes(content)
-    wb = load_workbook(filename=str(p), read_only=False, data_only=True)
+    from io import BytesIO
+    wb = load_workbook(filename=BytesIO(content), read_only=False, data_only=True)
     ws = wb[wb.sheetnames[0]]
     headers = {}
     header_row = None

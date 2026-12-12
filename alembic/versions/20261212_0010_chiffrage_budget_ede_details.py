@@ -1,9 +1,9 @@
-\"\"\"Chiffrage - budget EDE details table (additive).
+"""Chiffrage - budget EDE details table (additive).
 
 Revision ID: 20261212_0010
 Revises: 20261212_0009
 Create Date: 2026-12-12
-\"\"\"
+"""
 
 from __future__ import annotations
 

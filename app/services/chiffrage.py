@@ -659,10 +659,10 @@ def _parse_budget_details_xlsx(file_path: Path):
                 "project_dim_code": _norm_str(_get(row, "Project Dim. Code")),
                 "project_dimension_name": _norm_str(_get(row, "Project Dimension Name")),
                 "item_description": _norm_str(_get(row, "Item Description")),
-                "quantity": _decimal_or_none(_get(row, "Quantity")),
+                "quantity": _to_decimal(_get(row, "Quantity")),
                 "base_uom_code": _norm_str(_get(row, "Base UOM Code")),
-                "unit_price": _decimal_or_none(_get(row, "Unit Price")),
-                "material_total": _decimal_or_none(_get(row, "Material Total")),
+                "unit_price": _to_decimal(_get(row, "Unit Price")),
+                "material_total": _to_decimal(_get(row, "Material Total")),
             }
             # skip totally empty key rows
             if not data["project_no"] and not data["project_dim_code"] and not data["item_description"]:
@@ -789,10 +789,10 @@ async def apply_budget_details_import(db: AsyncSession, *, file: UploadFile, use
                 project_dim_code=_norm_str(data.get("project_dim_code")),
                 project_dimension_name=_norm_str(data.get("project_dimension_name")),
                 item_description=_norm_str(data.get("item_description")),
-                quantity=_decimal_or_none(data.get("quantity")),
+                quantity=_to_decimal(data.get("quantity")),
                 base_uom_code=_norm_str(data.get("base_uom_code")),
-                unit_price=_decimal_or_none(data.get("unit_price")),
-                material_total=_decimal_or_none(data.get("material_total")),
+                unit_price=_to_decimal(data.get("unit_price")),
+                material_total=_to_decimal(data.get("material_total")),
                 row_hash=rh,
                 source_file=source_file,
             ))

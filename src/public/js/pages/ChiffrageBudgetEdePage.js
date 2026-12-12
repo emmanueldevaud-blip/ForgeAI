@@ -33,6 +33,9 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     projects: [],
     selectedProjectId: '',
     showProjectPicker: false,
+    projectsLoading: false,
+    projectsLoadError: null,
+    projectPickerSearch: '',
   };
 
   function setState(p) { state = { ...state, ...p }; render(); }
@@ -58,16 +61,19 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
   }
 
   async function loadProjectsForPicker() {
+    state.projectsLoading = true;
+    state.projectsLoadError = null;
     try {
-      const res = await chiffrageApi.listProjects({ page: 1, page_size: 500, status: 'active' });
+      const res = await chiffrageApi.listProjects({ page: 1, page_size: 2000 });
       const items = Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : []);
-      // also include archived? keep active+all by doing a second call if needed; simple: load all
-      const resAll = await chiffrageApi.listProjects({ page: 1, page_size: 1000 });
-      const all = Array.isArray(resAll?.items) ? resAll.items : (Array.isArray(resAll) ? resAll : items);
-      state.projects = all;
+      state.projects = items;
+      state.projectsLoadError = null;
     } catch (e) {
       console.error('[BudgetEDE] load projects error', e);
       state.projects = [];
+      state.projectsLoadError = e?.message || 'Erreur de chargement des projets';
+    } finally {
+      state.projectsLoading = false;
     }
   }
 
@@ -97,7 +103,13 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
 
   function renderProjectPickerModal() {
     if (!state.showProjectPicker) return '';
-    const projects = state.projects || [];
+    const q = String(state.projectPickerSearch || '').trim().toLowerCase();
+    const projects = (state.projects || []).filter(p => {
+      if (!q) return true;
+      const hay = `${p.reference || ''} ${p.name || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+    const projectOptions = projects.slice(0, 500);
     return `
       <div class="modal-overlay" id="ede-import-picker-modal">
         <div class="modal open" style="max-width:760px;width:96vw;">
@@ -111,14 +123,18 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
             <div class="modal-body">
               <p class="text-muted" style="margin-top:0;">S?lectionnez le projet existant auquel rattacher les lignes import?es, puis choisissez le fichier Excel (onglet "Budget Details"). Seules les lignes avec une quantit? seront import?es.</p>
               <div class="form-group" style="margin-bottom:12px;">
-                <label for="ede-project-select"><strong>Projet *</strong></label>
-                <select id="ede-project-select" class="form-input">
-                  <option value="">S?lectionner un projet...</option>
-                  ${projects.map(p => {
+                <label for="ede-project-search"><strong>Projet *</strong></label>
+                <input id="ede-project-search" type="search" class="form-input" placeholder="Rechercher un projet (n? ou nom)..." value="${escapeHtml(state.projectPickerSearch || '')}" style="margin-bottom:8px;">
+                <select id="ede-project-select" class="form-input" size="8" style="min-height:180px;">
+                  ${state.projectsLoading ? `<option value="">Chargement des projets...</option>` : ''}
+                  ${!state.projectsLoading && state.projectsLoadError ? `<option value="">Erreur: ${escapeHtml(state.projectsLoadError)}</option>` : ''}
+                  ${!state.projectsLoading && !state.projectsLoadError && !projectOptions.length ? `<option value="">Aucun projet trouv?</option>` : ''}
+                  ${!state.projectsLoading ? projectOptions.map(p => {
                     const label = `${p.reference || '-'} ? ${p.name || '-'}`;
                     return `<option value="${p.id}" ${String(state.selectedProjectId) === String(p.id) ? 'selected' : ''}>${escapeHtml(label)}</option>`;
-                  }).join('')}
+                  }).join('') : ''}
                 </select>
+                <div class="text-muted" style="margin-top:6px;font-size:12px;">${state.projectsLoading ? 'Chargement...' : `${projectOptions.length} projet(s) affich?(s)${(state.projects||[]).length > projectOptions.length ? ` (filtr?s sur ${(state.projects||[]).length})` : ''}`}</div>
               </div>
               <div class="form-group">
                 <label for="ede-import-file"><strong>Fichier Excel *</strong></label>
@@ -128,7 +144,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
             </div>
             <div class="form-actions" style="justify-content:flex-end;gap:8px;flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary" id="ede-import-picker-cancel">Annuler</button>
-              <button type="button" class="btn btn-primary" id="ede-import-analyze" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Analyser'}</button>
+              <button type="button" class="btn btn-primary" id="ede-import-analyze" ${state.importLoading || state.projectsLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Analyser'}</button>
             </div>
           </div>
         </div>
@@ -322,9 +338,10 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     container.querySelector('#ede-refresh-import')?.addEventListener('click', async () => {
       state.showProjectPicker = true;
       state.importFile = null;
+      state.projectPickerSearch = '';
+      state.projectsLoadError = null;
       render();
       await loadProjectsForPicker();
-      // re-render to show projects
       render();
     });
 
@@ -335,6 +352,19 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     });
     container.querySelector('#ede-project-select')?.addEventListener('change', (e) => {
       state.selectedProjectId = e.target.value;
+    });
+    const projSearch = container.querySelector('#ede-project-search');
+    projSearch?.addEventListener('input', (e) => {
+      state.projectPickerSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      // preserve selected project id
+      const sel = container.querySelector('#ede-project-select');
+      const currentSel = sel?.value || state.selectedProjectId;
+      render();
+      const next = container.querySelector('#ede-project-search');
+      if (next) { next.focus(); if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos); }
+      const nextSel = container.querySelector('#ede-project-select');
+      if (nextSel && currentSel) nextSel.value = currentSel;
     });
     container.querySelector('#ede-import-file')?.addEventListener('change', (e) => {
       state.importFile = e.target.files?.[0] || null;

@@ -15,16 +15,31 @@ export const chiffrageApi = {
   getProject(id) {
     return api.get(`/chiffrage/projects/${id}`);
   },
-  createProject(payload) {
-    return api.post('/chiffrage/projects', payload);
+  async createProject(payload) {
+    const token = api.token;
+    const r = await fetch('/chiffrage/projects', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, credentials: 'include', body: JSON.stringify(payload) });
+    if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur création projet'); }
+    return r.json();
   },
   importProjects(file) {
     const form = new FormData();
     form.append('file', file);
-    return api.post('/chiffrage/projects/import', form);
+    const token = api.token;
+    return fetch('/chiffrage/projects/import', {
+      method: 'POST',
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      credentials: 'include',
+      body: form,
+    }).then(async (r) => {
+      if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur import'); }
+      return r.json();
+    });
   },
-  updateProject(id, payload) {
-    return api.put(`/chiffrage/projects/${id}`, payload);
+  async updateProject(id, payload) {
+    const token = api.token;
+    const r = await fetch(`/chiffrage/projects/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, credentials: 'include', body: JSON.stringify(payload) });
+    if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur mise à jour projet'); }
+    return r.json();
   },
   archiveProject(id, archived = true) {
     return api.post(`/chiffrage/projects/${id}/archive?archived=${archived ? 'true' : 'false'}`);
@@ -96,6 +111,15 @@ export const chiffrageApi = {
   importReferences(file, replaceSource=false) {
     const form = new FormData();
     form.append('file', file);
-    return api.post(`/chiffrage/references/import?replace_source=${replaceSource ? 'true' : 'false'}`, form);
+    const token = api.token;
+    return fetch(`/chiffrage/references/import?replace_source=${replaceSource ? 'true' : 'false'}`, {
+      method: 'POST',
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      credentials: 'include',
+      body: form,
+    }).then(async (r) => {
+      if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur import références'); }
+      return r.json();
+    });
   },
 };

@@ -17,7 +17,7 @@ function fmtNum(v) {
   return n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 }
 
-export function createChiffrageNomenclaturePage() {
+export function createChiffrageNomenclaturePage({ embedded = false } = {}) {
   let container = null;
   let state = {
     loading: false,
@@ -194,6 +194,7 @@ export function createChiffrageNomenclaturePage() {
     const projectNoOptions = getProjectNoOptions();
     const dimCodeOptions = getDimCodeOptions();
     container.innerHTML = `
+      ${embedded ? '' : `
       <div class="page-header">
         <div class="page-header-left">
           <h1>Budgets</h1>
@@ -206,19 +207,20 @@ export function createChiffrageNomenclaturePage() {
       <div class="admin-tabs" role="tablist" aria-label="Navigation budgets">
         <button role="tab" class="admin-tab" aria-selected="true" aria-controls="panel-budgets">Budgets</button>
       </div>
+      `}
 
-      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;">
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;">
         <label class="sr-only" for="filter-q">Rechercher</label>
-        <input id="filter-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q)}" style="min-width:180px;flex:1 1 220px;">
-        <select id="filter-project_no" class="form-input" style="width:180px;flex:0 0 180px;">
+        <input id="filter-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q)}" style="min-width:140px;flex:1 1 180px;">
+        <select id="filter-project_no" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
           <option value="">Tous les Project No.</option>
           ${projectNoOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_no === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
-        <select id="filter-project_dim_code" class="form-input" style="width:180px;flex:0 0 180px;">
+        <select id="filter-project_dim_code" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
           <option value="">Tous les Dim. Code</option>
           ${dimCodeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_dim_code === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
-        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;">
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
           <input type="file" id="budget-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
           <button class="btn btn-secondary" id="budget-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
         </div>
@@ -342,7 +344,7 @@ export function createChiffrageNomenclaturePage() {
   return {
     async render() {
       container = document.createElement('div');
-      container.className = 'page-content chiffrage-budgets-page';
+      container.className = embedded ? 'chiffrage-budgets-embedded' : 'page-content chiffrage-budgets-page';
       render();
       await load();
       return container;

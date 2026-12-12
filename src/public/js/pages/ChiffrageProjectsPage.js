@@ -1,4 +1,5 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
+import { createChiffrageNomenclaturePage } from './ChiffrageNomenclaturePage.js';
 import { toast } from '../components/Toast.js';
 
 function escapeHtml(value) {
@@ -36,7 +37,9 @@ function fmtVal(v) {
 
 export function createChiffrageProjectsPage() {
   let container = null;
+  let budgetPage = null;
   let state = {
+    activeTab: 'projets',
     loading: false,
     error: null,
     projects: [],
@@ -433,40 +436,26 @@ export function createChiffrageProjectsPage() {
     return Array.from(set).sort((a,b) => a.localeCompare(b, 'fr'));
   }
 
-  function render() {
-    if (!container) return;
+  function renderProjectsTab() {
     const rows = filtered();
     const geoOptions = getGeoOptions();
     const statusOptions = getStatusOptions();
-    container.innerHTML = `
-      <div class="page-header">
-        <div class="page-header-left">
-          <h1>Projets</h1>
-        </div>
-        <div class="page-header-right">
-          <span class="page-info">${state.total} projet(s)</span>
-        </div>
-      </div>
-
-      <div class="admin-tabs" role="tablist" aria-label="Navigation projets">
-        <button role="tab" class="admin-tab" aria-selected="true" aria-controls="panel-projects">Projets</button>
-      </div>
-
-      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;">
+    return `
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;">
         <label class="sr-only" for="projects-search">Rechercher dans les projets</label>
-        <input id="projects-search" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.search || '')}" style="min-width:180px;flex:1 1 220px;">
-        <select id="filter-location_country" class="form-input" style="width:180px;flex:0 0 180px;">
+        <input id="projects-search" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.search || '')}" style="min-width:140px;flex:1 1 180px;">
+        <select id="filter-location_country" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
           <option value="">Tous les Geo</option>
           ${geoOptions.map(g => `<option value="${escapeHtml(g)}" ${state.filters.location_country === g ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}
         </select>
-        <select id="filter-status" class="form-input" style="width:180px;flex:0 0 180px;">
+        <select id="filter-status" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
           <option value="">Tous les statuts</option>
           ${statusOptions.map(st => {
             const label = st === 'active' ? 'Active' : (st === 'archived' ? 'Closed / Archived' : st);
             return `<option value="${escapeHtml(st)}" ${state.filters.status === st ? 'selected' : ''}>${escapeHtml(label)}</option>`;
           }).join('')}
         </select>
-        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;">
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
           <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
           <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
           <button class="btn btn-primary" id="projects-create">+ Nouveau projet</button>
@@ -485,11 +474,57 @@ export function createChiffrageProjectsPage() {
       ${renderForm()}
       ${renderPreviewModal()}
     `;
+  }
+
+  async function mountBudgetTab() {
+    const host = container?.querySelector('#budget-tab-host');
+    if (!host) return;
+    if (!budgetPage) budgetPage = createChiffrageNomenclaturePage({ embedded: true });
+    const el = await budgetPage.render();
+    host.replaceWith(el);
+  }
+
+  function render() {
+    if (!container) return;
+    container.innerHTML = `
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1>Chiffrage</h1>
+        </div>
+        <div class="page-header-right">
+          <span class="page-info">${state.activeTab === 'projets' ? `${state.total} projet(s)` : ''}</span>
+        </div>
+      </div>
+
+      <div class="admin-tabs" role="tablist" aria-label="Navigation chiffrage">
+        <button role="tab" class="admin-tab" data-tab="projets" aria-selected="${state.activeTab === 'projets'}">Projets</button>
+        <button role="tab" class="admin-tab" data-tab="budgets" aria-selected="${state.activeTab === 'budgets'}">Budgets</button>
+      </div>
+
+      <div data-tab-content>
+        ${state.activeTab === 'projets' ? renderProjectsTab() : '<div id="budget-tab-host"></div>'}
+      </div>
+    `;
 
     bind();
+    if (state.activeTab === 'budgets') {
+      mountBudgetTab();
+    }
   }
 
   function bind() {
+    container.querySelectorAll('.admin-tab[data-tab]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const tab = btn.dataset.tab;
+        if (tab === state.activeTab) return;
+        state.activeTab = tab;
+        render();
+        if (tab === 'projets' && !state.projects.length && !state.loading) {
+          await load();
+        }
+      });
+    });
+
     container.querySelector('#projects-create')?.addEventListener('click', () => openForm(null));
     container.querySelector('#projects-refresh-import')?.addEventListener('click', () => {
       container.querySelector('#projects-import-file')?.click();
@@ -631,13 +666,15 @@ export function createChiffrageProjectsPage() {
   }
 
   return {
-    async render() {
+    async render(route) {
       container = document.createElement('div');
       container.className = 'page-content chiffrage-projects-page';
+      const tab = route?.initialTab || route?.query?.tab;
+      state.activeTab = (tab === 'budgets' || tab === 'budget') ? 'budgets' : 'projets';
       render();
-      await load();
+      if (state.activeTab === 'projets') await load();
       return container;
     },
-    unmount() { container = null; }
+    unmount() { container = null; budgetPage = null; }
   };
 }

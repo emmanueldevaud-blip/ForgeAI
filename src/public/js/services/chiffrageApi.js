@@ -8,6 +8,18 @@ function clean(params = {}) {
   return out;
 }
 
+async function uploadFile(url, file) {
+  const form = new FormData();
+  form.append('file', file);
+  const token = api.token;
+  const res = await fetch(url, { method: 'POST', headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}) }, body: form });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || 'Erreur import');
+  }
+  return res.json();
+}
+
 export const chiffrageApi = {
   listProjects(params = {}) {
     return api.get('/chiffrage/projects', clean(params));

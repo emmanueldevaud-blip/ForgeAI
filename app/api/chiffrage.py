@@ -99,6 +99,20 @@ async def create_project(
     return _project_response(project)
 
 
+@router.post("/projects/import")
+async def import_projects(
+    file: UploadFile = File(...),
+    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.project.create")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await svc.import_projects_from_excel(db, file=file, user_id=getattr(current_user, "id", None))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.get("/projects/{project_id}", response_model=ProjectResponse)
 async def get_project(
     project_id: int,

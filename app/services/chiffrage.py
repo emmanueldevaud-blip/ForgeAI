@@ -1,4 +1,7 @@
-﻿from sqlalchemy import func, or_, select
+from pathlib import Path
+from fastapi import UploadFile
+from openpyxl import load_workbook
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -25,8 +28,9 @@ def _normalize_typology(value: str) -> str:
 def _apply_project_fields(project: ChiffrageProject, data: dict) -> None:
     for field in [
         "reference", "name", "typology", "building_id", "site_id", "location_country",
-        "location_region", "location_city", "site_name", "reference_year", "study_phase",
-        "land_area_m2", "building_area_m2", "floor_area_m2", "currency_code", "description", "status",
+        "location_region", "location_city", "location_number", "site_name", "reference_year", "study_phase",
+        "project_category", "land_area_m2", "building_area_m2", "floor_area_m2", "seats_count",
+        "currency_code", "description", "status",
     ]:
         if field in data:
             setattr(project, field, data[field])
@@ -267,3 +271,113 @@ async def list_nomenclature_nodes(
         like = f"%{search.strip()}%"
         stmt = stmt.where((ChiffrageNomenclatureNode.code.ilike(like)) | (ChiffrageNomenclatureNode.label_fr.ilike(like)) | (ChiffrageNomenclatureNode.full_code.ilike(like)))
     return list((await db.execute(stmt)).scalars().all())
+
+
+def _to_int(v):
+    if v is None or str(v).strip() == "": return None
+    try: return int(float(str(v).strip().replace(" ","")))
+    except Exception: return None
+
+def _to_decimal(v):
+    if v is None or str(v).strip() == "": return None
+    try:
+        from decimal import Decimal
+        return Decimal(str(v).strip().replace(" ", "").replace(",", "."))
+    except Exception:
+        return None
+
+def _map_project_status(v):
+    s = str(v or "").strip().lower()
+    if s in {"active","actif","en cours"}: return "active"
+    if s in {"closed","cancelled","canceled","annulé","annule","archived","archivé"}: return "archived"
+    return "active" if not s else "archived"
+
+async def import_projects_from_excel(db: AsyncSession, *, file: UploadFile, user_id: int | None = None):
+    content = await file.read()
+    if not content:
+        raise ValueError("Fichier vide.")
+    tmp = Path("data") / "chiffrage" / "imports"
+    tmp.mkdir(parents=True, exist_ok=True)
+    safe = "".join(c for c in (file.filename or "projects.xlsx") if c.isalnum() or c in ("-","_",".")).strip() or "projects.xlsx"
+    p = tmp / f"_projects_{safe}"
+    p.write_bytes(content)
+    wb = load_workbook(filename=str(p), read_only=False, data_only=True)
+    ws = wb[wb.sheetnames[0]]
+    headers = {}
+    header_row = None
+    for i, row in enumerate(ws.iter_rows(min_row=1, max_row=10, values_only=True), start=1):
+        vals = [str(v).strip().lower() if v is not None else "" for v in row]
+        if any("project no" in v for v in vals) and any(v == "project" or "project name" in v for v in vals):
+            header_row = i
+            for idx, v in enumerate(vals):
+                headers[v] = idx
+            break
+    if not header_row:
+        raise ValueError("En-tête introuvable (attendu: Project No., Project, ...).")
+
+    def gv(row, *names):
+        for name in names:
+            key = name.lower()
+            if key in headers:
+                idx = headers[key]
+                return row[idx] if idx < len(row) else None
+        return None
+
+    created = updated = skipped = 0
+    errors = []
+    for i, row in enumerate(ws.iter_rows(min_row=header_row+1, values_only=True), start=header_row+1):
+        if not row or all(v is None or str(v).strip()=="" for v in row):
+            continue
+        project_no = gv(row, "Project No.", "Project No", "No", "No.")
+        name = gv(row, "Project", "Project Name", "Nom")
+        if name is None or str(name).strip() == "":
+            skipped += 1
+            continue
+        reference = str(project_no).strip() if project_no is not None and str(project_no).strip() != "" else None
+        geo = gv(row, "Geo Name", "Geo", "Pays")
+        location_number = gv(row, "Location Number", "Location No", "Location")
+        category = gv(row, "Project Category Local Description", "Project Category", "Category")
+        building_area = gv(row, "Building Area", "Building area")
+        property_area = gv(row, "Property Area", "Property area")
+        seats = gv(row, "Seats", "Seating")
+        status_raw = gv(row, "Project Status", "Status")
+
+        data = {
+            "reference": reference,
+            "name": str(name).strip(),
+            "typology": "SALLE_DE_CULTE",
+            "location_country": str(geo).strip() if geo not in (None, "") else None,
+            "location_number": str(location_number).strip() if location_number not in (None, "") else None,
+            "project_category": str(category).strip() if category not in (None, "") else None,
+            "building_area_m2": _to_decimal(building_area),
+            "land_area_m2": _to_decimal(property_area),
+            "seats_count": _to_int(seats),
+            "status": _map_project_status(status_raw),
+            "currency_code": "EUR",
+        }
+
+        existing = None
+        if reference:
+            existing = (await db.execute(select(ChiffrageProject).where(ChiffrageProject.reference == reference))).scalar_one_or_none()
+        if existing is None:
+            existing = (await db.execute(select(ChiffrageProject).where(func.lower(ChiffrageProject.name) == data["name"].lower()))).scalar_one_or_none()
+
+        try:
+            if existing:
+                for k,v in data.items():
+                    if k == "typology" and existing.typology:
+                        continue
+                    setattr(existing, k, v)
+                existing.updated_by = user_id
+                updated += 1
+            else:
+                obj = ChiffrageProject(created_by=user_id, updated_by=user_id)
+                _apply_project_fields(obj, data)
+                db.add(obj)
+                await db.flush()
+                created += 1
+        except Exception as e:
+            errors.append(f"Ligne {i}: {e}")
+
+    await db.commit()
+    return {"created": created, "updated": updated, "skipped": skipped, "errors": errors[:50], "total_errors": len(errors), "source_file": file.filename}

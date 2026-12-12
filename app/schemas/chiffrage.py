@@ -25,18 +25,21 @@ class WorshipDetailBase(BaseModel):
 class ProjectBase(BaseModel):
     reference: str | None = Field(default=None, max_length=50)
     name: str = Field(min_length=1, max_length=255)
-    typology: ChiffrageTypology
+    typology: ChiffrageTypology = "SALLE_DE_CULTE"
     building_id: int | None = None
     site_id: int | None = None
     location_country: str | None = Field(default=None, max_length=100)
     location_region: str | None = Field(default=None, max_length=100)
     location_city: str | None = Field(default=None, max_length=120)
+    location_number: str | None = Field(default=None, max_length=50)
     site_name: str | None = Field(default=None, max_length=255)
     reference_year: int | None = Field(default=None, ge=1900, le=2100)
     study_phase: str | None = Field(default=None, max_length=50)
+    project_category: str | None = Field(default=None, max_length=150)
     land_area_m2: Decimal | None = Field(default=None, ge=0)
     building_area_m2: Decimal | None = Field(default=None, ge=0)
     floor_area_m2: Decimal | None = Field(default=None, ge=0)
+    seats_count: int | None = Field(default=None, ge=0)
     currency_code: str = Field(default="EUR", min_length=3, max_length=3)
     description: str | None = None
     status: ChiffrageProjectStatus = "active"
@@ -70,12 +73,15 @@ class ProjectUpdate(BaseModel):
     location_country: str | None = Field(default=None, max_length=100)
     location_region: str | None = Field(default=None, max_length=100)
     location_city: str | None = Field(default=None, max_length=120)
+    location_number: str | None = Field(default=None, max_length=50)
     site_name: str | None = Field(default=None, max_length=255)
     reference_year: int | None = Field(default=None, ge=1900, le=2100)
     study_phase: str | None = Field(default=None, max_length=50)
+    project_category: str | None = Field(default=None, max_length=150)
     land_area_m2: Decimal | None = Field(default=None, ge=0)
     building_area_m2: Decimal | None = Field(default=None, ge=0)
     floor_area_m2: Decimal | None = Field(default=None, ge=0)
+    seats_count: int | None = Field(default=None, ge=0)
     currency_code: str | None = Field(default=None, min_length=3, max_length=3)
     description: str | None = None
     status: ChiffrageProjectStatus | None = None
@@ -153,12 +159,15 @@ class ProjectResponse(BaseModel):
     location_country: str | None = None
     location_region: str | None = None
     location_city: str | None = None
+    location_number: str | None = None
     site_name: str | None = None
     reference_year: int | None = None
     study_phase: str | None = None
+    project_category: str | None = None
     land_area_m2: Decimal | None = None
     building_area_m2: Decimal | None = None
     floor_area_m2: Decimal | None = None
+    seats_count: int | None = None
     currency_code: str
     description: str | None = None
     status: str

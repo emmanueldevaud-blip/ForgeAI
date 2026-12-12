@@ -1,4 +1,4 @@
-﻿import { chiffrageApi } from '../services/chiffrageApi.js';
+import { chiffrageApi } from '../services/chiffrageApi.js';
 import { toast } from '../components/Toast.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 
@@ -11,326 +11,263 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-
-const TYPOLOGIES = [
-  { value: 'LOGEMENT', label: 'Logement' },
-  { value: 'SALLE_DE_CULTE', label: 'Salle de culte' },
-];
-
-function fmtDate(v) {
-  if (!v) return '-';
-  try { return new Date(v).toLocaleDateString('fr-FR'); } catch { return v; }
+function statusBadge(status) {
+  const s = String(status || '').toLowerCase();
+  if (s === 'active' || s === 'actif') return '<span class="badge badge-success">Actif</span>';
+  if (s === 'archived' || s === 'closed') return '<span class="badge badge-secondary">Closed</span>';
+  if (s === 'canceled' || s === 'cancelled') return '<span class="badge badge-warning">Canceled</span>';
+  return `<span class="badge badge-secondary">${escapeHtml(status || '-')}</span>`;
 }
 
-function typologyLabel(v) { return TYPOLOGIES.find(t => t.value === v)?.label || v || '-'; }
-function statusBadge(s) {
-  const map = { active: ['Actif', 'badge-success'], draft: ['Brouillon', 'badge-warning'], archived: ['Archivé', 'badge-secondary'] };
-  const [label, cls] = map[s] || [s || '-', 'badge-secondary'];
-  return `<span class="badge ${cls}">${escapeHtml(label)}</span>`;
+function fmtNum(v) {
+  if (v === null || v === undefined || v === '') return '-';
+  const n = Number(v);
+  if (Number.isNaN(n)) return escapeHtml(String(v));
+  return n.toLocaleString('fr-FR');
+}
+
+function normalize(s) {
+  return String(s ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
 }
 
 export function createChiffrageProjectsPage() {
   let container = null;
-  let state = { items: [], total: 0, q: '', typology: '', status: '', loading: false, error: null, showForm: false, editing: null };
+  let state = {
+    loading: false,
+    error: null,
+    projects: [],
+    total: 0,
+    page: 1,
+    pageSize: 200,
+    search: '',
+    showForm: false,
+    editing: null,
+    importLoading: false,
+  };
 
   function setState(patch) { state = { ...state, ...patch }; render(); }
 
   async function load() {
     setState({ loading: true, error: null });
     try {
-      const res = await chiffrageApi.listProjects({ q: state.q, typology: state.typology, status: state.status, page: 1, page_size: 100 });
-      setState({ items: res.items || [], total: res.total || 0, loading: false });
+      const data = await chiffrageApi.listProjects({ page: state.page, page_size: state.pageSize, search: state.search || undefined });
+      setState({ loading: false, projects: data.items || [], total: data.total ?? 0 });
     } catch (e) {
       setState({ loading: false, error: e?.message || 'Erreur de chargement' });
     }
   }
 
-  function emptyProject() {
-    return { name: '', reference: '', typology: 'LOGEMENT', status: 'active', currency_code: 'EUR', location_city: '', site_name: '', study_phase: '', reference_year: '', building_area_m2: '', floor_area_m2: '', land_area_m2: '', description: '',
-      housing_detail: { housing_units_count: '', total_habitable_area_m2: '', buildings_count: '', housing_type: '' },
-      worship_detail: { seating_capacity: '', main_hall_area_m2: '', annex_areas_m2: '' } };
+  function filtered() {
+    const q = normalize(state.search).trim();
+    if (!q) return state.projects;
+    return state.projects.filter(p => {
+      const hay = [p.reference, p.name, p.location_country, p.location_number, p.project_category, p.status, p.building_area_m2, p.land_area_m2, p.seats_count]
+        .map(normalize).join(' ');
+      return hay.includes(q);
+    });
   }
 
-  function openCreate() { setState({ showForm: true, editing: { ...emptyProject(), _mode: 'create' } }); }
-  function openEdit(p) {
-    setState({ showForm: true, editing: {
-      ...emptyProject(), ...p, _mode: 'edit',
-      housing_detail: { ...emptyProject().housing_detail, ...(p.housing_detail || {}) },
-      worship_detail: { ...emptyProject().worship_detail, ...(p.worship_detail || {}) },
-    }});
-  }
-  function closeForm() { setState({ showForm: false, editing: null }); }
-
-  function normalizePayload(form) {
-    const num = (v) => (v === '' || v === null || v === undefined ? null : Number(v));
-    const str = (v) => { const s = (v ?? '').toString().trim(); return s === '' ? null : s; };
-    const payload = {
-      reference: str(form.reference),
-      name: (form.name || '').trim(),
-      typology: form.typology,
-      status: form.status || 'active',
-      currency_code: (form.currency_code || 'EUR').trim().toUpperCase(),
-      location_city: str(form.location_city),
-      site_name: str(form.site_name),
-      study_phase: str(form.study_phase),
-      reference_year: num(form.reference_year),
-      land_area_m2: num(form.land_area_m2),
-      building_area_m2: num(form.building_area_m2),
-      floor_area_m2: num(form.floor_area_m2),
-      description: str(form.description),
-    };
-    if (form.typology === 'LOGEMENT') {
-      payload.housing_detail = {
-        housing_units_count: num(form.housing_detail?.housing_units_count),
-        total_habitable_area_m2: num(form.housing_detail?.total_habitable_area_m2),
-        buildings_count: num(form.housing_detail?.buildings_count),
-        housing_type: str(form.housing_detail?.housing_type),
-      };
-      payload.worship_detail = null;
-    } else {
-      payload.worship_detail = {
-        seating_capacity: num(form.worship_detail?.seating_capacity),
-        main_hall_area_m2: num(form.worship_detail?.main_hall_area_m2),
-        annex_areas_m2: num(form.worship_detail?.annex_areas_m2),
-      };
-      payload.housing_detail = null;
-    }
-    return payload;
-  }
-
-  async function saveForm() {
-    const form = state.editing;
-    if (!form) return;
-    if (!form.name || !form.name.trim()) { toast.show('Le nom du projet est obligatoire.', 'error'); return; }
-    const payload = normalizePayload(form);
+  async function handleImport(file) {
+    if (!file) return;
+    setState({ importLoading: true });
     try {
-      if (form._mode === 'edit') {
-        await chiffrageApi.updateProject(form.id, payload);
-        toast.show('Projet mis à jour.', 'success');
-      } else {
-        await chiffrageApi.createProject(payload);
-        toast.show('Projet créé.', 'success');
-      }
-      closeForm();
+      const res = await chiffrageApi.importProjects(file);
+      toast.show(`Import projets terminé: ${res.created} créé(s), ${res.updated} mis à jour, ${res.skipped} ignoré(s)`, 'success');
+      if (res.total_errors) toast.show(`${res.total_errors} erreur(s) lors de l'import (voir détails).`, 'warning');
+      setState({ importLoading: false });
       await load();
     } catch (e) {
-      toast.show(e?.message || 'Erreur lors de l\'enregistrement.', 'error');
+      setState({ importLoading: false });
+      toast.show(e?.message || "Erreur import Excel", 'error');
     }
   }
 
-  async function toggleArchive(p) {
-    const archived = p.status !== 'archived';
-    const ok = await ConfirmDialog.confirm({
-      title: archived ? 'Archiver le projet' : 'Restaurer le projet',
-      message: archived ? `Archiver « ${p.name} » ?` : `Restaurer « ${p.name} » ?`,
-      confirmText: archived ? 'Archiver' : 'Restaurer',
-      cancelText: 'Annuler',
-      danger: archived,
-    });
-    if (!ok) return;
+  async function handleSave(form) {
+    const payload = {
+      reference: form.reference.value.trim() || null,
+      name: form.name.value.trim(),
+      typology: form.typology.value || 'SALLE_DE_CULTE',
+      location_country: form.location_country.value.trim() || null,
+      location_number: form.location_number.value.trim() || null,
+      project_category: form.project_category.value.trim() || null,
+      building_area_m2: form.building_area_m2.value ? Number(form.building_area_m2.value) : null,
+      land_area_m2: form.land_area_m2.value ? Number(form.land_area_m2.value) : null,
+      seats_count: form.seats_count.value ? Number(form.seats_count.value) : null,
+      status: form.status.value || 'active',
+      currency_code: 'EUR',
+    };
     try {
-      await chiffrageApi.archiveProject(p.id, archived);
-      toast.show(archived ? 'Projet archivé.' : 'Projet restauré.', 'success');
+      if (state.editing) {
+        await chiffrageApi.updateProject(state.editing.id, payload);
+        toast.show('Projet mis à jour', 'success');
+      } else {
+        await chiffrageApi.createProject(payload);
+        toast.show('Projet créé', 'success');
+      }
+      setState({ showForm: false, editing: null });
       await load();
-    } catch (e) { toast.show(e?.message || 'Erreur.', 'error'); }
+    } catch (e) {
+      toast.show(e?.message || 'Erreur enregistrement', 'error');
+    }
   }
 
+  function openForm(project = null) {
+    setState({ showForm: true, editing: project });
+  }
+
+  function closeForm() { setState({ showForm: false, editing: null }); }
+
   function renderForm() {
-    if (!state.showForm || !state.editing) return '';
-    const f = state.editing;
-    const isEdit = f._mode === 'edit';
-    const housing = f.typology === 'LOGEMENT';
+    if (!state.showForm) return '';
+    const p = state.editing || {};
     return `
-      <div class="modal-overlay" id="chiffrage-project-modal">
-        <div class="modal" style="max-width:900px;width:95vw;">
+      <div class="modal-overlay" id="project-modal">
+        <div class="modal" style="max-width:760px;">
           <div class="modal-header">
-            <h2>${isEdit ? 'Modifier le projet' : 'Nouveau projet'}</h2>
-            <button class="btn-icon" data-action="close-form" aria-label="Fermer">×</button>
+            <h2>${p.id ? 'Modifier le projet' : 'Nouveau projet'}</h2>
+            <button class="btn-icon" id="project-form-close" title="Fermer">×</button>
           </div>
-          <div class="modal-body">
+          <form id="project-form" class="modal-body">
             <div class="form-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
-              <label class="form-group"><span>Nom *</span><input class="form-control" id="cpf-name" value="${escapeHtml(f.name || '')}"></label>
-              <label class="form-group"><span>Référence</span><input class="form-control" id="cpf-reference" value="${escapeHtml(f.reference || '')}"></label>
-              <label class="form-group"><span>Typologie *</span>
-                <select class="form-control" id="cpf-typology" ${isEdit ? '' : ''}>
-                  ${TYPOLOGIES.map(t => `<option value="${t.value}" ${f.typology===t.value?'selected':''}>${t.label}</option>`).join('')}
+              <label class="form-group"><span>Project No.</span><input class="form-control" name="reference" value="${escapeHtml(p.reference || '')}"></label>
+              <label class="form-group"><span>Project *</span><input class="form-control" name="name" required value="${escapeHtml(p.name || '')}"></label>
+              <label class="form-group"><span>Geo Name</span><input class="form-control" name="location_country" value="${escapeHtml(p.location_country || '')}"></label>
+              <label class="form-group"><span>Location Number</span><input class="form-control" name="location_number" value="${escapeHtml(p.location_number || '')}"></label>
+              <label class="form-group" style="grid-column:1/-1;"><span>Project Category Local Description</span><input class="form-control" name="project_category" value="${escapeHtml(p.project_category || '')}"></label>
+              <label class="form-group"><span>Building Area</span><input class="form-control" name="building_area_m2" type="number" step="0.01" value="${p.building_area_m2 ?? ''}"></label>
+              <label class="form-group"><span>Property Area</span><input class="form-control" name="land_area_m2" type="number" step="0.01" value="${p.land_area_m2 ?? ''}"></label>
+              <label class="form-group"><span>Seats</span><input class="form-control" name="seats_count" type="number" step="1" value="${p.seats_count ?? ''}"></label>
+              <label class="form-group"><span>Project Status</span>
+                <select class="form-control" name="status">
+                  <option value="active" ${String(p.status||'active')==='active'?'selected':''}>Active</option>
+                  <option value="archived" ${String(p.status||'')==='archived'?'selected':''}>Closed / Archived</option>
                 </select>
-                <small class="text-muted">Typologies actives MVP : Logement, Salle de culte.</small>
               </label>
-              <label class="form-group"><span>Statut</span>
-                <select class="form-control" id="cpf-status">
-                  <option value="active" ${f.status==='active'?'selected':''}>Actif</option>
-                  <option value="draft" ${f.status==='draft'?'selected':''}>Brouillon</option>
-                  <option value="archived" ${f.status==='archived'?'selected':''}>Archivé</option>
-                </select>
-              </label>
-              <label class="form-group"><span>Ville / localisation</span><input class="form-control" id="cpf-city" value="${escapeHtml(f.location_city || '')}"></label>
-              <label class="form-group"><span>Site</span><input class="form-control" id="cpf-site-name" value="${escapeHtml(f.site_name || '')}"></label>
-              <label class="form-group"><span>Phase d'étude</span><input class="form-control" id="cpf-phase" value="${escapeHtml(f.study_phase || '')}" placeholder="ESQ / APS / APD / PRO / DCE..."></label>
-              <label class="form-group"><span>Année de référence</span><input class="form-control" id="cpf-year" type="number" value="${escapeHtml(f.reference_year ?? '')}"></label>
-              <label class="form-group"><span>Devise</span><input class="form-control" id="cpf-currency" value="${escapeHtml(f.currency_code || 'EUR')}" maxlength="3"></label>
-              <label class="form-group"><span>Surface terrain (m²)</span><input class="form-control" id="cpf-land" type="number" step="0.01" min="0" value="${escapeHtml(f.land_area_m2 ?? '')}"></label>
-              <label class="form-group"><span>Surface bâtiment (m²)</span><input class="form-control" id="cpf-building" type="number" step="0.01" min="0" value="${escapeHtml(f.building_area_m2 ?? '')}"></label>
-              <label class="form-group"><span>Surface plancher (m²)</span><input class="form-control" id="cpf-floor" type="number" step="0.01" min="0" value="${escapeHtml(f.floor_area_m2 ?? '')}"></label>
+              <input type="hidden" name="typology" value="${escapeHtml(p.typology || 'SALLE_DE_CULTE')}">
             </div>
-
-            <div id="cpf-typology-block" style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border-color,#e5e7eb);">
-              ${housing ? `
-                <h3 style="margin:0 0 8px 0;">Détails Logement</h3>
-                <div class="form-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
-                  <label class="form-group"><span>Nombre de logements</span><input class="form-control" id="cpf-h-units" type="number" min="0" value="${escapeHtml(f.housing_detail?.housing_units_count ?? '')}"></label>
-                  <label class="form-group"><span>Surface habitable totale (m²)</span><input class="form-control" id="cpf-h-hab" type="number" step="0.01" min="0" value="${escapeHtml(f.housing_detail?.total_habitable_area_m2 ?? '')}"></label>
-                  <label class="form-group"><span>Nombre de bâtiments</span><input class="form-control" id="cpf-h-buildings" type="number" min="0" value="${escapeHtml(f.housing_detail?.buildings_count ?? '')}"></label>
-                  <label class="form-group"><span>Type de logement</span><input class="form-control" id="cpf-h-type" value="${escapeHtml(f.housing_detail?.housing_type ?? '')}"></label>
-                </div>
-              ` : `
-                <h3 style="margin:0 0 8px 0;">Détails Salle de culte</h3>
-                <div class="form-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
-                  <label class="form-group"><span>Capacité (places)</span><input class="form-control" id="cpf-w-seats" type="number" min="0" value="${escapeHtml(f.worship_detail?.seating_capacity ?? '')}"></label>
-                  <label class="form-group"><span>Surface salle principale (m²)</span><input class="form-control" id="cpf-w-main" type="number" step="0.01" min="0" value="${escapeHtml(f.worship_detail?.main_hall_area_m2 ?? '')}"></label>
-                  <label class="form-group"><span>Surfaces annexes (m²)</span><input class="form-control" id="cpf-w-annex" type="number" step="0.01" min="0" value="${escapeHtml(f.worship_detail?.annex_areas_m2 ?? '')}"></label>
-                </div>
-              `}
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
+              <button type="button" class="btn btn-secondary" id="project-form-cancel">Annuler</button>
+              <button type="submit" class="btn btn-primary">${p.id ? 'Enregistrer' : 'Créer'}</button>
             </div>
-
-            <label class="form-group" style="margin-top:12px;display:block;"><span>Description / notes</span>
-              <textarea class="form-control" id="cpf-desc" rows="3">${escapeHtml(f.description || '')}</textarea>
-            </label>
-          </div>
-          <div class="modal-footer">
-            <button class="btn btn-secondary" data-action="close-form">Annuler</button>
-            <button class="btn btn-primary" data-action="save-form">${isEdit ? 'Enregistrer' : 'Créer le projet'}</button>
-          </div>
+          </form>
         </div>
       </div>`;
   }
 
-  function readFormIntoState() {
-    const f = { ...state.editing };
-    const g = (id) => container.querySelector('#' + id);
-    f.name = g('cpf-name')?.value ?? f.name;
-    f.reference = g('cpf-reference')?.value ?? f.reference;
-    f.typology = g('cpf-typology')?.value ?? f.typology;
-    f.status = g('cpf-status')?.value ?? f.status;
-    f.location_city = g('cpf-city')?.value ?? f.location_city;
-    f.site_name = g('cpf-site-name')?.value ?? f.site_name;
-    f.study_phase = g('cpf-phase')?.value ?? f.study_phase;
-    f.reference_year = g('cpf-year')?.value ?? f.reference_year;
-    f.currency_code = g('cpf-currency')?.value ?? f.currency_code;
-    f.land_area_m2 = g('cpf-land')?.value ?? f.land_area_m2;
-    f.building_area_m2 = g('cpf-building')?.value ?? f.building_area_m2;
-    f.floor_area_m2 = g('cpf-floor')?.value ?? f.floor_area_m2;
-    f.description = g('cpf-desc')?.value ?? f.description;
-    f.housing_detail = {
-      housing_units_count: g('cpf-h-units')?.value ?? f.housing_detail?.housing_units_count ?? '',
-      total_habitable_area_m2: g('cpf-h-hab')?.value ?? f.housing_detail?.total_habitable_area_m2 ?? '',
-      buildings_count: g('cpf-h-buildings')?.value ?? f.housing_detail?.buildings_count ?? '',
-      housing_type: g('cpf-h-type')?.value ?? f.housing_detail?.housing_type ?? '',
-    };
-    f.worship_detail = {
-      seating_capacity: g('cpf-w-seats')?.value ?? f.worship_detail?.seating_capacity ?? '',
-      main_hall_area_m2: g('cpf-w-main')?.value ?? f.worship_detail?.main_hall_area_m2 ?? '',
-      annex_areas_m2: g('cpf-w-annex')?.value ?? f.worship_detail?.annex_areas_m2 ?? '',
-    };
-    state = { ...state, editing: f };
-  }
-
-  function bind() {
-    container.querySelector('#chiffrage-new')?.addEventListener('click', openCreate);
-    container.querySelector('#chiffrage-refresh')?.addEventListener('click', load);
-    container.querySelector('#chiffrage-search')?.addEventListener('input', (e) => { state.q = e.target.value; });
-    container.querySelector('#chiffrage-search')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') load(); });
-    container.querySelector('#chiffrage-filter-typology')?.addEventListener('change', (e) => { state.typology = e.target.value; load(); });
-    container.querySelector('#chiffrage-filter-status')?.addEventListener('change', (e) => { state.status = e.target.value; load(); });
-    container.querySelectorAll('[data-action="edit"]').forEach(btn => btn.addEventListener('click', () => {
-      const p = state.items.find(x => String(x.id) === btn.dataset.id); if (p) openEdit(p);
-    }));
-    container.querySelectorAll('[data-action="archive"]').forEach(btn => btn.addEventListener('click', () => {
-      const p = state.items.find(x => String(x.id) === btn.dataset.id); if (p) toggleArchive(p);
-    }));
-    container.querySelectorAll('[data-action="open"]').forEach(btn => btn.addEventListener('click', () => {
-      window.history.pushState({}, '', `/chiffrage/projects/${btn.dataset.id}`);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }));
-
-    container.querySelectorAll('[data-action="close-form"]').forEach(btn => btn.addEventListener('click', closeForm));
-    container.querySelector('#chiffrage-project-modal')?.addEventListener('click', (e) => { if (e.target.id === 'chiffrage-project-modal') closeForm(); });
-    container.querySelector('[data-action="save-form"]')?.addEventListener('click', () => { readFormIntoState(); saveForm(); });
-    container.querySelector('#cpf-typology')?.addEventListener('change', (e) => { readFormIntoState(); state.editing.typology = e.target.value; render(); });
+  function renderTable() {
+    const rows = filtered();
+    if (state.loading) return '<div class="loading">Chargement...</div>';
+    if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
+    if (!rows.length) return '<div class="empty-state">Aucun projet. Utilisez “Actualiser” pour importer le fichier Excel.</div>';
+    return `
+      <div class="table-responsive">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Project No.</th>
+              <th>Project</th>
+              <th>Geo Name</th>
+              <th>Location Number</th>
+              <th>Project Category Local Description</th>
+              <th>Building Area</th>
+              <th>Property Area</th>
+              <th>Seats</th>
+              <th>Project Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(p => `
+              <tr>
+                <td>${escapeHtml(p.reference || '-')}</td>
+                <td><a href="#/chiffrage/projects/${p.id}" class="link-primary">${escapeHtml(p.name || '-')}</a></td>
+                <td>${escapeHtml(p.location_country || '-')}</td>
+                <td>${escapeHtml(p.location_number || '-')}</td>
+                <td>${escapeHtml(p.project_category || '-')}</td>
+                <td>${fmtNum(p.building_area_m2)}</td>
+                <td>${fmtNum(p.land_area_m2)}</td>
+                <td>${fmtNum(p.seats_count)}</td>
+                <td>${statusBadge(p.status)}</td>
+                <td style="white-space:nowrap;display:flex;gap:6px;">
+                  <a class="btn btn-sm btn-secondary" href="#/chiffrage/projects/${p.id}">Ouvrir</a>
+                  <button class="btn btn-sm btn-outline" data-action="edit" data-id="${p.id}">Modifier</button>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`;
   }
 
   function render() {
     if (!container) return;
-    const rows = state.items.map(p => `
-      <tr>
-        <td>${escapeHtml(p.reference || '-')}</td>
-        <td><a href="/chiffrage/projects/${p.id}" data-link>${escapeHtml(p.name)}</a></td>
-        <td>${escapeHtml(typologyLabel(p.typology))}</td>
-        <td>${escapeHtml(p.location_city || p.site_name || '-')}</td>
-        <td>${escapeHtml(p.study_phase || '-')}</td>
-        <td>${statusBadge(p.status)}</td>
-        <td>${fmtDate(p.updated_at)}</td>
-        <td class="table-actions">
-          <button class="btn btn-sm btn-secondary" data-action="open" data-id="${p.id}">Ouvrir</button>
-          <button class="btn btn-sm btn-secondary" data-action="edit" data-id="${p.id}">Modifier</button>
-          <button class="btn btn-sm btn-secondary" data-action="archive" data-id="${p.id}">${p.status === 'archived' ? 'Restaurer' : 'Archiver'}</button>
-        </td>
-      </tr>`).join('');
-
+    const rows = filtered();
     container.innerHTML = `
-      <div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;">
+      <div class="page-header" style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap;">
         <div>
           <h1>Chiffrage — Projets</h1>
-          <p class="text-muted">Lots 0-1 : gestion des projets, typologies et budgets (base). Les imports/comparaisons/standards ne sont pas actifs.</p>
+          <p class="text-muted">Liste des projets (source: PT - Liste des projets). ${state.total} projet(s) en base.</p>
         </div>
-        <div style="display:flex;gap:8px;">
-          <button class="btn btn-secondary" id="chiffrage-refresh">Actualiser</button>
-          <button class="btn btn-primary" id="chiffrage-new">Nouveau projet</button>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
+          <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Import...' : 'Actualiser (import Excel)'}</button>
+          <button class="btn btn-primary" id="projects-create">Nouveau projet</button>
         </div>
       </div>
 
       <div class="card" style="margin-bottom:16px;">
-        <div class="filters" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;">
-          <label class="form-group" style="min-width:220px;"><span>Recherche</span>
-            <input class="form-control" id="chiffrage-search" value="${escapeHtml(state.q)}" placeholder="Nom, référence, ville...">
-          </label>
-          <label class="form-group"><span>Typologie</span>
-            <select class="form-control" id="chiffrage-filter-typology">
-              <option value="">Toutes</option>
-              ${TYPOLOGIES.map(t => `<option value="${t.value}" ${state.typology===t.value?'selected':''}>${t.label}</option>`).join('')}
-            </select>
-          </label>
-          <label class="form-group"><span>Statut</span>
-            <select class="form-control" id="chiffrage-filter-status">
-              <option value="">Tous</option>
-              <option value="active" ${state.status==='active'?'selected':''}>Actif</option>
-              <option value="draft" ${state.status==='draft'?'selected':''}>Brouillon</option>
-              <option value="archived" ${state.status==='archived'?'selected':''}>Archivé</option>
-            </select>
-          </label>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+          <input class="form-control" id="projects-search" type="search" placeholder="Rechercher (n°, nom, pays, location, catégorie, statut...)" value="${escapeHtml(state.search)}" style="min-width:320px;flex:1;">
+          <span class="text-muted">${rows.length} affiché(s)</span>
         </div>
       </div>
 
       <div class="card">
-        ${state.loading ? '<div class="loading-state">Chargement des projets...</div>' : ''}
-        ${state.error ? `<div class="error-state">${escapeHtml(state.error)}</div>` : ''}
-        ${!state.loading && !state.error ? `
-          <div class="table-responsive">
-            <table class="table">
-              <thead><tr>
-                <th>Référence</th><th>Nom</th><th>Typologie</th><th>Localisation</th><th>Phase</th><th>Statut</th><th>Mise à jour</th><th>Actions</th>
-              </tr></thead>
-              <tbody>
-                ${rows || '<tr><td colspan="8" class="empty-state">Aucun projet. Créez un projet Logement ou Salle de culte.</td></tr>'}
-              </tbody>
-            </table>
-          </div>
-          <div class="text-muted" style="margin-top:8px;">${state.total} projet(s)</div>
-        ` : ''}
+        ${renderTable()}
       </div>
+
       ${renderForm()}
     `;
+
     bind();
+  }
+
+  function bind() {
+    container.querySelector('#projects-create')?.addEventListener('click', () => openForm(null));
+    container.querySelector('#projects-refresh-import')?.addEventListener('click', () => {
+      container.querySelector('#projects-import-file')?.click();
+    });
+    container.querySelector('#projects-import-file')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (file) await handleImport(file);
+    });
+
+    const search = container.querySelector('#projects-search');
+    search?.addEventListener('input', (e) => {
+      state.search = e.target.value;
+      // render table only by full render for simplicity
+      render();
+      const s = container.querySelector('#projects-search');
+      if (s) { s.focus(); s.selectionStart = s.selectionEnd = s.value.length; }
+    });
+
+    container.querySelectorAll('[data-action="edit"]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-id'));
+        const p = state.projects.find(x => x.id === id);
+        if (p) openForm(p);
+      });
+    });
+
+    container.querySelector('#project-form-close')?.addEventListener('click', closeForm);
+    container.querySelector('#project-form-cancel')?.addEventListener('click', closeForm);
+    container.querySelector('#project-modal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'project-modal') closeForm();
+    });
+    container.querySelector('#project-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await handleSave(e.target);
+    });
   }
 
   return {

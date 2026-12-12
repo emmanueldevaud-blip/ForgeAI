@@ -10,7 +10,7 @@ function clean(params = {}) {
 
 export const chiffrageApi = {
   listProjects(params = {}) {
-    return api.get('/chiffrage/projects', clean(params));
+    return api.get('/chiffrage/projects', { params: clean(params) });
   },
   getProject(id) {
     return api.get(`/chiffrage/projects/${id}`);
@@ -85,19 +85,19 @@ export const chiffrageApi = {
     return api.post(`/chiffrage/imports/analyze?project_id=${encodeURIComponent(projectId)}&budget_id=${encodeURIComponent(budgetId)}`, form);
   },
   listImports(params = {}) {
-    return api.get('/chiffrage/imports', clean(params));
+    return api.get('/chiffrage/imports', { params: clean(params) });
   },
   getImport(batchId) {
     return api.get(`/chiffrage/imports/${batchId}`);
   },
   getImportRows(batchId, params = {}) {
-    return api.get(`/chiffrage/imports/${batchId}/rows`, clean(params));
+    return api.get(`/chiffrage/imports/${batchId}/rows`, { params: clean(params) });
   },
   validateImport(batchId) {
     return api.post(`/chiffrage/imports/${batchId}/validate`);
   },
   listNomenclature(params = {}) {
-    return api.get('/chiffrage/nomenclature', clean(params));
+    return api.get('/chiffrage/nomenclature', { params: clean(params) });
   },
   materializeImport(batchId) {
     return api.post(`/chiffrage/imports/${batchId}/materialize`);
@@ -109,7 +109,7 @@ export const chiffrageApi = {
     return api.get(`/chiffrage/versions/${versionId}`);
   },
   listVersionLines(versionId, params = {}) {
-    return api.get(`/chiffrage/versions/${versionId}/lines`, clean(params));
+    return api.get(`/chiffrage/versions/${versionId}/lines`, { params: clean(params) });
   },
   validateVersion(versionId) {
     return api.post(`/chiffrage/versions/${versionId}/validate-version`);
@@ -118,22 +118,22 @@ export const chiffrageApi = {
     return api.post(`/chiffrage/versions/${versionId}/set-baseline`);
   },
   compareVersions(projectId, params = {}) {
-    return api.get(`/chiffrage/projects/${projectId}/comparison/versions`, clean(params));
+    return api.get(`/chiffrage/projects/${projectId}/comparison/versions`, { params: clean(params) });
   },
   compareProjects(payload) {
     return api.post('/chiffrage/compare/projects', payload);
   },
-  listStandards(params = {}) { return api.get('/chiffrage/standards', clean(params)); },
+  listStandards(params = {}) { return api.get('/chiffrage/standards', { params: clean(params) }); },
   createStandard(payload) { return api.post('/chiffrage/standards', payload); },
   getStandard(id) { return api.get(`/chiffrage/standards/${id}`); },
-  compareVersionToStandard(versionId, standardId, params = {}) { return api.get(`/chiffrage/versions/${versionId}/compare-standard/${standardId}`, clean(params)); },
+  compareVersionToStandard(versionId, standardId, params = {}) { return api.get(`/chiffrage/versions/${versionId}/compare-standard/${standardId}`, { params: clean(params) }); },
   exportVersionCsv(versionId) { return `/chiffrage/versions/${versionId}/export.csv`; },
   exportImportAnomaliesCsv(batchId) { return `/chiffrage/imports/${batchId}/anomalies/export.csv`; },
   resolveImportRow(batchId, rowId, payload) { return api.post(`/chiffrage/imports/${batchId}/rows/${rowId}/resolve`, payload); },
   getProjectAnalytics(projectId) { return api.get(`/chiffrage/projects/${projectId}/analytics`); },
   exportVersionXlsx(versionId) { return `/chiffrage/versions/${versionId}/export.xlsx`; },
-  listRatioReferences(params={}) { return api.get('/chiffrage/references/ratios', clean(params)); },
-  listArticleReferences(params={}) { return api.get('/chiffrage/references/articles', clean(params)); },
+  listRatioReferences(params={}) { return api.get('/chiffrage/references/ratios', { params: clean(params) }); },
+  listArticleReferences(params={}) { return api.get('/chiffrage/references/articles', { params: clean(params) }); },
   importReferences(file, replaceSource=false) {
     const form = new FormData();
     form.append('file', file);

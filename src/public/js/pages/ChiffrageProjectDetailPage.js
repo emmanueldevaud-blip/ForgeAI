@@ -1,4 +1,4 @@
-﻿import { chiffrageApi } from '../services/chiffrageApi.js';
+import { chiffrageApi } from '../services/chiffrageApi.js';
 import { toast } from '../components/Toast.js';
 
 function escapeHtml(value) {

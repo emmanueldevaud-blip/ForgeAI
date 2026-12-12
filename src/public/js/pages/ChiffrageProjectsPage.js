@@ -48,7 +48,7 @@ export function createChiffrageProjectsPage() {
     editing: null,
     importLoading: false,
     preview: null,
-    previewSelected: {}, // key -> bool
+    previewSelected: {}, // key -> bool (creates + individual field changes)
   };
 
   function setState(patch) { state = { ...state, ...patch }; render(); }
@@ -73,8 +73,23 @@ export function createChiffrageProjectsPage() {
     });
   }
 
-  function previewKey(row) {
-    return `${row.action}:${row.existing_id || 'new'}:${row.data?.reference || ''}:${row.data?.name || ''}:${row.row_num}`;
+  function rowKey(row) {
+    return `${row.action}:${row.existing_id || 'new'}:${row.row_num}:${row.data?.reference || ''}:${row.data?.name || ''}`;
+  }
+  function fieldKey(row, field) {
+    return `${rowKey(row)}::${field}`;
+  }
+
+  function isRowSelected(row) {
+    if (row.action === 'create') return !!state.previewSelected[rowKey(row)];
+    const changes = row.changes || [];
+    return changes.length > 0 && changes.every(c => !!state.previewSelected[fieldKey(row, c.field)]);
+  }
+  function isRowPartiallySelected(row) {
+    if (row.action === 'create') return false;
+    const changes = row.changes || [];
+    const n = changes.filter(c => !!state.previewSelected[fieldKey(row, c.field)]).length;
+    return n > 0 && n < changes.length;
   }
 
   async function handleImport(file) {
@@ -84,8 +99,11 @@ export function createChiffrageProjectsPage() {
       const preview = await chiffrageApi.previewProjectsImport(file);
       const selected = {};
       for (const row of (preview.rows || [])) {
-        // default: create checked, updates checked
-        selected[previewKey(row)] = true;
+        if (row.action === 'create') {
+          selected[rowKey(row)] = true;
+        } else if (row.action === 'update') {
+          for (const c of (row.changes || [])) selected[fieldKey(row, c.field)] = true;
+        }
       }
       setState({ importLoading: false, preview, previewSelected: selected });
     } catch (e) {
@@ -99,10 +117,14 @@ export function createChiffrageProjectsPage() {
     const creates = [];
     const updates = [];
     for (const row of (state.preview.rows || [])) {
-      if (!state.previewSelected[previewKey(row)]) continue;
-      if (row.action === 'create') creates.push(row.data);
-      if (row.action === 'update') {
-        updates.push({ id: row.existing_id, fields: Object.fromEntries((row.changes || []).map(c => [c.field, c.new])) });
+      if (row.action === 'create') {
+        if (state.previewSelected[rowKey(row)]) creates.push(row.data);
+      } else if (row.action === 'update') {
+        const fields = {};
+        for (const c of (row.changes || [])) {
+          if (state.previewSelected[fieldKey(row, c.field)]) fields[c.field] = c.new;
+        }
+        if (Object.keys(fields).length) updates.push({ id: row.existing_id, fields });
       }
     }
     if (!creates.length && !updates.length) {
@@ -114,7 +136,8 @@ export function createChiffrageProjectsPage() {
       const res = await chiffrageApi.applyProjectsImport({ creates, updates });
       toast.show(`Import appliqué: ${res.created} créé(s), ${res.updated} mis à jour, ${res.skipped} ignoré(s)`, 'success');
       if (res.total_errors) toast.show(`${res.total_errors} erreur(s) lors de l'application.`, 'warning');
-      setState({ importLoading: false, preview: null, previewSelected: {} });
+      state = { ...state, importLoading: false, preview: null, previewSelected: {}, search: '', page: 1 };
+      render();
       await load();
     } catch (e) {
       setState({ importLoading: false });
@@ -203,31 +226,57 @@ export function createChiffrageProjectsPage() {
     const rows = p.rows || [];
     const creates = rows.filter(r => r.action === 'create');
     const updates = rows.filter(r => r.action === 'update');
-    const selectedCount = rows.filter(r => state.previewSelected[previewKey(r)]).length;
+    let selectedCount = 0;
+    for (const row of rows) {
+      if (row.action === 'create') { if (state.previewSelected[rowKey(row)]) selectedCount++; }
+      else for (const c of (row.changes || [])) { if (state.previewSelected[fieldKey(row, c.field)]) selectedCount++; }
+    }
 
-    const renderRowChanges = (row) => `
-      <div style="font-size:12px;margin-top:6px;display:grid;gap:4px;">
-        ${(row.changes || []).map(c => `
-          <div><span class="text-muted">${escapeHtml(c.label)}:</span> ${fmtVal(c.old)} <span style="opacity:.7">→</span> <strong>${fmtVal(c.new)}</strong></div>
-        `).join('')}
-      </div>`;
-
-    const renderItem = (row) => {
-      const key = previewKey(row);
+    const renderCreate = (row) => {
+      const key = rowKey(row);
       const checked = !!state.previewSelected[key];
-      const label = row.action === 'create'
-        ? `Créer <strong>${escapeHtml(row.data?.name || '-')}</strong> <span class="text-muted">(N° ${escapeHtml(row.data?.reference || '-')})</span>`
-        : `Mettre à jour <strong>${escapeHtml(row.existing_name || row.data?.name || '-')}</strong> <span class="text-muted">(N° ${escapeHtml(row.data?.reference || '-')}, id ${row.existing_id})</span>`;
       return `
-        <label style="display:block;padding:10px 0;border-bottom:1px solid var(--color-border-light,#e5e7eb);cursor:pointer;">
+        <label class="preview-row" style="display:block;padding:10px 12px;border-bottom:1px solid var(--color-border-light,#e5e7eb);cursor:pointer;">
           <div style="display:flex;gap:10px;align-items:flex-start;">
             <input type="checkbox" data-preview-key="${escapeHtml(key)}" ${checked ? 'checked' : ''} style="margin-top:4px;">
-            <div style="flex:1;">
-              <div>${label} ${row.duplicate_in_file ? '<span class="badge badge-warning" style="margin-left:6px;">Doublon fichier</span>' : ''}</div>
-              ${row.action === 'update' ? renderRowChanges(row) : `<div style="font-size:12px;margin-top:6px;" class="text-muted">${escapeHtml(row.data?.project_category || '-')} · ${escapeHtml(row.data?.location_country || '-')} · Loc ${escapeHtml(row.data?.location_number || '-')}</div>`}
+            <div style="flex:1;min-width:0;">
+              <div style="font-weight:500;">${escapeHtml(row.data?.name || '-')} <span class="text-muted" style="font-weight:400;">(N° ${escapeHtml(row.data?.reference || '-')})</span>
+                ${row.duplicate_in_file ? '<span class="badge badge-warning" style="margin-left:6px;">Doublon fichier</span>' : ''}
+              </div>
+              <div class="text-muted" style="font-size:12px;margin-top:4px;">${escapeHtml(row.data?.location_country || '-')} · Loc. ${escapeHtml(row.data?.location_number || '-')} · ${escapeHtml(row.data?.project_category || '-')}</div>
             </div>
           </div>
         </label>`;
+    };
+
+    const renderUpdate = (row) => {
+      const changes = row.changes || [];
+      const allChecked = isRowSelected(row);
+      const partial = isRowPartiallySelected(row);
+      return `
+        <div class="preview-row" style="padding:10px 12px;border-bottom:1px solid var(--color-border-light,#e5e7eb);">
+          <div style="display:flex;gap:10px;align-items:flex-start;">
+            <input type="checkbox" data-preview-row-toggle="${escapeHtml(rowKey(row))}" ${allChecked ? 'checked' : ''} data-partial="${partial ? '1' : '0'}" style="margin-top:4px;">
+            <div style="flex:1;min-width:0;">
+              <div style="font-weight:500;">${escapeHtml(row.existing_name || row.data?.name || '-')}
+                <span class="text-muted" style="font-weight:400;">(N° ${escapeHtml(row.data?.reference || '-')}, id ${row.existing_id})</span>
+                ${row.duplicate_in_file ? '<span class="badge badge-warning" style="margin-left:6px;">Doublon fichier</span>' : ''}
+              </div>
+              <div style="margin-top:8px;display:grid;gap:6px;">
+                ${changes.map(c => {
+                  const k = fieldKey(row, c.field);
+                  const checked = !!state.previewSelected[k];
+                  return `
+                    <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer;">
+                      <input type="checkbox" data-preview-key="${escapeHtml(k)}" ${checked ? 'checked' : ''} style="margin-top:3px;">
+                      <span style="min-width:170px;color:var(--color-text-muted,#6b7280);">${escapeHtml(c.label)}</span>
+                      <span style="flex:1;min-width:0;">${fmtVal(c.old)} <span style="opacity:.7">→</span> <strong>${fmtVal(c.new)}</strong></span>
+                    </label>`;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        </div>`;
     };
 
     return `
@@ -238,7 +287,7 @@ export function createChiffrageProjectsPage() {
               <h2>Vérification import projets</h2>
               <button class="btn-icon" id="import-preview-close" title="Fermer" type="button">×</button>
             </div>
-            <div class="modal-body" style="max-height:70vh;overflow:auto;">
+            <div class="modal-body" style="max-height:72vh;overflow:auto;">
               <p class="text-muted" style="margin-top:0;">Fichier: <strong>${escapeHtml(p.source_file || '-')}</strong> · ${p.total_rows || 0} ligne(s) lue(s)</p>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
                 <span class="badge badge-success">Nouveaux: ${p.summary?.create || 0}</span>
@@ -246,41 +295,41 @@ export function createChiffrageProjectsPage() {
                 <span class="badge badge-secondary">Inchangés: ${p.summary?.unchanged || 0}</span>
                 <span class="badge badge-secondary">Doublons fichier: ${p.summary?.duplicates_in_file || 0}</span>
               </div>
-              <p class="text-muted" style="margin-top:0;">Coche les lignes à appliquer. Pour les projets existants modifiés, chaque ligne cochée applique les changements affichés.</p>
+              <div class="alert alert-info" style="margin-bottom:12px;">Valide les modifications <strong>champ par champ</strong> pour les projets existants. Les lignes non cochées seront ignorées.</div>
 
               ${creates.length ? `
-                <div style="margin:16px 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                  <h3 style="margin:0;font-size:15px;">Nouveaux projets (${creates.length})</h3>
+                <div style="margin:16px 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <h3 style="margin:0;font-size:15px;">Nouveaux projets à créer (${creates.length})</h3>
                   <div style="display:flex;gap:8px;">
                     <button type="button" class="btn btn-sm btn-secondary" id="preview-select-all-create">Tout cocher</button>
                     <button type="button" class="btn btn-sm btn-secondary" id="preview-select-none-create">Tout décocher</button>
                   </div>
                 </div>
-                <div style="border:1px solid var(--color-border-light,#e5e7eb);border-radius:8px;padding:0 12px;">
-                  ${creates.map(renderItem).join('')}
+                <div style="border:1px solid var(--color-border-light,#e5e7eb);border-radius:8px;overflow:hidden;">
+                  ${creates.map(renderCreate).join('')}
                 </div>
               ` : ''}
 
               ${updates.length ? `
-                <div style="margin:16px 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <div style="margin:16px 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                   <h3 style="margin:0;font-size:15px;">Projets existants modifiés (${updates.length})</h3>
                   <div style="display:flex;gap:8px;">
                     <button type="button" class="btn btn-sm btn-secondary" id="preview-select-all-update">Tout cocher</button>
                     <button type="button" class="btn btn-sm btn-secondary" id="preview-select-none-update">Tout décocher</button>
                   </div>
                 </div>
-                <div style="border:1px solid var(--color-border-light,#e5e7eb);border-radius:8px;padding:0 12px;">
-                  ${updates.map(renderItem).join('')}
+                <div style="border:1px solid var(--color-border-light,#e5e7eb);border-radius:8px;overflow:hidden;">
+                  ${updates.map(renderUpdate).join('')}
                 </div>
               ` : ''}
 
-              ${!creates.length && !updates.length ? '<div class="empty-state">Aucune création ni modification détectée. Tout est déjà à jour.</div>' : ''}
+              ${!creates.length && !updates.length ? '<div class="empty-state" style="padding:24px 0;">Aucune création ni modification détectée. Tout est déjà à jour.</div>' : ''}
             </div>
             <div class="modal-footer" style="display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
-              <span class="text-muted">${selectedCount} action(s) sélectionnée(s)</span>
+              <span class="text-muted">${selectedCount} modification(s) sélectionnée(s)</span>
               <div style="display:flex;gap:8px;">
                 <button type="button" class="btn btn-secondary" id="import-preview-cancel">Annuler</button>
-                <button type="button" class="btn btn-primary" id="import-preview-apply" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Application...' : 'Appliquer les modifications'}</button>
+                <button type="button" class="btn btn-primary" id="import-preview-apply" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Application...' : 'Appliquer la sélection'}</button>
               </div>
             </div>
           </div>
@@ -403,7 +452,6 @@ export function createChiffrageProjectsPage() {
       await handleSave(e.target);
     });
 
-    // Preview modal
     container.querySelector('#import-preview-close')?.addEventListener('click', closePreview);
     container.querySelector('#import-preview-cancel')?.addEventListener('click', closePreview);
     container.querySelector('#import-preview-modal')?.addEventListener('click', (e) => {
@@ -414,7 +462,10 @@ export function createChiffrageProjectsPage() {
     const toggleGroup = (action, value) => {
       const next = { ...state.previewSelected };
       for (const row of (state.preview?.rows || [])) {
-        if (row.action === action) next[previewKey(row)] = value;
+        if (row.action === action) {
+          if (action === 'create') next[rowKey(row)] = value;
+          else for (const c of (row.changes || [])) next[fieldKey(row, c.field)] = value;
+        }
       }
       state.previewSelected = next;
       render();
@@ -424,10 +475,21 @@ export function createChiffrageProjectsPage() {
     container.querySelector('#preview-select-all-update')?.addEventListener('click', () => toggleGroup('update', true));
     container.querySelector('#preview-select-none-update')?.addEventListener('click', () => toggleGroup('update', false));
 
-    container.querySelectorAll('[data-preview-key]').forEach(cb => {
+    container.querySelectorAll('[data-preview-row-toggle]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        const key = cb.getAttribute('data-preview-row-toggle');
+        const row = (state.preview?.rows || []).find(r => rowKey(r) === key);
+        if (!row) return;
+        const next = { ...state.previewSelected };
+        for (const c of (row.changes || [])) next[fieldKey(row, c.field)] = cb.checked;
+        state.previewSelected = next;
+        render();
+      });
+    });
+
+    container.querySelectorAll('input[type="checkbox"][data-preview-key]').forEach(cb => {
       cb.addEventListener('change', () => {
         state.previewSelected = { ...state.previewSelected, [cb.getAttribute('data-preview-key')]: cb.checked };
-        // update just the footer count cheaply by rerender
         render();
       });
     });

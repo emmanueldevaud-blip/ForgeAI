@@ -64,9 +64,19 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     state.projectsLoading = true;
     state.projectsLoadError = null;
     try {
-      const res = await chiffrageApi.listProjects({ page: 1, page_size: 2000 });
-      const items = Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : []);
-      state.projects = items;
+      const all = [];
+      let page = 1;
+      const pageSize = 200;
+      while (true) {
+        const res = await chiffrageApi.listProjects({ page, page_size: pageSize });
+        const items = Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : []);
+        all.push(...items);
+        const total = typeof res?.total === 'number' ? res.total : all.length;
+        if (!items.length || all.length >= total) break;
+        page += 1;
+        if (page > 20) break; // safety
+      }
+      state.projects = all;
       state.projectsLoadError = null;
     } catch (e) {
       console.error('[BudgetEDE] load projects error', e);

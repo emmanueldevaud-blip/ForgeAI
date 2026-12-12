@@ -1,4 +1,4 @@
-﻿import { api } from './api.js';
+import { api } from './api.js';
 
 function clean(params = {}) {
   const out = {};
@@ -6,18 +6,6 @@ function clean(params = {}) {
     if (v !== undefined && v !== null && v !== '') out[k] = v;
   }
   return out;
-}
-
-async function uploadFile(url, file) {
-  const form = new FormData();
-  form.append('file', file);
-  const token = api.token;
-  const res = await fetch(url, { method: 'POST', headers: { ...(token ? { 'Authorization': `Bearer ${token}` } : {}) }, body: form });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || 'Erreur import');
-  }
-  return res.json();
 }
 
 export const chiffrageApi = {
@@ -29,6 +17,11 @@ export const chiffrageApi = {
   },
   createProject(payload) {
     return api.post('/chiffrage/projects', payload);
+  },
+  importProjects(file) {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post('/chiffrage/projects/import', form);
   },
   updateProject(id, payload) {
     return api.put(`/chiffrage/projects/${id}`, payload);
@@ -103,6 +96,6 @@ export const chiffrageApi = {
   importReferences(file, replaceSource=false) {
     const form = new FormData();
     form.append('file', file);
-    return fetch(`/chiffrage/references/import?replace_source=${replaceSource ? 'true':'false'}`, { method:'POST', headers: { ...(api.token ? { 'Authorization': `Bearer ${api.token}` } : {}) }, body: form }).then(async r=>{ if(!r.ok){ const e=await r.json().catch(()=>({detail:r.statusText})); throw new Error(e.detail||'Erreur import références'); } return r.json(); });
+    return api.post(`/chiffrage/references/import?replace_source=${replaceSource ? 'true' : 'false'}`, form);
   },
 };

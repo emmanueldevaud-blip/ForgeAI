@@ -44,6 +44,7 @@ export function createChiffrageProjectsPage() {
     page: 1,
     pageSize: 200,
     search: '',
+    filtersOpen: false,
     filters: {
       reference: '',
       name: '',
@@ -73,6 +74,11 @@ export function createChiffrageProjectsPage() {
       console.error('[ChiffrageProjects] load error', e);
       setState({ loading: false, error: e?.message || 'Erreur de chargement' });
     }
+  }
+
+  function activeFiltersCount() {
+    const f = state.filters || {};
+    return Object.values(f).filter(v => String(v || '').trim() !== '').length;
   }
 
   function filtered() {
@@ -425,14 +431,20 @@ export function createChiffrageProjectsPage() {
       </div>
 
       <div class="card" style="margin-bottom:16px;">
-        <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
-          <h3 style="margin:0;font-size:1rem;">Filtres</h3>
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" id="projects-filters-toggle" aria-expanded="${state.filtersOpen ? 'true' : 'false'}">
+              ${state.filtersOpen ? 'Masquer les filtres' : 'Afficher les filtres'}
+            </button>
+            ${activeFiltersCount() ? `<span class="badge badge-info">${activeFiltersCount()} filtre(s) actif(s)</span>` : ''}
+          </div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <span class="text-muted">${rows.length} affiché(s)</span>
+            <span class="text-muted">${rows.length} affiché(s) / ${state.total} en base</span>
             <button type="button" class="btn btn-sm btn-secondary" id="projects-filters-reset">Réinitialiser</button>
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+        ${state.filtersOpen ? `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:12px;">
           <label class="form-group" style="margin:0;">
             <span>Project No.</span>
             <input class="form-control" id="filter-reference" value="${escapeHtml(state.filters.reference)}" placeholder="N°">
@@ -461,7 +473,7 @@ export function createChiffrageProjectsPage() {
               <option value="archived" ${state.filters.status === 'archived' ? 'selected' : ''}>Closed / Archived</option>
             </select>
           </label>
-        </div>
+        </div>` : ''}
       </div>
 
       <div class="card">
@@ -509,6 +521,11 @@ export function createChiffrageProjectsPage() {
     bindFilter('#filter-location_number', 'location_number');
     bindFilter('#filter-project_category', 'project_category');
     bindFilter('#filter-status', 'status');
+
+    container.querySelector('#projects-filters-toggle')?.addEventListener('click', () => {
+      state.filtersOpen = !state.filtersOpen;
+      render();
+    });
 
     container.querySelector('#projects-filters-reset')?.addEventListener('click', () => {
       state.filters = { reference: '', name: '', location_country: '', location_number: '', project_category: '', status: '' };

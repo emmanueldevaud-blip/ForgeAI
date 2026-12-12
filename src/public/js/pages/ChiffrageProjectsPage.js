@@ -375,9 +375,11 @@ export function createChiffrageProjectsPage() {
                 <td>${fmtNum(p.land_area_m2)}</td>
                 <td>${fmtNum(p.seats_count)}</td>
                 <td>${statusBadge(p.status)}</td>
-                <td style="white-space:nowrap;display:flex;gap:6px;">
-                  <a class="btn btn-sm btn-secondary" href="#/chiffrage/projects/${p.id}">Ouvrir</a>
-                  <button class="btn btn-sm btn-outline" data-action="edit" data-id="${p.id}">Modifier</button>
+                <td>
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:nowrap;">
+                    <button class="btn btn-sm btn-secondary" data-action="open" data-id="${p.id}">Ouvrir</button>
+                    <button class="btn btn-sm btn-secondary" data-action="edit" data-id="${p.id}">Modifier</button>
+                  </div>
                 </td>
               </tr>`).join('')}
           </tbody>
@@ -402,13 +404,17 @@ export function createChiffrageProjectsPage() {
       </div>
 
       <div class="card" style="margin-bottom:16px;">
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-          <input class="form-control" id="projects-search" type="search" placeholder="Rechercher (n°, nom, pays, location, catégorie, statut...)" value="${escapeHtml(state.search)}" style="min-width:320px;flex:1;">
-          <span class="text-muted">${rows.length} affiché(s)</span>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end;">
+          <label class="form-group" style="margin:0;">
+            <span>Recherche</span>
+            <input class="form-control" id="projects-search" type="search" placeholder="N°, nom, pays, location, catégorie, statut..." value="${escapeHtml(state.search)}">
+          </label>
+          <div class="text-muted" style="padding-bottom:10px;">${rows.length} affiché(s)</div>
         </div>
       </div>
 
       <div class="card">
+        <div class="text-muted" style="margin-bottom:8px;">${rows.length} projet(s) affiché(s)</div>
         ${renderTable()}
       </div>
 
@@ -436,6 +442,13 @@ export function createChiffrageProjectsPage() {
       render();
       const s = container.querySelector('#projects-search');
       if (s) { s.focus(); s.selectionStart = s.selectionEnd = s.value.length; }
+    });
+
+    container.querySelectorAll('[data-action="open"]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-id'));
+        window.location.hash = `#/chiffrage/projects/${id}`;
+      });
     });
 
     container.querySelectorAll('[data-action="edit"]').forEach(btn => {

@@ -81,29 +81,29 @@ export function createChiffrageNomenclaturePage() {
         <div class="modal" style="max-width:980px;width:96vw;">
           <div class="modal-content">
             <div class="modal-header">
-              <h2>V?rification import budget</h2>
+              <h2>Vérification import budget</h2>
               <button class="btn-icon" id="budget-import-preview-close" title="Fermer" type="button" aria-label="Fermer">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
               </button>
             </div>
             <div class="modal-body" style="max-height:72vh;overflow:auto;">
-              <p class="text-muted" style="margin-top:0;">Fichier: <strong>${escapeHtml(p.source_file || state.importFile?.name || '-')}</strong> ? ${p.total_rows || 0} ligne(s) lue(s)</p>
+              <p class="text-muted" style="margin-top:0;">Fichier: <strong>${escapeHtml(p.source_file || state.importFile?.name || '-')}</strong> · ${p.total_rows || 0} ligne(s) lue(s)</p>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
                 <span class="badge badge-success">Nouvelles lignes: ${s.to_create || 0}</span>
-                <span class="badge badge-secondary">D?j? existantes: ${s.existing || 0}</span>
-                <span class="badge badge-warning">Doublons fichier ignor?s: ${s.duplicates_in_file || 0}</span>
-                <span class="badge badge-secondary">Erreurs lecture: ${s.parse_errors || 0}</span>
+                <span class="badge badge-secondary">Déjà existantes : ${s.existing || 0}</span>
+                <span class="badge badge-warning">Doublons fichier ignorés : ${s.duplicates_in_file || 0}</span>
+                <span class="badge badge-secondary">Erreurs lecture : ${s.parse_errors || 0}</span>
               </div>
-              <div class="alert alert-info" style="margin-bottom:12px;">Les lignes d?j? existantes (doublons) ne seront pas recr??es. Seules les lignes manquantes seront ajout?es.</div>
+              <div class="alert alert-info" style="margin-bottom:12px;">Les lignes déjà existantes (doublons) ne seront pas recréées. Seules les lignes manquantes seront ajoutées.</div>
 
               ${(p.errors || []).length ? `
                 <div class="alert alert-warning" style="margin-bottom:12px;">
-                  <strong>Erreurs de lecture (aper?u) :</strong>
+                  <strong>Erreurs de lecture (aperçu) :</strong>
                   <div style="margin-top:6px;font-size:12px;">${(p.errors || []).slice(0, 10).map(e => `<div>${escapeHtml(e)}</div>`).join('')}</div>
                 </div>` : ''}
 
               ${sample.length ? `
-                <h3 style="margin:16px 0 8px;font-size:15px;">Aper?u des lignes ? ajouter (${Math.min(sample.length, 20)} / ${s.to_create || 0})</h3>
+                <h3 style="margin:16px 0 8px;font-size:15px;">Aperçu des lignes à ajouter (${Math.min(sample.length, 20)} / ${s.to_create || 0})</h3>
                 <div class="table-responsive">
                   <table class="table">
                     <thead><tr>
@@ -123,10 +123,10 @@ export function createChiffrageNomenclaturePage() {
                         </tr>`).join('')}
                     </tbody>
                   </table>
-                </div>` : '<div class="empty-state" style="padding:24px 0;">Aucune nouvelle ligne ? ajouter. Tout est d?j? ? jour.</div>'}
+                </div>` : '<div class="empty-state" style="padding:24px 0;">Aucune nouvelle ligne à ajouter. Tout est déjà à jour.</div>'}
             </div>
             <div class="modal-footer" style="display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
-              <span class="text-muted">${s.to_create || 0} ligne(s) ? ajouter</span>
+              <span class="text-muted">${s.to_create || 0} ligne(s) à ajouter</span>
               <div style="display:flex;gap:8px;">
                 <button type="button" class="btn btn-secondary" id="budget-import-preview-cancel">Annuler</button>
                 <button type="button" class="btn btn-primary" id="budget-import-preview-apply" ${state.importLoading || !(s.to_create || 0) ? 'disabled' : ''}>${state.importLoading ? 'Import en cours...' : 'Ajouter les lignes manquantes'}</button>
@@ -141,7 +141,7 @@ export function createChiffrageNomenclaturePage() {
     const rows = state.items || [];
     if (state.loading) return '<div class="loading">Chargement...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
-    if (!rows.length) return '<div class="empty-state">Aucune ligne budget affich?e. Utilisez ?Actualiser? pour importer le fichier Excel ou r?initialisez les filtres.</div>';
+    if (!rows.length) return '<div class="empty-state">Aucune ligne budget affichée. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
     return `
       <div class="table-responsive">
         <table class="table">
@@ -183,8 +183,8 @@ export function createChiffrageNomenclaturePage() {
     container.innerHTML = `
       <div class="page-header" style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap;">
         <div>
-          <h1>Chiffrage ? Budget</h1>
-          <p class="text-muted">D?tails budget (source: PT - Budget details). ${state.total} ligne(s) en base.</p>
+          <h1>Chiffrage — Budget</h1>
+          <p class="text-muted">Détails budget (source: PT - Budget details). ${state.total} ligne(s) en base.</p>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <input type="file" id="budget-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
@@ -201,15 +201,15 @@ export function createChiffrageNomenclaturePage() {
             ${activeFiltersCount() ? `<span class="badge badge-info">${activeFiltersCount()} filtre(s) actif(s)</span>` : ''}
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <span class="text-muted">${rows.length} affich?(s) / ${state.total} en base</span>
-            <button type="button" class="btn btn-sm btn-secondary" id="budget-filters-reset">R?initialiser</button>
+            <span class="text-muted">${rows.length} affiché(s) / ${state.total} en base</span>
+            <button type="button" class="btn btn-sm btn-secondary" id="budget-filters-reset">Réinitialiser</button>
           </div>
         </div>
         ${state.filtersOpen ? `
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px;">
           <label class="form-group" style="margin:0;">
             <span>Project No.</span>
-            <input class="form-control" id="filter-project_no" value="${escapeHtml(state.filters.project_no)}" placeholder="N? projet">
+            <input class="form-control" id="filter-project_no" value="${escapeHtml(state.filters.project_no)}" placeholder="N° projet">
           </label>
           <label class="form-group" style="margin:0;">
             <span>Project Name</span>
@@ -228,9 +228,9 @@ export function createChiffrageNomenclaturePage() {
 
       <div class="card">
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
-          <div class="text-muted">${rows.length} ligne(s) affich?e(s)</div>
+          <div class="text-muted">${rows.length} ligne(s) affichée(s)</div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <button type="button" class="btn btn-sm btn-secondary" id="budget-prev" ${state.page <= 1 ? 'disabled' : ''}>Pr?c?dent</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="budget-prev" ${state.page <= 1 ? 'disabled' : ''}>Précédent</button>
             <span class="text-muted">Page ${state.page} / ${totalPages}</span>
             <button type="button" class="btn btn-sm btn-secondary" id="budget-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant</button>
           </div>
@@ -333,7 +333,7 @@ export function createChiffrageNomenclaturePage() {
       try {
         setState({ importLoading: true });
         const result = await chiffrageApi.applyBudgetDetailsImport(state.importFile);
-        const msg = `Import termin?: ${result.created || 0} ajout?e(s), ${result.skipped || 0} d?j? existante(s), ${result.duplicates_in_file || 0} doublon(s) fichier ignor?(s).`;
+        const msg = `Import terminé : ${result.created || 0} ajoutée(s), ${result.skipped || 0} déjà existante(s), ${result.duplicates_in_file || 0} doublon(s) fichier ignoré(s).`;
         if (result.total_errors) toast.warning(msg + ` ${result.total_errors} erreur(s).`);
         else toast.success(msg);
         state.preview = null;

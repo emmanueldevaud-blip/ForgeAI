@@ -69,7 +69,32 @@ function deltaM2Cell(delta) {
   return `<td style="${style}">${arrow}${escapeHtml(fmtMoney(n))}</td>`;
 }
 
-function surfaceLabel(line) {
+  function pctOfBase(value, base) {
+    if (value === null || value === undefined) return null;
+    if (base === null || base === undefined || Number(base) === 0) return null;
+    return (Number(value) / Number(base)) * 100;
+  }
+
+  function pctCell(value, base, {ref=false} = {}) {
+    const p = pctOfBase(value, base);
+    if (p === null) return '<td style="color:var(--color-text-muted, #9ca3af);">-</td>';
+    const style = ref
+      ? 'background:var(--color-bg-secondary, #f8fafc);font-weight:700;color:var(--color-text-primary, #111827);'
+      : 'color:var(--color-text-primary, inherit);font-style:italic;';
+    const txt = Number(p).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+    return `<td style="${style}" title="% du total 20+60">${escapeHtml(txt)}</td>`;
+  }
+
+  function deltaPctCell(delta, base) {
+    const p = pctOfBase(delta, base);
+    if (p === null) return '<td style="color:var(--color-text-muted, #9ca3af);">-</td>';
+    const n = Number(p);
+    const style = deltaStyle(n, 0) + 'font-style:italic;';
+    const arrow = n > 0 ? '\u25b2 ' : (n < 0 ? '\u25bc ' : '');
+    return `<td style="${style}" title="% du total 20+60">${arrow}${escapeHtml(fmtPct(n))}</td>`;
+  }
+
+  function surfaceLabel(line) {
   if (line?.surface_type === 'building_area_m2') return 'B\u00e2timent';
   if (line?.surface_type === 'land_area_m2') return 'Ext\u00e9rieur';
   return null;
@@ -106,12 +131,12 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
 
   function renderLegend() {
     return `
-      <div style=\"display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:13px;\">
-        <span class=\"text-muted\">R\u00e9f\u00e9rence : <strong>Budget EDE</strong></span>
-        <span style=\"color:var(--color-success, #16a34a);font-weight:700;\">\u25bc sous Budget EDE</span>
-        <span style=\"color:var(--color-danger, #dc2626);font-weight:700;\">\u25b2 au-dessus du Budget EDE</span>
-        <span class=\"text-muted\">Prix/m\u00b2 : postes <code>60*</code> = surface b\u00e2timent, postes <code>20*</code> = surface ext\u00e9rieure.</span>
-        <span class=\"text-muted\">Regroupement par les 2 premiers caract\u00e8res du code analytique, avec sous-totaux. Seuls les projets pr\u00e9sents dans les 3 sources sont affich\u00e9s.</span>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:13px;">
+        <span class="text-muted">Référence : <strong>Budget EDE</strong></span>
+        <span style="color:var(--color-success, #16a34a);font-weight:700;">▼ sous Budget EDE</span>
+        <span style="color:var(--color-danger, #dc2626);font-weight:700;">▲ au-dessus du Budget EDE</span>
+        <span class="text-muted">Postes <code>60*</code> = €/m² bâtiment ; <code>20*</code> = €/m² extérieur ; autres postes = <strong>% du total 20+60</strong>.</span>
+        <span class="text-muted">Regroupement par 2 premiers caractères du code analytique + sous-totaux. Seuls les projets présents dans les 3 sources sont affichés.</span>
       </div>`;
   }
 
@@ -188,11 +213,38 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
     const collapsed = !!state.collapsed[key];
     const t = proj.totals || {};
     const lines = proj.lines || [];
-    const projectLabel = `${proj.project_no || '-'}${proj.project_name ? ' ? ' + proj.project_name : ''}`;
+    const projectLabel = `${proj.project_no || '-'}${proj.project_name ? ' \u2014 ' + proj.project_name : ''}`;
     const areas = [];
     if (proj.building_area_m2) areas.push(`B\u00e2t. ${fmtMoney(proj.building_area_m2)} m\u00b2`);
     if (proj.land_area_m2) areas.push(`Ext. ${fmtMoney(proj.land_area_m2)} m\u00b2`);
     const areaLabel = areas.length ? ` <span class="text-muted" style="font-weight:400;margin-left:8px;">(${areas.join(' / ')})</span>` : '';
+
+    // group by first 2 chars
+    const groups = [];
+    const groupMap = new Map();
+    for (const line of lines) {
+      const g = groupPrefix(line.project_dim_code);
+      if (!groupMap.has(g)) {
+        const obj = { key: g, lines: [] };
+        groupMap.set(g, obj);
+        groups.push(obj);
+      }
+      groupMap.get(g).lines.push(line);
+    }
+
+    // base 20+60 for % on non-m2 groups
+    const base2060 = { ede: 0, pmc: 0, cost: 0 };
+    for (const g of groups) {
+      if (g.key === '20' || g.key === '60') {
+        for (const l of g.lines) {
+          base2060.ede += Number(l.ede) || 0;
+          base2060.pmc += Number(l.pmc) || 0;
+          base2060.cost += Number(l.cost) || 0;
+        }
+      }
+    }
+
+    const isM2Group = (gKey) => (gKey === '20' || gKey === '60');
 
     const headerRow = `
       <tr class="analysis-project-row" data-toggle-project="${escapeHtml(key)}" style="cursor:pointer;background:var(--color-bg-secondary, #f3f4f6);">
@@ -216,25 +268,14 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
 
     if (collapsed) return headerRow;
 
-    const groups = [];
-    const groupMap = new Map();
-    for (const line of lines) {
-      const g = groupPrefix(line.project_dim_code);
-      if (!groupMap.has(g)) {
-        const obj = { key: g, lines: [] };
-        groupMap.set(g, obj);
-        groups.push(obj);
-      }
-      groupMap.get(g).lines.push(line);
-    }
-
     let out = headerRow;
     for (const g of groups) {
       const gKey = `${key}::${g.key}`;
       const gCollapsed = !!state.collapsed[gKey];
       const sub = computeSubtotal(g.lines, proj, g.key);
+      const m2 = isM2Group(g.key);
       const sLabel = g.key === '60' ? 'B\u00e2timent' : (g.key === '20' ? 'Ext\u00e9rieur' : null);
-      const sInfo = sLabel ? ` <span class="text-muted" style="font-weight:400;font-size:11px;">(${escapeHtml(sLabel)}${sub.surface_m2 ? ' ' + escapeHtml(fmtMoney(sub.surface_m2)) + ' m\u00b2' : ''})</span>` : '';
+      const sInfo = sLabel ? ` <span class="text-muted" style="font-weight:400;font-size:11px;">(${escapeHtml(sLabel)}${sub.surface_m2 ? ' ' + escapeHtml(fmtMoney(sub.surface_m2)) + ' m\u00b2' : ''})</span>` : (!m2 ? ' <span class="text-muted" style="font-weight:400;font-size:11px;">(% du 20+60)</span>' : '');
       out += `
       <tr class="analysis-group-row" data-toggle-group="${escapeHtml(gKey)}" style="cursor:pointer;background:var(--color-bg-tertiary, #eef2f7);">
         <td style="padding-left:20px;font-weight:700;">
@@ -243,15 +284,15 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
           <span class="text-muted" style="font-weight:400;margin-left:8px;">(${g.lines.length} poste${g.lines.length > 1 ? 's' : ''})</span>
         </td>
         ${refCell(sub.ede)}
-        ${m2Cell(sub.ede_m2, {ref:true})}
+        ${m2 ? m2Cell(sub.ede_m2, {ref:true}) : pctCell(sub.ede, base2060.ede, {ref:true})}
         ${moneyCell(sub.pmc)}
-        ${m2Cell(sub.pmc_m2)}
+        ${m2 ? m2Cell(sub.pmc_m2) : pctCell(sub.pmc, base2060.pmc)}
         ${deltaCell(sub.delta_pmc, sub.ede, sub.delta_pmc_pct)}
-        ${deltaM2Cell(sub.delta_pmc_m2)}
+        ${m2 ? deltaM2Cell(sub.delta_pmc_m2) : deltaPctCell(sub.delta_pmc, base2060.pmc || base2060.ede)}
         ${moneyCell(sub.cost)}
-        ${m2Cell(sub.cost_m2)}
+        ${m2 ? m2Cell(sub.cost_m2) : pctCell(sub.cost, base2060.cost)}
         ${deltaCell(sub.delta_cost, sub.ede, sub.delta_cost_pct)}
-        ${deltaM2Cell(sub.delta_cost_m2)}
+        ${m2 ? deltaM2Cell(sub.delta_cost_m2) : deltaPctCell(sub.delta_cost, base2060.cost || base2060.ede)}
       </tr>`;
 
       if (!gCollapsed) {
@@ -266,15 +307,15 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
             <code>${escapeHtml(code)}</code>${name ? `<span class="text-muted">${escapeHtml(name)}</span>` : ''}${lsInfo}
           </td>
           ${refCell(line.ede)}
-          ${m2Cell(line.ede_m2, {ref:true})}
+          ${m2 ? m2Cell(line.ede_m2, {ref:true}) : pctCell(line.ede, base2060.ede, {ref:true})}
           ${moneyCell(line.pmc)}
-          ${m2Cell(line.pmc_m2)}
+          ${m2 ? m2Cell(line.pmc_m2) : pctCell(line.pmc, base2060.pmc)}
           ${deltaCell(line.delta_pmc, line.ede, line.delta_pmc_pct)}
-          ${deltaM2Cell(line.delta_pmc_m2)}
+          ${m2 ? deltaM2Cell(line.delta_pmc_m2) : deltaPctCell(line.delta_pmc, base2060.pmc || base2060.ede)}
           ${moneyCell(line.cost)}
-          ${m2Cell(line.cost_m2)}
+          ${m2 ? m2Cell(line.cost_m2) : pctCell(line.cost, base2060.cost)}
           ${deltaCell(line.delta_cost, line.ede, line.delta_cost_pct)}
-          ${deltaM2Cell(line.delta_cost_m2)}
+          ${m2 ? deltaM2Cell(line.delta_cost_m2) : deltaPctCell(line.delta_cost, base2060.cost || base2060.ede)}
         </tr>`;
         }).join('');
       }

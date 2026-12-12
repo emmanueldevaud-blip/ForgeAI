@@ -1,6 +1,5 @@
-import { chiffrageApi } from '../services/chiffrageApi.js';
+﻿import { chiffrageApi } from '../services/chiffrageApi.js';
 import { toast } from '../components/Toast.js';
-import { ConfirmDialog } from '../components/ConfirmDialog.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -30,6 +29,11 @@ function normalize(s) {
   return String(s ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
 }
 
+function fmtVal(v) {
+  if (v === null || v === undefined || v === '') return '<span class="text-muted">-</span>';
+  return escapeHtml(String(v));
+}
+
 export function createChiffrageProjectsPage() {
   let container = null;
   let state = {
@@ -43,6 +47,8 @@ export function createChiffrageProjectsPage() {
     showForm: false,
     editing: null,
     importLoading: false,
+    preview: null,
+    previewSelected: {}, // key -> bool
   };
 
   function setState(patch) { state = { ...state, ...patch }; render(); }
@@ -67,20 +73,56 @@ export function createChiffrageProjectsPage() {
     });
   }
 
+  function previewKey(row) {
+    return `${row.action}:${row.existing_id || 'new'}:${row.data?.reference || ''}:${row.data?.name || ''}:${row.row_num}`;
+  }
+
   async function handleImport(file) {
     if (!file) return;
     setState({ importLoading: true });
     try {
-      const res = await chiffrageApi.importProjects(file);
-      toast.show(`Import projets terminé: ${res.created} créé(s), ${res.updated} mis à jour, ${res.skipped} ignoré(s)`, 'success');
-      if (res.total_errors) toast.show(`${res.total_errors} erreur(s) lors de l'import (voir détails).`, 'warning');
+      const preview = await chiffrageApi.previewProjectsImport(file);
+      const selected = {};
+      for (const row of (preview.rows || [])) {
+        // default: create checked, updates checked
+        selected[previewKey(row)] = true;
+      }
+      setState({ importLoading: false, preview, previewSelected: selected });
+    } catch (e) {
       setState({ importLoading: false });
+      toast.show(e?.message || "Erreur analyse Excel", 'error');
+    }
+  }
+
+  async function applyPreview() {
+    if (!state.preview) return;
+    const creates = [];
+    const updates = [];
+    for (const row of (state.preview.rows || [])) {
+      if (!state.previewSelected[previewKey(row)]) continue;
+      if (row.action === 'create') creates.push(row.data);
+      if (row.action === 'update') {
+        updates.push({ id: row.existing_id, fields: Object.fromEntries((row.changes || []).map(c => [c.field, c.new])) });
+      }
+    }
+    if (!creates.length && !updates.length) {
+      toast.show('Aucune modification sélectionnée.', 'warning');
+      return;
+    }
+    setState({ importLoading: true });
+    try {
+      const res = await chiffrageApi.applyProjectsImport({ creates, updates });
+      toast.show(`Import appliqué: ${res.created} créé(s), ${res.updated} mis à jour, ${res.skipped} ignoré(s)`, 'success');
+      if (res.total_errors) toast.show(`${res.total_errors} erreur(s) lors de l'application.`, 'warning');
+      setState({ importLoading: false, preview: null, previewSelected: {} });
       await load();
     } catch (e) {
       setState({ importLoading: false });
-      toast.show(e?.message || "Erreur import Excel", 'error');
+      toast.show(e?.message || "Erreur application import", 'error');
     }
   }
+
+  function closePreview() { setState({ preview: null, previewSelected: {} }); }
 
   async function handleSave(form) {
     const payload = {
@@ -111,10 +153,7 @@ export function createChiffrageProjectsPage() {
     }
   }
 
-  function openForm(project = null) {
-    setState({ showForm: true, editing: project });
-  }
-
+  function openForm(project = null) { setState({ showForm: true, editing: project }); }
   function closeForm() { setState({ showForm: false, editing: null }); }
 
   function renderForm() {
@@ -153,6 +192,97 @@ export function createChiffrageProjectsPage() {
                 <button type="submit" class="btn btn-primary">${p.id ? 'Enregistrer' : 'Créer'}</button>
               </div>
             </form>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderPreviewModal() {
+    if (!state.preview) return '';
+    const p = state.preview;
+    const rows = p.rows || [];
+    const creates = rows.filter(r => r.action === 'create');
+    const updates = rows.filter(r => r.action === 'update');
+    const selectedCount = rows.filter(r => state.previewSelected[previewKey(r)]).length;
+
+    const renderRowChanges = (row) => `
+      <div style="font-size:12px;margin-top:6px;display:grid;gap:4px;">
+        ${(row.changes || []).map(c => `
+          <div><span class="text-muted">${escapeHtml(c.label)}:</span> ${fmtVal(c.old)} <span style="opacity:.7">→</span> <strong>${fmtVal(c.new)}</strong></div>
+        `).join('')}
+      </div>`;
+
+    const renderItem = (row) => {
+      const key = previewKey(row);
+      const checked = !!state.previewSelected[key];
+      const label = row.action === 'create'
+        ? `Créer <strong>${escapeHtml(row.data?.name || '-')}</strong> <span class="text-muted">(N° ${escapeHtml(row.data?.reference || '-')})</span>`
+        : `Mettre à jour <strong>${escapeHtml(row.existing_name || row.data?.name || '-')}</strong> <span class="text-muted">(N° ${escapeHtml(row.data?.reference || '-')}, id ${row.existing_id})</span>`;
+      return `
+        <label style="display:block;padding:10px 0;border-bottom:1px solid var(--color-border-light,#e5e7eb);cursor:pointer;">
+          <div style="display:flex;gap:10px;align-items:flex-start;">
+            <input type="checkbox" data-preview-key="${escapeHtml(key)}" ${checked ? 'checked' : ''} style="margin-top:4px;">
+            <div style="flex:1;">
+              <div>${label} ${row.duplicate_in_file ? '<span class="badge badge-warning" style="margin-left:6px;">Doublon fichier</span>' : ''}</div>
+              ${row.action === 'update' ? renderRowChanges(row) : `<div style="font-size:12px;margin-top:6px;" class="text-muted">${escapeHtml(row.data?.project_category || '-')} · ${escapeHtml(row.data?.location_country || '-')} · Loc ${escapeHtml(row.data?.location_number || '-')}</div>`}
+            </div>
+          </div>
+        </label>`;
+    };
+
+    return `
+      <div class="modal-overlay" id="import-preview-modal">
+        <div class="modal" style="max-width:980px;width:96vw;">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2>Vérification import projets</h2>
+              <button class="btn-icon" id="import-preview-close" title="Fermer" type="button">×</button>
+            </div>
+            <div class="modal-body" style="max-height:70vh;overflow:auto;">
+              <p class="text-muted" style="margin-top:0;">Fichier: <strong>${escapeHtml(p.source_file || '-')}</strong> · ${p.total_rows || 0} ligne(s) lue(s)</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                <span class="badge badge-success">Nouveaux: ${p.summary?.create || 0}</span>
+                <span class="badge badge-warning">Modifiés: ${p.summary?.update || 0}</span>
+                <span class="badge badge-secondary">Inchangés: ${p.summary?.unchanged || 0}</span>
+                <span class="badge badge-secondary">Doublons fichier: ${p.summary?.duplicates_in_file || 0}</span>
+              </div>
+              <p class="text-muted" style="margin-top:0;">Coche les lignes à appliquer. Pour les projets existants modifiés, chaque ligne cochée applique les changements affichés.</p>
+
+              ${creates.length ? `
+                <div style="margin:16px 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <h3 style="margin:0;font-size:15px;">Nouveaux projets (${creates.length})</h3>
+                  <div style="display:flex;gap:8px;">
+                    <button type="button" class="btn btn-sm btn-secondary" id="preview-select-all-create">Tout cocher</button>
+                    <button type="button" class="btn btn-sm btn-secondary" id="preview-select-none-create">Tout décocher</button>
+                  </div>
+                </div>
+                <div style="border:1px solid var(--color-border-light,#e5e7eb);border-radius:8px;padding:0 12px;">
+                  ${creates.map(renderItem).join('')}
+                </div>
+              ` : ''}
+
+              ${updates.length ? `
+                <div style="margin:16px 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  <h3 style="margin:0;font-size:15px;">Projets existants modifiés (${updates.length})</h3>
+                  <div style="display:flex;gap:8px;">
+                    <button type="button" class="btn btn-sm btn-secondary" id="preview-select-all-update">Tout cocher</button>
+                    <button type="button" class="btn btn-sm btn-secondary" id="preview-select-none-update">Tout décocher</button>
+                  </div>
+                </div>
+                <div style="border:1px solid var(--color-border-light,#e5e7eb);border-radius:8px;padding:0 12px;">
+                  ${updates.map(renderItem).join('')}
+                </div>
+              ` : ''}
+
+              ${!creates.length && !updates.length ? '<div class="empty-state">Aucune création ni modification détectée. Tout est déjà à jour.</div>' : ''}
+            </div>
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
+              <span class="text-muted">${selectedCount} action(s) sélectionnée(s)</span>
+              <div style="display:flex;gap:8px;">
+                <button type="button" class="btn btn-secondary" id="import-preview-cancel">Annuler</button>
+                <button type="button" class="btn btn-primary" id="import-preview-apply" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Application...' : 'Appliquer les modifications'}</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>`;
@@ -213,7 +343,7 @@ export function createChiffrageProjectsPage() {
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
-          <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Import...' : 'Actualiser (import Excel)'}</button>
+          <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
           <button class="btn btn-primary" id="projects-create">Nouveau projet</button>
         </div>
       </div>
@@ -230,6 +360,7 @@ export function createChiffrageProjectsPage() {
       </div>
 
       ${renderForm()}
+      ${renderPreviewModal()}
     `;
 
     bind();
@@ -249,7 +380,6 @@ export function createChiffrageProjectsPage() {
     const search = container.querySelector('#projects-search');
     search?.addEventListener('input', (e) => {
       state.search = e.target.value;
-      // render table only by full render for simplicity
       render();
       const s = container.querySelector('#projects-search');
       if (s) { s.focus(); s.selectionStart = s.selectionEnd = s.value.length; }
@@ -271,6 +401,35 @@ export function createChiffrageProjectsPage() {
     container.querySelector('#project-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       await handleSave(e.target);
+    });
+
+    // Preview modal
+    container.querySelector('#import-preview-close')?.addEventListener('click', closePreview);
+    container.querySelector('#import-preview-cancel')?.addEventListener('click', closePreview);
+    container.querySelector('#import-preview-modal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'import-preview-modal') closePreview();
+    });
+    container.querySelector('#import-preview-apply')?.addEventListener('click', applyPreview);
+
+    const toggleGroup = (action, value) => {
+      const next = { ...state.previewSelected };
+      for (const row of (state.preview?.rows || [])) {
+        if (row.action === action) next[previewKey(row)] = value;
+      }
+      state.previewSelected = next;
+      render();
+    };
+    container.querySelector('#preview-select-all-create')?.addEventListener('click', () => toggleGroup('create', true));
+    container.querySelector('#preview-select-none-create')?.addEventListener('click', () => toggleGroup('create', false));
+    container.querySelector('#preview-select-all-update')?.addEventListener('click', () => toggleGroup('update', true));
+    container.querySelector('#preview-select-none-update')?.addEventListener('click', () => toggleGroup('update', false));
+
+    container.querySelectorAll('[data-preview-key]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        state.previewSelected = { ...state.previewSelected, [cb.getAttribute('data-preview-key')]: cb.checked };
+        // update just the footer count cheaply by rerender
+        render();
+      });
     });
   }
 

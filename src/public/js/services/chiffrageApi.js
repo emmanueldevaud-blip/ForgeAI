@@ -21,6 +21,32 @@ export const chiffrageApi = {
     if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur création projet'); }
     return r.json();
   },
+  previewProjectsImport(file) {
+    const form = new FormData();
+    form.append('file', file);
+    const token = api.token;
+    return fetch('/chiffrage/projects/import/preview', {
+      method: 'POST',
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      credentials: 'include',
+      body: form,
+    }).then(async (r) => {
+      if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur import'); }
+      return r.json();
+    });
+  },
+  applyProjectsImport(payload) {
+    const token = api.token;
+    return fetch('/chiffrage/projects/import/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    }).then(async (r) => {
+      if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur import'); }
+      return r.json();
+    });
+  },
   importProjects(file) {
     const form = new FormData();
     form.append('file', file);

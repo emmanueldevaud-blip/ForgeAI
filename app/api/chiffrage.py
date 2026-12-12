@@ -99,6 +99,34 @@ async def create_project(
     return _project_response(project)
 
 
+@router.post("/projects/import/preview")
+async def preview_import_projects(
+    file: UploadFile = File(...),
+    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.project.create")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await svc.preview_projects_import_from_excel(db, file=file)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/projects/import/apply")
+async def apply_import_projects(
+    payload: dict,
+    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.project.create")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await svc.apply_projects_import(db, payload=payload, user_id=getattr(current_user, "id", None))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.post("/projects/import")
 async def import_projects(
     file: UploadFile = File(...),

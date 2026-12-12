@@ -1313,11 +1313,48 @@ async def get_budget_ede_vs_pmc_analysis(
             return None if delta == 0 else None
         return (delta / ref) * 100.0
 
+    # Fetch project surfaces (for m2 pricing)
+    project_refs = [k for k, v in projects.items() if (v['has_ede'] and v['has_pmc'] and v['has_cost'])]
+    project_meta = {}
+    if project_refs:
+        # chunk to avoid large IN
+        for i in range(0, len(project_refs), 1000):
+            chunk = project_refs[i:i+1000]
+            pres = await db.execute(
+                select(ChiffrageProject.reference, ChiffrageProject.name, ChiffrageProject.building_area_m2, ChiffrageProject.land_area_m2)
+                .where(ChiffrageProject.reference.in_(chunk))
+            )
+            for pref, pname, building_area, land_area in pres.all():
+                k = _norm_key(pref)
+                if k:
+                    project_meta[k] = {
+                        'name': _norm_key(pname) or None,
+                        'building_area_m2': _f(building_area) if building_area is not None else None,
+                        'land_area_m2': _f(land_area) if land_area is not None else None,
+                    }
+
+    def _surface_for_dim(dim_code, meta):
+        code = _norm_key(dim_code)
+        if code.startswith('60'):
+            return ('building_area_m2', (meta or {}).get('building_area_m2'))
+        if code.startswith('20'):
+            return ('land_area_m2', (meta or {}).get('land_area_m2'))
+        return (None, None)
+
+    def _per_m2(amount, surface):
+        if surface is None or surface == 0:
+            return None
+        return round(_f(amount) / surface, 2)
+
     # Keep only projects present in all 3 sources
     result_items = []
     for key, proj in projects.items():
         if not (proj['has_ede'] and proj['has_pmc'] and proj['has_cost']):
             continue
+        meta = project_meta.get(key, {})
+        if not proj['project_name'] and meta.get('name'):
+            proj['project_name'] = meta.get('name')
+
         lines = []
         totals = {'ede': 0.0, 'pmc': 0.0, 'cost': 0.0}
         for dkey in sorted(proj['lines'].keys(), key=lambda x: (x == '(sans code)', x)):
@@ -1325,6 +1362,7 @@ async def get_budget_ede_vs_pmc_analysis(
             ede = l['ede']; pmc = l['pmc']; cost = l['cost']
             delta_pmc = pmc - ede
             delta_cost = cost - ede
+            surface_type, surface_m2 = _surface_for_dim(l['project_dim_code'], meta)
             lines.append({
                 'project_dim_code': l['project_dim_code'],
                 'project_dimension_name': l['project_dimension_name'],
@@ -1335,6 +1373,13 @@ async def get_budget_ede_vs_pmc_analysis(
                 'delta_pmc_pct': round(_pct(delta_pmc, ede), 2) if ede != 0 else None,
                 'delta_cost': round(delta_cost, 2),
                 'delta_cost_pct': round(_pct(delta_cost, ede), 2) if ede != 0 else None,
+                'surface_type': surface_type,
+                'surface_m2': round(surface_m2, 2) if surface_m2 is not None else None,
+                'ede_m2': _per_m2(ede, surface_m2),
+                'pmc_m2': _per_m2(pmc, surface_m2),
+                'cost_m2': _per_m2(cost, surface_m2),
+                'delta_pmc_m2': _per_m2(delta_pmc, surface_m2),
+                'delta_cost_m2': _per_m2(delta_cost, surface_m2),
             })
             totals['ede'] += ede; totals['pmc'] += pmc; totals['cost'] += cost
 
@@ -1344,6 +1389,8 @@ async def get_budget_ede_vs_pmc_analysis(
         result_items.append({
             'project_no': proj['project_no'],
             'project_name': proj['project_name'],
+            'building_area_m2': round(meta['building_area_m2'], 2) if meta.get('building_area_m2') is not None else None,
+            'land_area_m2': round(meta['land_area_m2'], 2) if meta.get('land_area_m2') is not None else None,
             'totals': {
                 'ede': round(t_ede, 2),
                 'pmc': round(t_pmc, 2),

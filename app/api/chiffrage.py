@@ -468,6 +468,17 @@ async def apply_budget_ede_details_import(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+@router.get("/analysis/ede-vs-pmc")
+async def get_budget_ede_vs_pmc_analysis(
+    q: str | None = None,
+    project_no: str | None = None,
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await svc.get_budget_ede_vs_pmc_analysis(db, q=q, project_no=project_no)
+
+
 @router.get("/cost-details", response_model=CostDetailListResponse)
 async def list_cost_details(
     q: str | None = None,

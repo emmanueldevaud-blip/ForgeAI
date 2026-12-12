@@ -2,6 +2,7 @@ import { chiffrageApi } from '../services/chiffrageApi.js';
 import { createChiffrageNomenclaturePage } from './ChiffrageNomenclaturePage.js';
 import { createChiffrageCostDetailsPage } from './ChiffrageCostDetailsPage.js';
 import { createChiffrageBudgetEdePage } from './ChiffrageBudgetEdePage.js';
+import { createChiffrageBudgetAnalysisPage } from './ChiffrageBudgetAnalysisPage.js';
 import { toast } from '../components/Toast.js';
 
 function escapeHtml(value) {
@@ -42,6 +43,7 @@ export function createChiffrageProjectsPage() {
   let budgetPage = null;
   let costPage = null;
   let edePage = null;
+  let analysisPage = null;
   let state = {
     common: { q: '', project_no: '' },
     activeTab: 'projets',
@@ -484,6 +486,14 @@ export function createChiffrageProjectsPage() {
     host.replaceWith(el);
   }
 
+  async function mountAnalysisTab() {
+    const host = container?.querySelector('#analysis-tab-host');
+    if (!host) return;
+    if (!analysisPage) analysisPage = createChiffrageBudgetAnalysisPage({ embedded: true, getCommonFilters: () => state.common });
+    const el = await analysisPage.render();
+    host.replaceWith(el);
+  }
+
   function render() {
     if (!container) return;
     container.innerHTML = `
@@ -501,6 +511,7 @@ export function createChiffrageProjectsPage() {
         <button role="tab" class="admin-tab" data-tab="budgets" aria-selected="${state.activeTab === 'budgets'}">Budget PMC</button>
         <button role="tab" class="admin-tab" data-tab="couts" aria-selected="${state.activeTab === 'couts'}">Coût réel PMC</button>
         <button role="tab" class="admin-tab" data-tab="ede" aria-selected="${state.activeTab === 'ede'}">Budget EDE</button>
+        <button role="tab" class="admin-tab" data-tab="analyse" aria-selected="${state.activeTab === 'analyse'}">Analyse</button>
       </div>
 
       <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
@@ -527,7 +538,7 @@ export function createChiffrageProjectsPage() {
       </div>
 
       <div data-tab-content>
-        ${state.activeTab === 'projets' ? renderProjectsTab() : (state.activeTab === 'budgets' ? '<div id="budget-tab-host"></div>' : (state.activeTab === 'couts' ? '<div id="cost-tab-host"></div>' : '<div id="ede-tab-host"></div>'))}
+        ${state.activeTab === 'projets' ? renderProjectsTab() : (state.activeTab === 'budgets' ? '<div id="budget-tab-host"></div>' : (state.activeTab === 'couts' ? '<div id="cost-tab-host"></div>' : (state.activeTab === 'ede' ? '<div id="ede-tab-host"></div>' : '<div id="analysis-tab-host"></div>')))}
       </div>
     `;
 
@@ -538,6 +549,8 @@ export function createChiffrageProjectsPage() {
       mountCostTab();
     } else if (state.activeTab === 'ede') {
       mountEdeTab();
+    } else if (state.activeTab === 'analyse') {
+      mountAnalysisTab();
     }
   }
 
@@ -581,6 +594,7 @@ export function createChiffrageProjectsPage() {
         if (state.activeTab === 'budgets' && budgetPage?.reload) await budgetPage.reload();
         if (state.activeTab === 'couts' && costPage?.reload) await costPage.reload();
         if (state.activeTab === 'ede' && edePage?.reload) await edePage.reload();
+        if (state.activeTab === 'analyse' && analysisPage?.reload) await analysisPage.reload();
       }
     });
 
@@ -600,6 +614,7 @@ export function createChiffrageProjectsPage() {
         if (state.activeTab === 'budgets' && budgetPage?.reload) await budgetPage.reload();
         if (state.activeTab === 'couts' && costPage?.reload) await costPage.reload();
         if (state.activeTab === 'ede' && edePage?.reload) await edePage.reload();
+        if (state.activeTab === 'analyse' && analysisPage?.reload) await analysisPage.reload();
       }
     });
 
@@ -613,6 +628,7 @@ export function createChiffrageProjectsPage() {
       if (state.activeTab === 'budgets' && budgetPage?.reload) await budgetPage.reload();
       if (state.activeTab === 'couts' && costPage?.reload) await costPage.reload();
       if (state.activeTab === 'ede' && edePage?.reload) await edePage.reload();
+      if (state.activeTab === 'analyse' && analysisPage?.reload) await analysisPage.reload();
     });
 
     const bindFilter = (id, key) => {
@@ -744,11 +760,12 @@ export function createChiffrageProjectsPage() {
       const tab = route?.initialTab || route?.query?.tab;
       state.activeTab = (tab === 'budgets' || tab === 'budget') ? 'budgets'
         : ((tab === 'couts' || tab === 'cout-reel' || tab === 'costs') ? 'couts'
-        : ((tab === 'ede' || tab === 'budget-ede') ? 'ede' : 'projets'));
+        : ((tab === 'ede' || tab === 'budget-ede') ? 'ede'
+        : ((tab === 'analyse' || tab === 'analysis') ? 'analyse' : 'projets')));
       render();
       if (state.activeTab === 'projets') await load();
       return container;
     },
-    unmount() { container = null; budgetPage = null; costPage = null; edePage = null; }
+    unmount() { container = null; budgetPage = null; costPage = null; edePage = null; analysisPage = null; }
   };
 }

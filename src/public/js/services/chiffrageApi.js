@@ -144,6 +144,10 @@ export const chiffrageApi = {
     return request('POST', '/chiffrage/budget-details/import/apply', fd);
   },
 
+  getBudgetEdeVsPmcAnalysis(params = {}) {
+    return request('GET', '/chiffrage/analysis/ede-vs-pmc', null, params);
+  },
+
   listBudgetEdeDetails(params = {}) {
     return request('GET', '/chiffrage/budget-ede-details', null, params);
   },

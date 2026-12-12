@@ -1177,6 +1177,203 @@ async def import_budget_ede_details_from_excel(db: AsyncSession, *, file: Upload
     return await apply_budget_ede_details_import(db, file=file, project_id=project_id, user_id=user_id)
 
 
+async def get_budget_ede_vs_pmc_analysis(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    project_no: str | None = None,
+):
+    """Compare Budget EDE (reference) vs Budget PMC vs Cout reel PMC by project + project_dim_code.
+    Only projects present in all 3 sources are returned.
+    """
+    def _norm_key(v):
+        return (str(v).strip() if v is not None and str(v).strip() else "")
+
+    def _f(v):
+        try:
+            return float(v) if v is not None else 0.0
+        except Exception:
+            return 0.0
+
+    # --- Budget EDE ---
+    ede_stmt = select(
+        ChiffrageBudgetEdeDetail.project_no,
+        func.max(ChiffrageBudgetEdeDetail.project_name).label('project_name'),
+        ChiffrageBudgetEdeDetail.project_dim_code,
+        func.max(ChiffrageBudgetEdeDetail.project_dimension_name).label('project_dimension_name'),
+        func.coalesce(func.sum(ChiffrageBudgetEdeDetail.material_total), 0).label('total'),
+    ).group_by(ChiffrageBudgetEdeDetail.project_no, ChiffrageBudgetEdeDetail.project_dim_code)
+    if q:
+        like = f"%{q.strip()}%"
+        ede_stmt = ede_stmt.where(or_(
+            ChiffrageBudgetEdeDetail.project_no.ilike(like),
+            ChiffrageBudgetEdeDetail.project_name.ilike(like),
+            ChiffrageBudgetEdeDetail.project_dim_code.ilike(like),
+            ChiffrageBudgetEdeDetail.project_dimension_name.ilike(like),
+            ChiffrageBudgetEdeDetail.item_description.ilike(like),
+        ))
+    if project_no:
+        ede_stmt = ede_stmt.where(ChiffrageBudgetEdeDetail.project_no.ilike(f"%{project_no.strip()}%"))
+    ede_rows = (await db.execute(ede_stmt)).all()
+
+    # --- Budget PMC ---
+    pmc_stmt = select(
+        ChiffrageBudgetDetail.project_no,
+        func.max(ChiffrageBudgetDetail.project_name).label('project_name'),
+        ChiffrageBudgetDetail.project_dim_code,
+        func.max(ChiffrageBudgetDetail.project_dimension_name).label('project_dimension_name'),
+        func.coalesce(func.sum(ChiffrageBudgetDetail.material_total), 0).label('total'),
+    ).group_by(ChiffrageBudgetDetail.project_no, ChiffrageBudgetDetail.project_dim_code)
+    if q:
+        like = f"%{q.strip()}%"
+        pmc_stmt = pmc_stmt.where(or_(
+            ChiffrageBudgetDetail.project_no.ilike(like),
+            ChiffrageBudgetDetail.project_name.ilike(like),
+            ChiffrageBudgetDetail.project_dim_code.ilike(like),
+            ChiffrageBudgetDetail.project_dimension_name.ilike(like),
+            ChiffrageBudgetDetail.item_description.ilike(like),
+        ))
+    if project_no:
+        pmc_stmt = pmc_stmt.where(ChiffrageBudgetDetail.project_no.ilike(f"%{project_no.strip()}%"))
+    pmc_rows = (await db.execute(pmc_stmt)).all()
+
+    # --- Cost real PMC ---
+    cost_stmt = select(
+        ChiffrageCostDetail.project_number.label('project_no'),
+        ChiffrageCostDetail.proj_dim_code.label('project_dim_code'),
+        func.coalesce(func.sum(ChiffrageCostDetail.extended_cost), 0).label('total'),
+    ).group_by(ChiffrageCostDetail.project_number, ChiffrageCostDetail.proj_dim_code)
+    if q:
+        like = f"%{q.strip()}%"
+        cost_stmt = cost_stmt.where(or_(
+            ChiffrageCostDetail.project_number.ilike(like),
+            ChiffrageCostDetail.proj_dim_code.ilike(like),
+            ChiffrageCostDetail.transaction_description.ilike(like),
+            ChiffrageCostDetail.cost_type.ilike(like),
+        ))
+    if project_no:
+        cost_stmt = cost_stmt.where(ChiffrageCostDetail.project_number.ilike(f"%{project_no.strip()}%"))
+    cost_rows = (await db.execute(cost_stmt)).all()
+
+    # Build maps
+    projects = {}
+    def _ensure_project(pno, pname=None):
+        key = _norm_key(pno)
+        if not key:
+            return None
+        if key not in projects:
+            projects[key] = {
+                'project_no': _norm_key(pno),
+                'project_name': _norm_key(pname) or None,
+                'lines': {},  # dim_code -> line
+                'has_ede': False,
+                'has_pmc': False,
+                'has_cost': False,
+            }
+        if pname and not projects[key]['project_name']:
+            projects[key]['project_name'] = _norm_key(pname) or None
+        return projects[key]
+
+    def _ensure_line(proj, dim_code, dim_name=None):
+        dkey = _norm_key(dim_code) or '(sans code)'
+        if dkey not in proj['lines']:
+            proj['lines'][dkey] = {
+                'project_dim_code': _norm_key(dim_code) or None,
+                'project_dimension_name': _norm_key(dim_name) or None,
+                'ede': 0.0, 'pmc': 0.0, 'cost': 0.0,
+            }
+        line = proj['lines'][dkey]
+        if dim_name and not line['project_dimension_name']:
+            line['project_dimension_name'] = _norm_key(dim_name) or None
+        return line
+
+    for r in ede_rows:
+        proj = _ensure_project(r.project_no, r.project_name)
+        if not proj: continue
+        proj['has_ede'] = True
+        line = _ensure_line(proj, r.project_dim_code, r.project_dimension_name)
+        line['ede'] += _f(r.total)
+
+    for r in pmc_rows:
+        proj = _ensure_project(r.project_no, r.project_name)
+        if not proj: continue
+        proj['has_pmc'] = True
+        line = _ensure_line(proj, r.project_dim_code, r.project_dimension_name)
+        line['pmc'] += _f(r.total)
+
+    for r in cost_rows:
+        proj = _ensure_project(r.project_no, None)
+        if not proj: continue
+        proj['has_cost'] = True
+        line = _ensure_line(proj, r.project_dim_code, None)
+        line['cost'] += _f(r.total)
+
+    def _pct(delta, ref):
+        if ref == 0:
+            return None if delta == 0 else None
+        return (delta / ref) * 100.0
+
+    # Keep only projects present in all 3 sources
+    result_items = []
+    for key, proj in projects.items():
+        if not (proj['has_ede'] and proj['has_pmc'] and proj['has_cost']):
+            continue
+        lines = []
+        totals = {'ede': 0.0, 'pmc': 0.0, 'cost': 0.0}
+        for dkey in sorted(proj['lines'].keys(), key=lambda x: (x == '(sans code)', x)):
+            l = proj['lines'][dkey]
+            ede = l['ede']; pmc = l['pmc']; cost = l['cost']
+            delta_pmc = pmc - ede
+            delta_cost = cost - ede
+            lines.append({
+                'project_dim_code': l['project_dim_code'],
+                'project_dimension_name': l['project_dimension_name'],
+                'ede': round(ede, 2),
+                'pmc': round(pmc, 2),
+                'cost': round(cost, 2),
+                'delta_pmc': round(delta_pmc, 2),
+                'delta_pmc_pct': round(_pct(delta_pmc, ede), 2) if ede != 0 else None,
+                'delta_cost': round(delta_cost, 2),
+                'delta_cost_pct': round(_pct(delta_cost, ede), 2) if ede != 0 else None,
+            })
+            totals['ede'] += ede; totals['pmc'] += pmc; totals['cost'] += cost
+
+        t_ede = totals['ede']; t_pmc = totals['pmc']; t_cost = totals['cost']
+        t_delta_pmc = t_pmc - t_ede
+        t_delta_cost = t_cost - t_ede
+        result_items.append({
+            'project_no': proj['project_no'],
+            'project_name': proj['project_name'],
+            'totals': {
+                'ede': round(t_ede, 2),
+                'pmc': round(t_pmc, 2),
+                'cost': round(t_cost, 2),
+                'delta_pmc': round(t_delta_pmc, 2),
+                'delta_pmc_pct': round(_pct(t_delta_pmc, t_ede), 2) if t_ede != 0 else None,
+                'delta_cost': round(t_delta_cost, 2),
+                'delta_cost_pct': round(_pct(t_delta_cost, t_ede), 2) if t_ede != 0 else None,
+            },
+            'lines': lines,
+        })
+
+    # sort by project_no
+    def _sort_key(x):
+        v = x.get('project_no') or ''
+        try:
+            return (0, int(float(v)))
+        except Exception:
+            return (1, v.lower())
+    result_items.sort(key=_sort_key)
+
+    return {
+        'items': result_items,
+        'summary': {
+            'projects': len(result_items),
+            'lines': sum(len(x['lines']) for x in result_items),
+        }
+    }
+
+
 # -------------------------
 # Cost details (PT - Cost details.xlsx)
 # -------------------------

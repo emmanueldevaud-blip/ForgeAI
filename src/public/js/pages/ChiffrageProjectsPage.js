@@ -56,9 +56,13 @@ export function createChiffrageProjectsPage() {
   async function load() {
     setState({ loading: true, error: null });
     try {
-      const data = await chiffrageApi.listProjects({ page: state.page, page_size: state.pageSize, search: state.search || undefined });
-      setState({ loading: false, projects: data.items || [], total: data.total ?? 0 });
+      const data = await chiffrageApi.listProjects({ page: state.page, page_size: state.pageSize, q: state.search || undefined });
+      const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
+      const total = typeof data?.total === 'number' ? data.total : items.length;
+      console.debug('[ChiffrageProjects] load result', { total, items: items.length, rawKeys: data && typeof data === 'object' ? Object.keys(data) : null });
+      setState({ loading: false, projects: items, total });
     } catch (e) {
+      console.error('[ChiffrageProjects] load error', e);
       setState({ loading: false, error: e?.message || 'Erreur de chargement' });
     }
   }
@@ -341,7 +345,7 @@ export function createChiffrageProjectsPage() {
     const rows = filtered();
     if (state.loading) return '<div class="loading">Chargement...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
-    if (!rows.length) return '<div class="empty-state">Aucun projet. Utilisez “Actualiser” pour importer le fichier Excel.</div>';
+    if (!rows.length) return '<div class="empty-state">Aucun projet affiché (total API: ' + escapeHtml(String(state.total)) + ', items reçus: ' + escapeHtml(String(state.projects.length)) + '). Utilisez “Actualiser” pour importer le fichier Excel ou videz la recherche.</div>';
     return `
       <div class="table-responsive">
         <table class="table">

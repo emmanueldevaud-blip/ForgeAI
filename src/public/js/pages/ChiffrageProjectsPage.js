@@ -394,7 +394,7 @@ export function createChiffrageProjectsPage() {
                 <td>${statusBadge(p.status)}</td>
                 <td>
                   <div style="display:flex;gap:6px;align-items:center;flex-wrap:nowrap;">
-                    <button type="button" class="action-btn" data-action="open" data-id="${p.id}" aria-label="Ouvrir" title="Ouvrir" data-tooltip="Ouvrir">
+                    <button type="button" class="action-btn" data-action="open" data-id="${p.id}" aria-label="Ouvrir le tableau des coûts" title="Ouvrir le tableau des coûts" data-tooltip="Ouvrir le tableau des coûts">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                     </button>
                     <button type="button" class="action-btn" data-action="edit" data-id="${p.id}" aria-label="Modifier" title="Modifier" data-tooltip="Modifier">
@@ -517,8 +517,22 @@ export function createChiffrageProjectsPage() {
     });
 
     container.querySelectorAll('[data-action="open"]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const id = Number(btn.getAttribute('data-id'));
+        try {
+          const budgets = await chiffrageApi.listBudgets(id);
+          let best = null;
+          for (const b of (budgets.items || [])) {
+            const vRes = await chiffrageApi.listVersions(b.id);
+            for (const v of (vRes.items || [])) {
+              if (!best || v.is_baseline || (v.version_number > (best.version_number || 0))) best = v;
+            }
+          }
+          if (best) {
+            window.location.hash = `#/chiffrage/versions/${best.id}`;
+            return;
+          }
+        } catch (_) { /* fallback below */ }
         window.location.hash = `#/chiffrage/projects/${id}`;
       });
     });

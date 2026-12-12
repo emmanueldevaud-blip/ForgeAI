@@ -159,10 +159,10 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
                 <span class="badge badge-warning">Doublons fichier ignor?s : ${s.duplicates_in_file || 0}</span>
                 <span class="badge badge-secondary">Erreurs lecture : ${s.parse_errors || 0}</span>
               </div>
-              <div class="alert alert-info" style="margin-bottom:12px;">Seules les lignes avec une quantit? sont prises en compte. Les doublons d?j?? existants ne seront pas recr??s.</div>
+              <div class="alert alert-info" style="margin-bottom:12px;">Seules les lignes avec une quantit? sont prises en compte. Les doublons d?j? existants ne seront pas recr??s.</div>
               ${(p.errors || []).length ? `
                 <div class="alert alert-warning" style="margin-bottom:12px;">
-                  <strong>Erreurs de lecture (aper??u) :</strong>
+                  <strong>Erreurs de lecture (aper?u) :</strong>
                   <div style="margin-top:6px;font-size:12px;">${(p.errors || []).slice(0, 10).map(e => `<div>${escapeHtml(e)}</div>`).join('')}</div>
                 </div>` : ''}
               ${sample.length ? `
@@ -371,7 +371,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
       try {
         setState({ importLoading: true });
         const result = await chiffrageApi.applyBudgetEdeDetailsImport(state.importFile, state.selectedProjectId);
-        const msg = `Import termin? : ${result.created || 0} ajout?e(s), ${result.skipped || 0} d?j?? existante(s), ${result.duplicates_in_file || 0} doublon(s) fichier ignor?(s).`;
+        const msg = `Import termin? : ${result.created || 0} ajout?e(s), ${result.skipped || 0} d?j? existante(s), ${result.duplicates_in_file || 0} doublon(s) fichier ignor?(s).`;
         if (result.total_errors) toast.warning(msg + ` ${result.total_errors} erreur(s).`);
         else toast.success(msg);
         state.preview = null;

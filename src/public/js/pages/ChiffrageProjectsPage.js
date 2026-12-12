@@ -499,7 +499,8 @@ export function createChiffrageProjectsPage() {
       <div class="admin-tabs" role="tablist" aria-label="Navigation chiffrage">
         <button role="tab" class="admin-tab" data-tab="projets" aria-selected="${state.activeTab === 'projets'}">Projets</button>
         <button role="tab" class="admin-tab" data-tab="budgets" aria-selected="${state.activeTab === 'budgets'}">Budget PMC</button>
-        <button role="tab" class="admin-tab" data-tab="couts" aria-selected="${state.activeTab === 'couts'}">Coût réel PMC</button>
+        <button role="tab" class="admin-tab" data-tab="couts" aria-selected="${state.activeTab === 'couts'}">Co?t r?el PMC</button>
+        <button role="tab" class="admin-tab" data-tab="ede" aria-selected="${state.activeTab === 'ede'}">Budget EDE</button>
       </div>
 
       <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">

@@ -472,11 +472,117 @@ async def apply_budget_ede_details_import(
 async def get_budget_ede_vs_pmc_analysis(
     q: str | None = None,
     project_no: str | None = None,
+    location_country: str | None = None,
+    status: str | None = None,
+    typology: str | None = None,
+    project_category: str | None = None,
+    min_overrun_pct: float | None = None,
     _: object = Depends(require_module_enabled("quoting")),
     __: object = Depends(require_permission("chiffrage.view")),
     db: AsyncSession = Depends(get_db),
 ):
-    return await svc.get_budget_ede_vs_pmc_analysis(db, q=q, project_no=project_no)
+    return await svc.get_budget_ede_vs_pmc_analysis(
+        db,
+        q=q,
+        project_no=project_no,
+        location_country=location_country,
+        status=status,
+        typology=typology,
+        project_category=project_category,
+        min_overrun_pct=min_overrun_pct,
+    )
+
+
+@router.get("/analysis/cost-drilldown", response_model=CostDetailListResponse)
+async def analysis_cost_drilldown(
+    project_number: str | None = None,
+    proj_dim_code: str | None = None,
+    q: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=500),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    items, total = await svc.list_cost_details(
+        db,
+        q=q,
+        project_number=project_number,
+        proj_dim_code=proj_dim_code,
+        page=page,
+        page_size=page_size,
+    )
+    return CostDetailListResponse(
+        items=[CostDetailResponse.model_validate(x) for x in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/analysis/ede-vs-pmc/export")
+async def export_budget_ede_vs_pmc_analysis(
+    q: str | None = None,
+    project_no: str | None = None,
+    location_country: str | None = None,
+    status: str | None = None,
+    typology: str | None = None,
+    project_category: str | None = None,
+    min_overrun_pct: float | None = None,
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    from io import BytesIO
+    from openpyxl import Workbook
+    from fastapi.responses import StreamingResponse
+
+    data = await svc.get_budget_ede_vs_pmc_analysis(
+        db,
+        q=q,
+        project_no=project_no,
+        location_country=location_country,
+        status=status,
+        typology=typology,
+        project_category=project_category,
+        min_overrun_pct=min_overrun_pct,
+    )
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Analyse"
+    ws.append([
+        "Project No","Project Name","Geo","Statut","Typologie",
+        "Groupe (2 car.)","Poste analytique","Libell? poste",
+        "Budget EDE (ref)","EDE ?/m?","Budget PMC","PMC ?/m?","Ecart PMC","Ecart PMC %","Ecart PMC ?/m?",
+        "Co?t r?el PMC","Co?t r?el ?/m?","Ecart Co?t r?el","Ecart Co?t r?el %","Ecart Co?t r?el ?/m?",
+        "Surface type","Surface m?"
+    ])
+    for proj in (data.get('items') or []):
+        pno = proj.get('project_no'); pname = proj.get('project_name')
+        geo = proj.get('location_country'); st = proj.get('status'); typo = proj.get('typology')
+        # totals row
+        t = proj.get('totals') or {}
+        ws.append([pno,pname,geo,st,typo,"TOTAL","","",t.get('ede'),None,t.get('pmc'),None,t.get('delta_pmc'),t.get('delta_pmc_pct'),None,t.get('cost'),None,t.get('delta_cost'),t.get('delta_cost_pct'),None,None,None])
+        for line in (proj.get('lines') or []):
+            code = line.get('project_dim_code')
+            group = (str(code).strip()[:2] if code else '(sans code)')
+            ws.append([
+                pno,pname,geo,st,typo,
+                group,
+                code,
+                line.get('project_dimension_name'),
+                line.get('ede'), line.get('ede_m2'),
+                line.get('pmc'), line.get('pmc_m2'),
+                line.get('delta_pmc'), line.get('delta_pmc_pct'), line.get('delta_pmc_m2'),
+                line.get('cost'), line.get('cost_m2'),
+                line.get('delta_cost'), line.get('delta_cost_pct'), line.get('delta_cost_m2'),
+                line.get('surface_type'), line.get('surface_m2'),
+            ])
+    bio = BytesIO()
+    wb.save(bio)
+    bio.seek(0)
+    headers = {"Content-Disposition": 'attachment; filename="analyse_ede_pmc.xlsx"'}
+    return StreamingResponse(bio, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers=headers)
 
 
 @router.get("/cost-details", response_model=CostDetailListResponse)

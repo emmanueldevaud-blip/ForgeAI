@@ -1182,6 +1182,11 @@ async def get_budget_ede_vs_pmc_analysis(
     *,
     q: str | None = None,
     project_no: str | None = None,
+    location_country: str | None = None,
+    status: str | None = None,
+    typology: str | None = None,
+    project_category: str | None = None,
+    min_overrun_pct: float | None = None,
 ):
     """Compare Budget EDE (reference) vs Budget PMC vs Cout reel PMC by project + project_dim_code.
     Only projects present in all 3 sources are returned.
@@ -1321,16 +1326,31 @@ async def get_budget_ede_vs_pmc_analysis(
         for i in range(0, len(project_refs), 1000):
             chunk = project_refs[i:i+1000]
             pres = await db.execute(
-                select(ChiffrageProject.reference, ChiffrageProject.name, ChiffrageProject.building_area_m2, ChiffrageProject.land_area_m2)
+                select(
+                    ChiffrageProject.reference,
+                    ChiffrageProject.name,
+                    ChiffrageProject.building_area_m2,
+                    ChiffrageProject.land_area_m2,
+                    ChiffrageProject.seats_count,
+                    ChiffrageProject.location_country,
+                    ChiffrageProject.status,
+                    ChiffrageProject.typology,
+                    ChiffrageProject.project_category,
+                )
                 .where(ChiffrageProject.reference.in_(chunk))
             )
-            for pref, pname, building_area, land_area in pres.all():
+            for pref, pname, building_area, land_area, seats_count, loc_country, pstatus, ptypology, pcategory in pres.all():
                 k = _norm_key(pref)
                 if k:
                     project_meta[k] = {
                         'name': _norm_key(pname) or None,
                         'building_area_m2': _f(building_area) if building_area is not None else None,
                         'land_area_m2': _f(land_area) if land_area is not None else None,
+                        'seats_count': _f(seats_count) if seats_count is not None else None,
+                        'location_country': _norm_key(loc_country) or None,
+                        'status': _norm_key(pstatus) or None,
+                        'typology': _norm_key(ptypology) or None,
+                        'project_category': _norm_key(pcategory) or None,
                     }
 
     def _surface_for_dim(dim_code, meta):
@@ -1386,11 +1406,16 @@ async def get_budget_ede_vs_pmc_analysis(
         t_ede = totals['ede']; t_pmc = totals['pmc']; t_cost = totals['cost']
         t_delta_pmc = t_pmc - t_ede
         t_delta_cost = t_cost - t_ede
-        result_items.append({
+        item = {
             'project_no': proj['project_no'],
             'project_name': proj['project_name'],
             'building_area_m2': round(meta['building_area_m2'], 2) if meta.get('building_area_m2') is not None else None,
             'land_area_m2': round(meta['land_area_m2'], 2) if meta.get('land_area_m2') is not None else None,
+            'seats_count': round(meta['seats_count'], 2) if meta.get('seats_count') is not None else None,
+            'location_country': meta.get('location_country'),
+            'status': meta.get('status'),
+            'typology': meta.get('typology'),
+            'project_category': meta.get('project_category'),
             'totals': {
                 'ede': round(t_ede, 2),
                 'pmc': round(t_pmc, 2),
@@ -1401,7 +1426,24 @@ async def get_budget_ede_vs_pmc_analysis(
                 'delta_cost_pct': round(_pct(t_delta_cost, t_ede), 2) if t_ede != 0 else None,
             },
             'lines': lines,
-        })
+        }
+        # apply project meta filters
+        if location_country and (item.get('location_country') or '').lower() != location_country.strip().lower():
+            continue
+        if status and (item.get('status') or '').lower() != status.strip().lower():
+            continue
+        if typology and (item.get('typology') or '').lower() != typology.strip().lower():
+            continue
+        if project_category and project_category.strip().lower() not in (item.get('project_category') or '').lower():
+            continue
+        if min_overrun_pct is not None:
+            pct = item['totals'].get('delta_cost_pct')
+            if pct is None or pct < float(min_overrun_pct):
+                # also accept if pmc overrun passes
+                pct2 = item['totals'].get('delta_pmc_pct')
+                if pct2 is None or pct2 < float(min_overrun_pct):
+                    continue
+        result_items.append(item)
 
     # sort by project_no
     def _sort_key(x):

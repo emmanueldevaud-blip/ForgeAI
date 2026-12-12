@@ -147,6 +147,17 @@ export const chiffrageApi = {
   getBudgetEdeVsPmcAnalysis(params = {}) {
     return request('GET', '/chiffrage/analysis/ede-vs-pmc', null, params);
   },
+  getAnalysisCostDrilldown(params = {}) {
+    return request('GET', '/chiffrage/analysis/cost-drilldown', null, params);
+  },
+  getBudgetEdeVsPmcAnalysisExportUrl(params = {}) {
+    const usp = new URLSearchParams();
+    for (const [k, v] of Object.entries(params || {})) {
+      if (v !== undefined && v !== null && v !== '') usp.set(k, String(v));
+    }
+    const qs = usp.toString();
+    return `/chiffrage/analysis/ede-vs-pmc/export${qs ? `?${qs}` : ''}`;
+  },
 
   listBudgetEdeDetails(params = {}) {
     return request('GET', '/chiffrage/budget-ede-details', null, params);

@@ -512,7 +512,6 @@ export function createChiffrageProjectsPage() {
         <div class="pagination-controls">
           <button class="btn btn-sm btn-secondary" id="projects-page-prev" ${(state.page || 1) <= 1 ? 'disabled' : ''}>Pr?c?dent</button>
           <button class="btn btn-sm btn-secondary" id="projects-page-next" ${(state.page || 1) >= totalPages ? 'disabled' : ''}>Suivant</button>
-          <button class="btn btn-sm btn-secondary" id="projects-filters-reset">R?initialiser</button>
         </div>
       </div>
 
@@ -558,7 +557,7 @@ export function createChiffrageProjectsPage() {
     container.innerHTML = `
       <div class="page-header">
         <div class="page-header-left">
-          <h1>Chiffrage</h1>
+          <h1>${state.activeTab === 'projets' ? 'Projets' : (state.activeTab === 'ede' ? 'Budget EDE' : (state.activeTab === 'budgets' ? 'Budget PMC' : (state.activeTab === 'couts' ? 'Coût réel PMC' : 'Analyse')))}</h1>
         </div>
         <div class="page-header-right">
           <span class="page-info">${state.activeTab === 'projets' ? `${state.total} projet(s)` : ''}</span>
@@ -587,6 +586,7 @@ export function createChiffrageProjectsPage() {
           ${getStatusOptions().map(st => { const label = st === 'active' ? 'Active' : (st === 'archived' ? 'Closed / Archived' : st); return `<option value="${escapeHtml(st)}" ${state.filters.status === st ? 'selected' : ''}>${escapeHtml(label)}</option>`; }).join('')}
         </select>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;align-items:center;flex:0 0 auto;">
+          <button class="btn btn-secondary" id="projects-filters-reset">Réinitialiser</button>
           <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
           <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser'}</button>
           <button class="btn btn-primary" id="projects-new">${state.showForm && !state.editing ? 'Fermer' : 'Nouveau projet'}</button>

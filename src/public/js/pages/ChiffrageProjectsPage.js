@@ -45,6 +45,7 @@ export function createChiffrageProjectsPage() {
   let costPage = null;
   let edePage = null;
   let analysisPage = null;
+  let projectsTable = null;
   let state = {
     common: { q: '', project_no: '' },
     activeTab: 'projets',

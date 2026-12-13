@@ -478,3 +478,68 @@ class ChiffrageCostDetail(Base):
     source_file: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class ChiffrageStandardArticleCost(Base):
+    __tablename__ = "chiffrage_standard_article_costs"
+    __table_args__ = (
+        Index("ix_chiffrage_std_article_costs_code", "code"),
+        Index("ix_chiffrage_std_article_costs_category", "category"),
+        Index("ix_chiffrage_std_article_costs_row_hash", "row_hash", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    designation: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    item_name_en: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    category: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    pu_fra: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+
+    pu_glp: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    pu_glp_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pu_glp_var: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    eff_glp: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+
+    pu_guf: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    pu_guf_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pu_guf_var: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    eff_guf: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+
+    pu_idf: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    pu_idf_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pu_idf_var: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    eff_idf: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+
+    pu_mtq: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    pu_mtq_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pu_mtq_var: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    eff_mtq: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+
+    pu_myt: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    pu_myt_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pu_myt_var: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    eff_myt: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+
+    pu_mus: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    pu_mus_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pu_mus_var: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    eff_mus: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+
+    pu_reu: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    pu_reu_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pu_reu_var: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    eff_reu: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+
+    pu_syc: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    pu_syc_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pu_syc_var: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    eff_syc: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+
+    eff_fra: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    remark: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    row_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_file: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

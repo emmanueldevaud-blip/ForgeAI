@@ -1,6 +1,18 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
 import { toast } from '../components/Toast.js';
 
+const TERRITORIES = [
+  { key: 'fra', label: 'FRA', currency: 'EUR' },
+  { key: 'glp', label: 'GLP', currency: 'EUR' },
+  { key: 'guf', label: 'GUF', currency: 'EUR' },
+  { key: 'idf', label: 'IDF', currency: 'EUR' },
+  { key: 'mtq', label: 'MTQ', currency: 'EUR' },
+  { key: 'myt', label: 'MYT', currency: 'EUR' },
+  { key: 'mus', label: 'MUS', currency: 'MUR' },
+  { key: 'reu', label: 'REU', currency: 'EUR' },
+  { key: 'syc', label: 'SYC', currency: 'SCR' },
+];
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -9,83 +21,509 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
+function fmtNum(n, decimals = 2) {
+  if (n === null || n === undefined || n === '') return '-';
+  const x = Number(n);
+  if (Number.isNaN(x)) return String(n);
+  return x.toLocaleString('fr-FR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+function fmtDate(v) {
+  if (!v) return '-';
+  const s = String(v);
+  return s.slice(0, 10) || '-';
+}
+function fmtPct(v) {
+  if (v === null || v === undefined || v === '') return '-';
+  const n = Number(v);
+  if (Number.isNaN(n)) return '-';
+  const sign = n > 0 ? '+' : '';
+  return sign + (n * 100).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+}
+function norm(v) { return (v ?? '').toString().trim().toLowerCase(); }
 
+export function createChiffrageStandardsPage() {
+  let container = null;
+  const state = {
+    activeTab: 'articles',
+    // article cost
+    loading: false,
+    error: null,
+    items: [],
+    total: 0,
+    page: 1,
+    page_size: 100,
+    q: '',
+    category: '',
+    categories: [],
+    expanded: {},
+    importPreview: null,
+    importFile: null,
+    importing: false,
+    // referentiels (existing)
+    stdItems: [],
+    stdSelected: null,
+    stdProjects: [],
+    stdVersions: [],
+    stdProjectId: '',
+    stdVersionId: '',
+    stdCompare: null,
+    stdForm: { name:'',typology:'SALLE_DE_CULTE',unit_code:'m2_batiment',currency_code:'EUR',version_label:'',notes:'' },
+    stdLineForm: {area_code:'',element_code:'',subelement_code:'',label:'',amount:'',unit_code:''},
+    stdLines: [],
+  };
 
-function fmt(n){ if(n===null||n===undefined||n==='') return 'non disponible'; const x=Number(n); if(Number.isNaN(x)) return String(n); return x.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
-function fmtPct(n){ if(n===null||n===undefined) return 'N/A'; const x=Number(n); if(Number.isNaN(x)) return 'N/A'; return x.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' %'; }
+  function setState(patch) { Object.assign(state, patch); render(); }
 
-export function createChiffrageStandardsPage(){
-  let container=null;
-  let state={items:[], selected:null, projects:[], versions:[], projectId:'', versionId:'', compare:null, loading:false, form:{name:'',typology:'SALLE_DE_CULTE',unit_code:'m2_batiment',currency_code:'EUR',version_label:'',notes:''}, lineForm:{area_code:'',element_code:'',subelement_code:'',label:'',amount:'',unit_code:''}, lines:[]};
-  function setState(p){ state={...state,...p}; render(); }
-  async function load(){ try{ const r=await chiffrageApi.listStandards(); setState({items:r.items||[]}); }catch(e){ toast.show(e?.message||'Erreur chargement standards','error'); } }
-  async function loadProjects(){ try{ const r=await chiffrageApi.listProjects({page:1,page_size:200}); state.projects=r.items||[]; }catch{} }
-  async function loadVersions(projectId){ state.versions=[]; state.versionId=''; if(!projectId) return; try{ const b=await chiffrageApi.listBudgets(projectId); let v=[]; for(const bud of (b.items||[])){ const vr=await chiffrageApi.listVersions(bud.id); (vr.items||[]).forEach(x=>v.push({...x,budget_name:bud.name})); } v.sort((a,b)=> (b.version_number-a.version_number)||(b.id-a.id)); state.versions=v; }catch(e){ toast.show(e?.message||'Erreur versions','error'); } }
-  async function saveStandard(){ try{
-    const payload={...state.form, lines: state.lines.map(l=>({...l, amount:Number(l.amount)}))};
-    await chiffrageApi.createStandard(payload); toast.show('Standard créé.','success'); state.lines=[]; state.form={...state.form,name:'',notes:'',version_label:''}; await load(); render();
-  }catch(e){ toast.show(e?.message||'Erreur création standard','error'); } }
-  async function openStandard(id){ try{ const r=await chiffrageApi.getStandard(id); setState({selected:r}); }catch(e){ toast.show(e?.message||'Erreur détail standard','error'); } }
-  async function runCompare(){ if(!state.versionId||!state.selected){ toast.show('Sélectionnez une version et un standard.','error'); return; } try{ const r=await chiffrageApi.compareVersionToStandard(state.versionId, state.selected.id, {level:4}); setState({compare:r}); }catch(e){ toast.show(e?.message||'Erreur comparaison standard','error'); } }
-  function bind(){
-    container.querySelector('#std-refresh')?.addEventListener('click', load);
-    container.querySelectorAll('[data-action="open-std"]').forEach(btn=>btn.addEventListener('click',()=>openStandard(Number(btn.dataset.id))));
+  async function loadArticles() {
+    setState({ loading: true, error: null });
+    try {
+      const res = await chiffrageApi.listStandardArticleCosts({
+        q: state.q || undefined,
+        category: state.category || undefined,
+        page: state.page,
+        page_size: state.page_size,
+      });
+      const items = Array.isArray(res?.items) ? res.items : [];
+      // build categories from loaded data (all pages approximation) + keep existing
+      const cats = new Set(state.categories || []);
+      items.forEach(it => { const c = (it.category || '').trim(); if (c) cats.add(c); });
+      setState({ loading: false, items, total: res?.total || 0, categories: Array.from(cats).sort((a,b)=>a.localeCompare(b,'fr')) });
+    } catch (e) {
+      setState({ loading: false, error: e?.message || 'Erreur de chargement des articles' });
+    }
+  }
+
+  async function loadAllCategoriesOnce() {
+    // load a larger page once to populate category filter if empty
+    if ((state.categories || []).length) return;
+    try {
+      const res = await chiffrageApi.listStandardArticleCosts({ page: 1, page_size: 500 });
+      const cats = new Set();
+      (res?.items || []).forEach(it => { const c = (it.category || '').trim(); if (c) cats.add(c); });
+      if (cats.size) { state.categories = Array.from(cats).sort((a,b)=>a.localeCompare(b,'fr')); render(); }
+    } catch (_) {}
+  }
+
+  // --- import ---
+  function openImportModal() {
+    state.importPreview = null; state.importFile = null;
+    render();
+    const modal = container.querySelector('#stdac-import-modal');
+    if (modal) modal.style.display = 'flex';
+  }
+  function closeImportModal() {
+    const modal = container.querySelector('#stdac-import-modal');
+    if (modal) modal.style.display = 'none';
+    state.importPreview = null; state.importFile = null;
+  }
+
+  async function onImportFileChange(file) {
+    if (!file) return;
+    state.importFile = file;
+    setState({ importing: true });
+    try {
+      const preview = await chiffrageApi.previewImportStandardArticleCosts(file);
+      state.importPreview = preview;
+      setState({ importing: false });
+      const modal = container.querySelector('#stdac-import-modal');
+      if (modal) modal.style.display = 'flex';
+    } catch (e) {
+      setState({ importing: false });
+      toast.show(e?.message || 'Erreur aper?u import', 'error');
+    }
+  }
+
+  async function applyImport() {
+    if (!state.importFile) { toast.show('S?lectionnez un fichier.', 'error'); return; }
+    setState({ importing: true });
+    try {
+      const res = await chiffrageApi.applyImportStandardArticleCosts(state.importFile);
+      toast.show(`Import termin? : ${res.imported_rows || 0} ajout?e(s), ${res.skipped_existing_rows || 0} d?j? existante(s).`, 'success');
+      closeImportModal();
+      state.page = 1;
+      state.categories = [];
+      await loadArticles();
+      await loadAllCategoriesOnce();
+    } catch (e) {
+      setState({ importing: false });
+      toast.show(e?.message || "Erreur import articles", 'error');
+    }
+  }
+
+  // --- referentiels (existing, preserved) ---
+  async function loadStandards() {
+    try { const r = await chiffrageApi.listStandards(); state.stdItems = r.items || []; render(); }
+    catch (e) { toast.show(e?.message || 'Erreur chargement standards', 'error'); }
+  }
+  async function loadProjects() {
+    try { const r = await chiffrageApi.listProjects({ page:1, page_size:200 }); state.stdProjects = r.items || []; }
+    catch (_) {}
+  }
+  async function loadVersions(projectId) {
+    state.stdVersions = []; state.stdVersionId = '';
+    if (!projectId) return;
+    try {
+      const b = await chiffrageApi.listBudgets(projectId);
+      let v = [];
+      for (const bud of (b.items || [])) {
+        const vr = await chiffrageApi.listVersions(bud.id);
+        (vr.items || []).forEach(x => v.push({ ...x, budget_name: bud.name }));
+      }
+      v.sort((a,b) => (b.version_number-a.version_number)||(b.id-a.id));
+      state.stdVersions = v;
+    } catch (e) { toast.show(e?.message || 'Erreur versions', 'error'); }
+  }
+  async function saveStandard() {
+    try {
+      const payload = { ...state.stdForm, lines: state.stdLines.map(l => ({...l, amount: Number(l.amount)})) };
+      await chiffrageApi.createStandard(payload);
+      toast.show('Standard cr??.', 'success');
+      state.stdLines = [];
+      state.stdForm = { ...state.stdForm, name:'', notes:'', version_label:'' };
+      await loadStandards();
+    } catch (e) { toast.show(e?.message || 'Erreur cr?ation standard', 'error'); }
+  }
+  async function openStandard(id) {
+    try { const r = await chiffrageApi.getStandard(id); state.stdSelected = r; render(); }
+    catch (e) { toast.show(e?.message || 'Erreur d?tail standard', 'error'); }
+  }
+  async function runCompare() {
+    if (!state.stdVersionId || !state.stdSelected) { toast.show('S?lectionnez une version et un standard.', 'error'); return; }
+    try { const r = await chiffrageApi.compareVersionToStandard(state.stdVersionId, state.stdSelected.id, { level: 4 }); state.stdCompare = r; render(); }
+    catch (e) { toast.show(e?.message || 'Erreur comparaison standard', 'error'); }
+  }
+
+  function bind() {
+    // tabs
+    container.querySelectorAll('[data-std-tab]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const tab = btn.getAttribute('data-std-tab');
+        state.activeTab = tab;
+        render();
+        if (tab === 'articles' && !state.items.length && !state.loading) await loadArticles();
+        if (tab === 'referentiels' && !state.stdItems.length) { await loadStandards(); await loadProjects(); render(); }
+      });
+    });
+
+    // article cost
+    container.querySelector('#stdac-refresh')?.addEventListener('click', async () => { await loadArticles(); });
+    container.querySelector('#stdac-open-import')?.addEventListener('click', openImportModal);
+    container.querySelector('#stdac-close-import')?.addEventListener('click', closeImportModal);
+    container.querySelector('#stdac-cancel-import')?.addEventListener('click', closeImportModal);
+    container.querySelector('#stdac-file')?.addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) onImportFileChange(f);
+    });
+    container.querySelector('#stdac-apply-import')?.addEventListener('click', applyImport);
+
+    const qInput = container.querySelector('#stdac-q');
+    if (qInput) {
+      let t = null;
+      qInput.addEventListener('input', (e) => {
+        clearTimeout(t);
+        const v = e.target.value;
+        t = setTimeout(() => { state.q = v; state.page = 1; loadArticles(); }, 300);
+      });
+    }
+    container.querySelector('#stdac-category')?.addEventListener('change', (e) => { state.category = e.target.value; state.page = 1; loadArticles(); });
+
+    container.querySelectorAll('[data-stdac-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-stdac-toggle');
+        state.expanded = { ...state.expanded, [id]: !state.expanded[id] };
+        render();
+      });
+    });
+
+    container.querySelector('#stdac-prev')?.addEventListener('click', async () => { if (state.page > 1) { state.page -= 1; await loadArticles(); } });
+    container.querySelector('#stdac-next')?.addEventListener('click', async () => {
+      const maxPage = Math.max(1, Math.ceil((state.total || 0) / state.page_size));
+      if (state.page < maxPage) { state.page += 1; await loadArticles(); }
+    });
+
+    // referentiels
+    container.querySelector('#std-refresh')?.addEventListener('click', loadStandards);
+    container.querySelectorAll('[data-action="open-std"]').forEach(btn => btn.addEventListener('click', () => openStandard(Number(btn.dataset.id))));
     container.querySelector('#std-save')?.addEventListener('click', saveStandard);
-    container.querySelector('#std-add-line')?.addEventListener('click',()=>{ const f=state.lineForm; if(!f.amount){ toast.show('Montant ligne requis','error'); return; } state.lines.push({...f}); state.lineForm={area_code:'',element_code:'',subelement_code:'',label:'',amount:'',unit_code:''}; render(); });
-    ['name','typology','unit_code','currency_code','version_label','notes'].forEach(k=>{ container.querySelector(`#std-${k}`)?.addEventListener('change',(e)=>{ state.form[k]=e.target.value; }); });
-    ['area_code','element_code','subelement_code','label','amount','unit_code'].forEach(k=>{ container.querySelector(`#stdl-${k}`)?.addEventListener('input',(e)=>{ state.lineForm[k]=e.target.value; }); });
-    container.querySelector('#std-project')?.addEventListener('change', async (e)=>{ state.projectId=e.target.value; await loadVersions(state.projectId); render(); });
-    container.querySelector('#std-version')?.addEventListener('change',(e)=>{ state.versionId=e.target.value; });
+    container.querySelector('#std-add-line')?.addEventListener('click', () => {
+      const f = state.stdLineForm;
+      if (!f.amount) { toast.show('Montant ligne requis', 'error'); return; }
+      state.stdLines.push({ ...f });
+      state.stdLineForm = { area_code:'',element_code:'',subelement_code:'',label:'',amount:'',unit_code:'' };
+      render();
+    });
+    ['name','typology','unit_code','currency_code','version_label','notes'].forEach(k => {
+      container.querySelector(`#std-${k}`)?.addEventListener('change', (e) => { state.stdForm[k] = e.target.value; });
+    });
+    ['area_code','element_code','subelement_code','label','amount','unit_code'].forEach(k => {
+      container.querySelector(`#stdl-${k}`)?.addEventListener('input', (e) => { state.stdLineForm[k] = e.target.value; });
+    });
+    container.querySelector('#std-project')?.addEventListener('change', async (e) => { state.stdProjectId = e.target.value; await loadVersions(state.stdProjectId); render(); });
+    container.querySelector('#std-version')?.addEventListener('change', (e) => { state.stdVersionId = e.target.value; });
     container.querySelector('#std-compare')?.addEventListener('click', runCompare);
   }
-  function render(){
-    if(!container) return;
-    const sel=state.selected; const cmp=state.compare;
-    container.innerHTML = `
-      <div class="page-header"><div><h1>Chiffrage — Standards de coûts</h1><p class="text-muted">Référentiels de standards (Lot 6). Comparaison au standard uniquement si typologie/devise/unité/périmètre compatibles.</p></div><div><button class="btn btn-secondary" id="std-refresh">Actualiser</button></div></div>
+
+  function renderImportModal() {
+    const p = state.importPreview;
+    const previewHtml = p ? `
+      <div style="margin-top:12px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <span class="badge" style="background:var(--color-bg-tertiary,#eef2ff);color:var(--color-text-primary,#3730a3);">${p.total_rows || 0} ligne(s) lues</span>
+          <span class="badge" style="background:#dcfce7;color:#166534;">${p.new_rows || 0} nouvelle(s)</span>
+          <span class="badge" style="background:var(--color-bg-tertiary,#f3f4f6);color:var(--color-text-primary,#374151);">${p.existing_rows || 0} d?j? existante(s)</span>
+        </div>
+        <div class="text-muted" style="font-size:12px;margin-bottom:8px;">Source : ${escapeHtml(p.source_file || '-')} ${p.sheet_name ? `(onglet ${escapeHtml(p.sheet_name)})` : ''}</div>
+        ${(p.sample_rows || []).length ? `
+          <div class="table-wrapper" style="max-height:220px;overflow:auto;">
+            <table class="users-table" style="min-width:700px;">
+              <thead><tr><th>Code</th><th>D?signation</th><th>Cat?gorie</th><th>Unit?</th><th>PU FRA</th></tr></thead>
+              <tbody>
+                ${(p.sample_rows || []).map(r => `<tr>
+                  <td>${escapeHtml(r.code || '-')}</td>
+                  <td>${escapeHtml(r.designation || '-')}</td>
+                  <td>${escapeHtml(r.category || '-')}</td>
+                  <td>${escapeHtml(r.unit || '-')}</td>
+                  <td>${escapeHtml(fmtNum(r.pu_fra))}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="text-muted" style="font-size:12px;margin-top:6px;">Aper?u des ${Math.min((p.sample_rows||[]).length, 20)} premi?res nouvelles lignes.</div>
+        ` : '<div class="text-muted">Aucune nouvelle ligne ? importer (tout existe d?j?).</div>'}
+      </div>` : '<div class="text-muted" style="margin-top:10px;">S?lectionnez le fichier Excel (onglet Articles) pour afficher l?aper?u.</div>';
+
+    return `
+      <div id="stdac-import-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:1000;align-items:center;justify-content:center;padding:16px;">
+        <div class="card" style="max-width:980px;width:100%;max-height:85vh;overflow:auto;padding:16px;">
+          <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px;">
+            <div>
+              <h3 style="margin:0;">Actualiser les Article Costs</h3>
+              <div class="text-muted" style="font-size:12px;">Import de l?onglet <strong>Articles</strong> (sans doublons : seules les nouvelles lignes sont ajout?es).</div>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="stdac-close-import">Fermer</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="file" id="stdac-file" class="form-input" accept=".xlsx,.xlsm,.xls" style="max-width:420px;">
+            <span class="text-muted" style="font-size:12px;">${state.importFile ? escapeHtml(state.importFile.name) : 'Aucun fichier s?lectionn?'}</span>
+          </div>
+          ${state.importing ? '<div class="text-muted" style="margin-top:10px;">Traitement en cours...</div>' : ''}
+          ${previewHtml}
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+            <button class="btn btn-secondary" id="stdac-cancel-import">Annuler</button>
+            <button class="btn btn-primary" id="stdac-apply-import" ${state.importing || !state.importFile ? 'disabled' : ''}>Importer les nouvelles lignes</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderArticlesTab() {
+    const items = state.items || [];
+    const maxPage = Math.max(1, Math.ceil((state.total || 0) / state.page_size));
+    const categories = state.categories || [];
+
+    return `
+      <div class="users-toolbar" style="flex-wrap:wrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
+        <input id="stdac-q" class="form-input" placeholder="Rechercher (code, d?signation, cat?gorie...)" value="${escapeHtml(state.q || '')}" style="width:340px;min-width:220px;flex:1 1 260px;">
+        <select id="stdac-category" class="form-input" style="width:220px;min-width:180px;flex:0 0 220px;">
+          <option value="">Toutes les cat?gories</option>
+          ${categories.map(c => `<option value="${escapeHtml(c)}" ${state.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+        </select>
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" id="stdac-refresh" ${state.loading ? 'disabled' : ''}>${state.loading ? 'Chargement...' : 'Actualiser'}</button>
+          <button class="btn btn-primary btn-sm" id="stdac-open-import">Importer / Actualiser</button>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center;font-size:12px;">
+        <span class="text-muted">Comparaison des co?ts articles (prix effectifs par territoire). D?tail (PU local / date / var / remarque) au clic sur une ligne.</span>
+        <span class="badge" style="background:var(--color-bg-tertiary,#eef2ff);color:var(--color-text-primary,#3730a3);">${state.total || 0} article(s)</span>
+      </div>
+
+      ${state.error ? `<div class="alert alert-danger">${escapeHtml(state.error)}</div>` : ''}
+      ${state.loading ? '<div class="empty-state">Chargement des articles...</div>' : ''}
+      ${(!state.loading && !items.length) ? '<div class="empty-state">Aucun article. Importez le fichier de r?f?rence (onglet Articles) via ?Importer / Actualiser?.</div>' : ''}
+
+      ${items.length ? `
+      <div class="table-wrapper">
+        <table class="users-table" style="min-width:1700px;">
+          <thead>
+            <tr>
+              <th style="min-width:90px;">Code</th>
+              <th style="min-width:260px;">D?signation</th>
+              <th style="min-width:140px;">Cat?gorie</th>
+              <th style="min-width:70px;">Unit?</th>
+              <th style="min-width:110px;background:var(--color-bg-secondary,#f8fafc);">PU FRA (r?f.)</th>
+              ${TERRITORIES.filter(t => t.key !== 'fra').map(t => `<th style="min-width:105px;">${t.label} <span class="text-muted" style="font-weight:400;">(${t.currency})</span></th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map(it => renderArticleRow(it)).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pagination-bar" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div class="text-muted" style="font-size:12px;">Page ${state.page} / ${maxPage} ? ${state.total || 0} article(s)</div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-secondary btn-sm" id="stdac-prev" ${state.page <= 1 ? 'disabled' : ''}>Pr?c?dent</button>
+          <button class="btn btn-secondary btn-sm" id="stdac-next" ${state.page >= maxPage ? 'disabled' : ''}>Suivant</button>
+        </div>
+      </div>` : ''}
+
+      ${renderImportModal()}
+    `;
+  }
+
+  function renderArticleRow(it) {
+    const id = String(it.id);
+    const expanded = !!state.expanded[id];
+    const fraEff = it.eff_fra ?? it.pu_fra;
+    const main = `
+      <tr data-stdac-toggle="${escapeHtml(id)}" style="cursor:pointer;${expanded ? 'background:var(--color-bg-secondary,#f8fafc);' : ''}">
+        <td><code>${escapeHtml(it.code || '-')}</code></td>
+        <td>
+          <div style="font-weight:600;color:var(--color-text-primary,#111827);">${escapeHtml(it.designation || '-')}</div>
+          ${it.item_name_en ? `<div class="text-muted" style="font-size:11px;">${escapeHtml(it.item_name_en)}</div>` : ''}
+        </td>
+        <td>${escapeHtml(it.category || '-')}</td>
+        <td>${escapeHtml(it.unit || '-')}</td>
+        <td style="background:var(--color-bg-secondary,#f8fafc);font-weight:700;">${escapeHtml(fmtNum(fraEff))}</td>
+        ${TERRITORIES.filter(t => t.key !== 'fra').map(t => {
+          const eff = it[`eff_${t.key}`];
+          const base = fraEff;
+          const has = eff !== null && eff !== undefined;
+          let color = 'var(--color-text-primary,inherit)';
+          if (has && base !== null && base !== undefined && Number(base) !== 0) {
+            const ratio = Number(eff) / Number(base);
+            if (ratio > 1.05) color = 'var(--color-danger,#dc2626)';
+            else if (ratio < 0.95) color = 'var(--color-success,#16a34a)';
+          }
+          return `<td style="color:${color};${has && Number(eff) !== Number(base || 0) ? 'font-weight:600;' : ''}">${has ? escapeHtml(fmtNum(eff)) : '<span class="text-muted">-</span>'}</td>`;
+        }).join('')}
+      </tr>`;
+
+    if (!expanded) return main;
+
+    const detailCells = TERRITORIES.filter(t => t.key !== 'fra').map(t => {
+      const pu = it[`pu_${t.key}`];
+      const dt = it[`pu_${t.key}_date`];
+      const vr = it[`pu_${t.key}_var`];
+      const eff = it[`eff_${t.key}`];
+      return `
+        <div style="min-width:150px;padding:8px;border:1px solid var(--color-border,#e5e7eb);border-radius:8px;background:var(--color-bg-primary,#fff);">
+          <div style="font-weight:700;margin-bottom:4px;">${t.label} <span class="text-muted" style="font-weight:400;">(${t.currency})</span></div>
+          <div style="font-size:12px;"><span class="text-muted">PU local :</span> ${pu == null ? '-' : escapeHtml(fmtNum(pu))}</div>
+          <div style="font-size:12px;"><span class="text-muted">Effectif :</span> ${eff == null ? '-' : escapeHtml(fmtNum(eff))}</div>
+          <div style="font-size:12px;"><span class="text-muted">Date :</span> ${escapeHtml(fmtDate(dt))}</div>
+          <div style="font-size:12px;"><span class="text-muted">Var / FRA :</span> ${vr == null ? '-' : escapeHtml(fmtPct(vr))}</div>
+        </div>`;
+    }).join('');
+
+    const detail = `
+      <tr>
+        <td colspan="${5 + (TERRITORIES.length - 1)}" style="background:var(--color-bg-secondary,#f8fafc);padding:12px;">
+          <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;">
+            <div><span class="text-muted">Code :</span> <strong>${escapeHtml(it.code || '-')}</strong></div>
+            <div><span class="text-muted">EN :</span> ${escapeHtml(it.item_name_en || '-')}</div>
+            <div><span class="text-muted">Remarque :</span> ${escapeHtml(it.remark || '-')}</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${detailCells}
+          </div>
+        </td>
+      </tr>`;
+    return main + detail;
+  }
+
+  function renderReferentielsTab() {
+    const sel = state.stdSelected;
+    const cmp = state.stdCompare;
+    return `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px;">
+        <span class="text-muted" style="font-size:12px;">R?f?rentiels de standards (comparaison version / standard). Fonctionnalit? existante conserv?e.</span>
+        <div style="margin-left:auto;"><button class="btn btn-secondary btn-sm" id="std-refresh">Actualiser</button></div>
+      </div>
+
       <div class="grid grid-2" style="gap:16px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));">
-        <div class="card"><h2>Standards</h2>
-          <div class="table-responsive"><table class="table"><thead><tr><th>Nom</th><th>Typologie</th><th>Unité</th><th>Devise</th><th>Actif</th><th></th></tr></thead>
-          <tbody>${(state.items||[]).map(s=>`<tr><td>${escapeHtml(s.name)}</td><td>${escapeHtml(s.typology)}</td><td>${escapeHtml(s.unit_code)}</td><td>${escapeHtml(s.currency_code)}</td><td>${s.is_active?'Oui':'Non'}</td><td><button class="btn btn-sm btn-secondary" data-action="open-std" data-id="${s.id}">Ouvrir</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty-state">Aucun standard.</td></tr>'}</tbody></table></div>
+        <div class="card"><div class="card-body">
+          <h2 style="margin-top:0;">Standards</h2>
+          <div class="table-wrapper"><table class="users-table"><thead><tr><th>Nom</th><th>Typologie</th><th>Unit?</th><th>Devise</th><th>Actif</th><th></th></tr></thead>
+          <tbody>${(state.stdItems||[]).map(st => `<tr><td>${escapeHtml(st.name)}</td><td>${escapeHtml(st.typology)}</td><td>${escapeHtml(st.unit_code)}</td><td>${escapeHtml(st.currency_code)}</td><td>${st.is_active?'Oui':'Non'}</td><td><button class="btn btn-sm btn-secondary" data-action="open-std" data-id="${st.id}">Ouvrir</button></td></tr>`).join('') || '<tr><td colspan="6" class="text-muted">Aucun standard.</td></tr>'}</tbody></table></div>
           <hr/>
-          <h3>Créer un standard</h3>
-          <div class="form-grid-2" style="gap:8px;">
-            <label class="form-group"><span>Nom</span><input class="form-control" id="std-name" value="${escapeHtml(state.form.name)}"></label>
-            <label class="form-group"><span>Typologie</span><select class="form-control" id="std-typology"><option value="SALLE_DE_CULTE" ${state.form.typology==='SALLE_DE_CULTE'?'selected':''}>SALLE_DE_CULTE</option><option value="LOGEMENT" ${state.form.typology==='LOGEMENT'?'selected':''}>LOGEMENT</option></select></label>
-            <label class="form-group"><span>Unité</span><select class="form-control" id="std-unit_code">${['m2_batiment','m2_plancher','m2_habitable','logement','place','forfait','unite'].map(u=>`<option value="${u}" ${state.form.unit_code===u?'selected':''}>${u}</option>`).join('')}</select></label>
-            <label class="form-group"><span>Devise</span><input class="form-control" id="std-currency_code" value="${escapeHtml(state.form.currency_code)}"></label>
-            <label class="form-group"><span>Version</span><input class="form-control" id="std-version_label" value="${escapeHtml(state.form.version_label||'')}"></label>
-            <label class="form-group"><span>Notes</span><input class="form-control" id="std-notes" value="${escapeHtml(state.form.notes||'')}"></label>
+          <h3>Cr?er un standard</h3>
+          <div class="form-grid-2" style="gap:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));">
+            <label class="form-group"><span>Nom</span><input class="form-input" id="std-name" value="${escapeHtml(state.stdForm.name)}"></label>
+            <label class="form-group"><span>Typologie</span><select class="form-input" id="std-typology"><option value="SALLE_DE_CULTE" ${state.stdForm.typology==='SALLE_DE_CULTE'?'selected':''}>SALLE_DE_CULTE</option><option value="LOGEMENT" ${state.stdForm.typology==='LOGEMENT'?'selected':''}>LOGEMENT</option></select></label>
+            <label class="form-group"><span>Unit?</span><select class="form-input" id="std-unit_code">${['m2_batiment','m2_plancher','m2_habitable','logement','place','forfait','unite'].map(u=>`<option value="${u}" ${state.stdForm.unit_code===u?'selected':''}>${u}</option>`).join('')}</select></label>
+            <label class="form-group"><span>Devise</span><input class="form-input" id="std-currency_code" value="${escapeHtml(state.stdForm.currency_code)}"></label>
+            <label class="form-group"><span>Version</span><input class="form-input" id="std-version_label" value="${escapeHtml(state.stdForm.version_label||'')}"></label>
+            <label class="form-group"><span>Notes</span><input class="form-input" id="std-notes" value="${escapeHtml(state.stdForm.notes||'')}"></label>
           </div>
-          <h4>Lignes de standard (L4 par défaut)</h4>
+          <h4>Lignes de standard</h4>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
-            <input class="form-control" id="stdl-area_code" placeholder="Area" value="${escapeHtml(state.lineForm.area_code)}">
-            <input class="form-control" id="stdl-element_code" placeholder="Element" value="${escapeHtml(state.lineForm.element_code)}">
-            <input class="form-control" id="stdl-subelement_code" placeholder="Subelement" value="${escapeHtml(state.lineForm.subelement_code)}">
-            <input class="form-control" id="stdl-label" placeholder="Libellé" value="${escapeHtml(state.lineForm.label)}">
-            <input class="form-control" id="stdl-amount" placeholder="Montant / unité std" value="${escapeHtml(state.lineForm.amount)}">
-            <input class="form-control" id="stdl-unit_code" placeholder="Unité (optionnel)" value="${escapeHtml(state.lineForm.unit_code)}">
+            <input class="form-input" id="stdl-area_code" placeholder="Area" value="${escapeHtml(state.stdLineForm.area_code)}">
+            <input class="form-input" id="stdl-element_code" placeholder="Element" value="${escapeHtml(state.stdLineForm.element_code)}">
+            <input class="form-input" id="stdl-subelement_code" placeholder="Subelement" value="${escapeHtml(state.stdLineForm.subelement_code)}">
+            <input class="form-input" id="stdl-label" placeholder="Libell?" value="${escapeHtml(state.stdLineForm.label)}">
+            <input class="form-input" id="stdl-amount" placeholder="Montant / unit? std" value="${escapeHtml(state.stdLineForm.amount)}">
+            <input class="form-input" id="stdl-unit_code" placeholder="Unit? (optionnel)" value="${escapeHtml(state.stdLineForm.unit_code)}">
           </div>
-          <div style="margin-top:8px;display:flex;gap:8px;"><button class="btn btn-secondary" id="std-add-line">Ajouter ligne</button><button class="btn btn-primary" id="std-save">Créer standard</button></div>
-          <div class="text-muted" style="margin-top:8px;">${state.lines.length} ligne(s) en attente.</div>
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-secondary" id="std-add-line">Ajouter ligne</button><button class="btn btn-primary" id="std-save">Cr?er standard</button></div>
+          <div class="text-muted" style="margin-top:8px;">${state.stdLines.length} ligne(s) en attente.</div>
+        </div></div>
+
+        <div class="card"><div class="card-body">
+          <h2 style="margin-top:0;">D?tail / comparaison</h2>
+          ${sel ? `<div><strong>${escapeHtml(sel.name)}</strong> ? ${escapeHtml(sel.typology)} ? ${escapeHtml(sel.unit_code)} ? ${escapeHtml(sel.currency_code)}</div>
+          <div class="table-wrapper" style="margin-top:8px;"><table class="users-table"><thead><tr><th>Code</th><th>Libell?</th><th>Montant std</th><th>Unit?</th></tr></thead><tbody>${(sel.lines||[]).map(l=>`<tr><td>${escapeHtml([l.area_code,l.element_code,l.subelement_code].filter(Boolean).join(' / ')||'-')}</td><td>${escapeHtml(l.label||'')}</td><td>${escapeHtml(fmtNum(l.amount))}</td><td>${escapeHtml(l.unit_code||'')}</td></tr>`).join('') || '<tr><td colspan="4" class="text-muted">Aucune ligne.</td></tr>'}</tbody></table></div>
+          <hr/>
+          <h3>Comparer ? une version</h3>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;align-items:end;">
+            <label class="form-group"><span>Projet</span><select class="form-input" id="std-project"><option value="">S?lectionner...</option>${state.stdProjects.map(p=>`<option value="${p.id}" ${String(state.stdProjectId)===String(p.id)?'selected':''}>${escapeHtml(p.name)}</option>`).join('')}</select></label>
+            <label class="form-group"><span>Version</span><select class="form-input" id="std-version"><option value="">S?lectionner...</option>${state.stdVersions.map(v=>`<option value="${v.id}" ${String(state.stdVersionId)===String(v.id)?'selected':''}>v${v.version_number} - ${escapeHtml(v.label||'')}</option>`).join('')}</select></label>
+            <div><button class="btn btn-primary" id="std-compare">Comparer</button></div>
+          </div>` : '<div class="empty-state">S?lectionnez un standard.</div>'}
+          ${cmp ? `<div style="margin-top:12px;" class="alert ${cmp.is_comparable?'alert-info':'alert-warning'}">${cmp.is_comparable?'Comparaison calcul?e.':'Comparaison non comparable / partielle.'} ${escapeHtml(cmp.incomparability_reason||'')}</div>
+          <div class="table-wrapper"><table class="users-table"><thead><tr><th>Code</th><th>Libell?</th><th>Std (unit?)</th><th>Attendu</th><th>R?el</th><th>?cart ?</th><th>?cart %</th><th>S?v?rit?</th><th>Note</th></tr></thead>
+          <tbody>${(cmp.rows||[]).map(r=>`<tr class="${r.severity==='critical'?'row-danger':(r.severity==='warning'?'row-warning':'')}"><td>${escapeHtml([r.area_code,r.element_code,r.subelement_code].filter(Boolean).join(' / ')||'-')}</td><td>${escapeHtml(r.label||'')}</td><td>${escapeHtml(fmtNum(r.standard_amount_unit))}</td><td>${escapeHtml(fmtNum(r.expected_amount))}</td><td>${escapeHtml(fmtNum(r.actual_amount))}</td><td>${escapeHtml(fmtNum(r.delta_amount))}</td><td>${r.delta_percent==null?'-':escapeHtml(Number(r.delta_percent).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' %')}</td><td>${escapeHtml(r.severity||'N/A')}</td><td>${escapeHtml(r.note||'')}</td></tr>`).join('') || '<tr><td colspan="9" class="text-muted">Aucune ligne.</td></tr>'}</tbody></table></div>` : ''}
+        </div></div>
+      </div>`;
+  }
+
+  function render() {
+    if (!container) return;
+    container.innerHTML = `
+      <div class="page-container">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Standards</h1>
+            <p class="page-subtitle">R?f?rentiels de co?ts et articles (Article Cost) pour comparaison.</p>
+          </div>
         </div>
 
-        <div class="card"><h2>Détail / comparaison</h2>
-          ${sel ? `<div><strong>${escapeHtml(sel.name)}</strong> — ${escapeHtml(sel.typology)} — ${escapeHtml(sel.unit_code)} — ${escapeHtml(sel.currency_code)}</div>
-          <div class="table-responsive" style="margin-top:8px;"><table class="table"><thead><tr><th>Code</th><th>Libellé</th><th>Montant std</th><th>Unité</th></tr></thead><tbody>${(sel.lines||[]).map(l=>`<tr><td>${escapeHtml([l.area_code,l.element_code,l.subelement_code].filter(Boolean).join(' / ')||'-')}</td><td>${escapeHtml(l.label||'')}</td><td>${fmt(l.amount)}</td><td>${escapeHtml(l.unit_code||'')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty-state">Aucune ligne.</td></tr>'}</tbody></table></div>
-          <hr/>
-          <h3>Comparer à une version</h3>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;align-items:end;">
-            <label class="form-group"><span>Projet</span><select class="form-control" id="std-project"><option value="">Sélectionner...</option>${state.projects.map(p=>`<option value="${p.id}" ${String(state.projectId)===String(p.id)?'selected':''}>${escapeHtml(p.name)}</option>`).join('')}</select></label>
-            <label class="form-group"><span>Version</span><select class="form-control" id="std-version"><option value="">Sélectionner...</option>${state.versions.map(v=>`<option value="${v.id}" ${String(state.versionId)===String(v.id)?'selected':''}>v${v.version_number} - ${escapeHtml(v.label||'')}</option>`).join('')}</select></label>
-            <div><button class="btn btn-primary" id="std-compare">Comparer</button></div>
-          </div>` : '<div class="empty-state">Sélectionnez un standard.</div>'}
-          ${cmp ? `<div style="margin-top:12px;" class="alert ${cmp.is_comparable?'alert-info':'alert-warning'}">${cmp.is_comparable?'Comparaison calculée.':'Comparaison non comparable / partielle.'} ${escapeHtml(cmp.incomparability_reason||'')}</div>
-          <div class="table-responsive"><table class="table"><thead><tr><th>Code</th><th>Libellé</th><th>Std (unité)</th><th>Attendu</th><th>Réel</th><th>Écart €</th><th>Écart %</th><th>Sévérité</th><th>Note</th></tr></thead>
-          <tbody>${(cmp.rows||[]).map(r=>`<tr class="${r.severity==='critical'?'row-danger':(r.severity==='warning'?'row-warning':'')}"><td>${escapeHtml([r.area_code,r.element_code,r.subelement_code].filter(Boolean).join(' / ')||'-')}</td><td>${escapeHtml(r.label||'')}</td><td>${fmt(r.standard_amount_unit)}</td><td>${fmt(r.expected_amount)}</td><td>${fmt(r.actual_amount)}</td><td>${fmt(r.delta_amount)}</td><td>${fmtPct(r.delta_percent)}</td><td>${escapeHtml(r.severity||'N/A')}</td><td>${escapeHtml(r.note||'')}</td></tr>`).join('') || '<tr><td colspan="9" class="empty-state">Aucune ligne.</td></tr>'}</tbody></table></div>` : ''}
+        <div class="card">
+          <div class="card-body">
+            <div class="chiffrage-tabs" style="margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn ${state.activeTab === 'articles' ? 'btn-primary' : 'btn-secondary'}" data-std-tab="articles">Article Cost</button>
+              <button class="btn ${state.activeTab === 'referentiels' ? 'btn-primary' : 'btn-secondary'}" data-std-tab="referentiels">R?f?rentiels</button>
+            </div>
+
+            ${state.activeTab === 'articles' ? renderArticlesTab() : renderReferentielsTab()}
+          </div>
         </div>
       </div>`;
     bind();
   }
-  return { async render(){ container=document.createElement('div'); container.className='page chiffrage-standards-page'; render(); await load(); await loadProjects(); return container; }, unmount(){ container=null; } };
+
+  return {
+    async render() {
+      container = document.createElement('div');
+      container.className = 'page chiffrage-standards-page';
+      render();
+      await loadArticles();
+      await loadAllCategoriesOnce();
+      return container;
+    },
+    unmount() { container = null; },
+  };
 }

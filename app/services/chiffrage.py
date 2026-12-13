@@ -1,5 +1,6 @@
 from pathlib import Path
 import hashlib
+import math
 from decimal import Decimal
 from datetime import datetime, date
 from fastapi import UploadFile
@@ -17,6 +18,7 @@ from app.models.chiffrage import (
     ChiffrageVersion,
     ChiffrageBudgetDetail,
     ChiffrageBudgetEdeDetail,
+    ChiffrageStandardArticleCost,
     ChiffrageCostDetail,
 )
 from app.schemas.chiffrage import BudgetCreate, BudgetUpdate, ProjectCreate, ProjectUpdate
@@ -1717,3 +1719,317 @@ async def list_cost_details(
 
 async def import_cost_details_from_excel(db: AsyncSession, *, file: UploadFile, user_id: int | None = None):
     return await apply_cost_details_import(db, file=file, user_id=user_id)
+
+
+# ----------------------------
+# Standard article costs (Article Cost tab)
+# ----------------------------
+
+STD_ARTICLE_TERRITORIES = [
+    ("FRA", "EUR"),
+    ("GLP", "EUR"),
+    ("GUF", "EUR"),
+    ("IDF", "EUR"),
+    ("MTQ", "EUR"),
+    ("MYT", "EUR"),
+    ("MUS", "MUR"),
+    ("REU", "EUR"),
+    ("SYC", "SCR"),
+]
+
+
+def _std_num(v):
+    if v is None:
+        return None
+    if isinstance(v, (int, float, Decimal)):
+        if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+            return None
+        return float(v)
+    txt = str(v).strip().replace("\xa0", "").replace(" ", "")
+    if not txt:
+        return None
+    txt = txt.replace(",", ".")
+    try:
+        return float(txt)
+    except Exception:
+        return None
+
+
+def _std_date(v):
+    if v is None:
+        return None
+    if isinstance(v, datetime):
+        return v
+    if isinstance(v, date):
+        return datetime(v.year, v.month, v.day)
+    txt = str(v).strip()
+    if not txt:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(txt, fmt)
+        except Exception:
+            pass
+    return None
+
+
+def _std_text(v):
+    if v is None:
+        return None
+    txt = str(v).strip()
+    return txt or None
+
+
+def _std_article_row_hash(data: dict) -> str:
+    parts = []
+    for k in [
+        "code", "designation", "item_name_en", "category", "unit", "pu_fra",
+        "pu_glp", "pu_glp_date", "pu_glp_var", "eff_glp",
+        "pu_guf", "pu_guf_date", "pu_guf_var", "eff_guf",
+        "pu_idf", "pu_idf_date", "pu_idf_var", "eff_idf",
+        "pu_mtq", "pu_mtq_date", "pu_mtq_var", "eff_mtq",
+        "pu_myt", "pu_myt_date", "pu_myt_var", "eff_myt",
+        "pu_mus", "pu_mus_date", "pu_mus_var", "eff_mus",
+        "pu_reu", "pu_reu_date", "pu_reu_var", "eff_reu",
+        "pu_syc", "pu_syc_date", "pu_syc_var", "eff_syc",
+        "eff_fra", "remark",
+    ]:
+        v = data.get(k)
+        if isinstance(v, datetime):
+            v = v.date().isoformat()
+        elif isinstance(v, float):
+            v = round(v, 6)
+        parts.append("" if v is None else str(v))
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def _parse_standard_article_costs_workbook(file_bytes: bytes, source_file: str) -> tuple[list[dict], dict]:
+    from openpyxl import load_workbook
+    from io import BytesIO
+
+    wb = load_workbook(BytesIO(file_bytes), data_only=True)
+    sheet_name = "Articles" if "Articles" in wb.sheetnames else wb.sheetnames[0]
+    ws = wb[sheet_name]
+
+    # find header row (row containing "Code" and "D?signation article")
+    header_row_idx = None
+    headers = {}
+    for row in ws.iter_rows(min_row=1, max_row=10):
+        values = {}
+        for idx, cell in enumerate(row, start=1):
+            val = _std_text(cell.value)
+            if val:
+                values[idx] = val
+        normalized = {k: v.strip().lower() for k, v in values.items()}
+        if any(v == "code" for v in normalized.values()) and any("d?signation" in v or "designation" in v for v in normalized.values()):
+            header_row_idx = row[0].row
+            headers = values
+            break
+    if not header_row_idx:
+        # fallback: row 2
+        header_row_idx = 2
+        for idx, cell in enumerate(list(ws.iter_rows(min_row=2, max_row=2))[0], start=1):
+            val = _std_text(cell.value)
+            if val:
+                headers[idx] = val
+
+    # map columns
+    col = {}
+    for idx, name in headers.items():
+        n = name.strip().lower()
+        col[n] = idx
+    import unicodedata
+    def _norm_name(x):
+        x = str(x).strip().lower()
+        x = unicodedata.normalize('NFD', x)
+        x = ''.join(ch for ch in x if unicodedata.category(ch) != 'Mn')
+        return x
+    col_norm = {_norm_name(k): v for k, v in col.items()}
+    def c(*names):
+        for name in names:
+            key = name.lower()
+            v = col.get(key)
+            if v:
+                return v
+            v = col_norm.get(_norm_name(name))
+            if v:
+                return v
+        return None
+
+    col_code = c("code")
+    col_des = c("d?signation article", "designation article", "designation")
+    col_item = c("item")
+    col_cat = c("cat?gorie", "categorie", "category")
+    col_unit = c("unit?", "unite", "unit")
+    col_pu_fra = c("pu-fra")
+    col_eff_fra = c("fra")
+    col_remark = c("remarque", "remark")
+
+    terr_cols = {}
+    for t, _cur in STD_ARTICLE_TERRITORIES:
+        tl = t.lower()
+        terr_cols[t] = {
+            "pu": c(f"pu-{tl}"),
+            "date": c(f"pu-{tl} date"),
+            "var": c(f"pu-{tl} var"),
+            "eff": c(tl),  # effective columns 32-40 are named FRA/GLP/...
+        }
+
+    rows = []
+    skipped = 0
+    categories = set()
+    for row in ws.iter_rows(min_row=header_row_idx + 1):
+        get = lambda idx: row[idx-1].value if idx and idx-1 < len(row) else None
+        code = _std_text(get(col_code))
+        designation = _std_text(get(col_des))
+        item_name_en = _std_text(get(col_item))
+        category = _std_text(get(col_cat))
+        unit = _std_text(get(col_unit))
+        pu_fra = _std_num(get(col_pu_fra))
+        eff_fra = _std_num(get(col_eff_fra))
+        remark = _std_text(get(col_remark))
+
+        # skip empty rows
+        if not any([code, designation, item_name_en, category, unit, pu_fra]):
+            continue
+        # skip rows that look like repeated header
+        if (designation or '').strip().lower() in {'d?signation article', 'designation article'}:
+            continue
+
+        data = {
+            "code": code,
+            "designation": designation,
+            "item_name_en": item_name_en,
+            "category": category,
+            "unit": unit,
+            "pu_fra": pu_fra,
+            "eff_fra": eff_fra if eff_fra is not None else pu_fra,
+            "remark": remark,
+        }
+        for t, _cur in STD_ARTICLE_TERRITORIES:
+            tc = terr_cols[t]
+            pu = _std_num(get(tc["pu"]))
+            eff = _std_num(get(tc["eff"]))
+            if t == "FRA":
+                # FRA is the reference: keep pu_fra/eff_fra only (no local date/var columns in model)
+                if pu is not None:
+                    data["pu_fra"] = pu
+                data["eff_fra"] = eff if eff is not None else data.get("pu_fra")
+            else:
+                data[f"pu_{t.lower()}"] = pu
+                data[f"pu_{t.lower()}_date"] = _std_date(get(tc["date"]))
+                data[f"pu_{t.lower()}_var"] = _std_num(get(tc["var"]))
+                data[f"eff_{t.lower()}"] = eff
+
+        # if effective missing but PU exists, fallback
+        for t, _ in STD_ARTICLE_TERRITORIES:
+            k = f"eff_{t.lower()}"
+            if data.get(k) is None:
+                pu = data.get("pu_fra") if t == "FRA" else data.get(f"pu_{t.lower()}")
+                if pu is not None:
+                    data[k] = pu
+
+        data["row_hash"] = _std_article_row_hash(data)
+        data["source_file"] = source_file
+        rows.append(data)
+        if category:
+            categories.add(category)
+
+    meta = {
+        "source_file": source_file,
+        "sheet_name": sheet_name,
+        "total_rows": len(rows),
+        "skipped_rows": skipped,
+        "categories": sorted(categories),
+        "territories": [t for t,_ in STD_ARTICLE_TERRITORIES],
+    }
+    return rows, meta
+
+
+async def list_standard_article_costs(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    category: str | None = None,
+    page: int = 1,
+    page_size: int = 100,
+):
+    stmt = select(ChiffrageStandardArticleCost)
+    count_stmt = select(func.count()).select_from(ChiffrageStandardArticleCost)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        cond = or_(
+            ChiffrageStandardArticleCost.code.ilike(like),
+            ChiffrageStandardArticleCost.designation.ilike(like),
+            ChiffrageStandardArticleCost.item_name_en.ilike(like),
+            ChiffrageStandardArticleCost.category.ilike(like),
+            ChiffrageStandardArticleCost.remark.ilike(like),
+        )
+        stmt = stmt.where(cond)
+        count_stmt = count_stmt.where(cond)
+    if category and category.strip():
+        stmt = stmt.where(ChiffrageStandardArticleCost.category == category.strip())
+        count_stmt = count_stmt.where(ChiffrageStandardArticleCost.category == category.strip())
+
+    total = (await db.execute(count_stmt)).scalar_one() or 0
+    stmt = stmt.order_by(ChiffrageStandardArticleCost.category.asc(), ChiffrageStandardArticleCost.designation.asc(), ChiffrageStandardArticleCost.id.asc())
+    stmt = stmt.offset((page - 1) * page_size).limit(page_size)
+    items = (await db.execute(stmt)).scalars().all()
+    return items, total
+
+
+async def preview_import_standard_article_costs(db: AsyncSession, *, file_bytes: bytes, source_file: str) -> dict:
+    rows, meta = _parse_standard_article_costs_workbook(file_bytes, source_file)
+    hashes = [r["row_hash"] for r in rows]
+    existing = set()
+    for i in range(0, len(hashes), 1000):
+        chunk = hashes[i:i+1000]
+        res = await db.execute(select(ChiffrageStandardArticleCost.row_hash).where(ChiffrageStandardArticleCost.row_hash.in_(chunk)))
+        existing.update(res.scalars().all())
+    new_rows = [r for r in rows if r["row_hash"] not in existing]
+    sample_rows = []
+    for r in new_rows[:20]:
+        sample_rows.append({
+            "code": r.get("code"),
+            "designation": r.get("designation"),
+            "category": r.get("category"),
+            "unit": r.get("unit"),
+            "pu_fra": r.get("pu_fra"),
+        })
+    return {
+        **meta,
+        "importable_rows": len(rows),
+        "existing_rows": len(rows) - len(new_rows),
+        "new_rows": len(new_rows),
+        "sample_rows": sample_rows,
+    }
+
+
+async def apply_import_standard_article_costs(db: AsyncSession, *, file_bytes: bytes, source_file: str, actor_user_id: int | None) -> dict:
+    rows, meta = _parse_standard_article_costs_workbook(file_bytes, source_file)
+    hashes = [r["row_hash"] for r in rows]
+    existing = set()
+    for i in range(0, len(hashes), 1000):
+        chunk = hashes[i:i+1000]
+        res = await db.execute(select(ChiffrageStandardArticleCost.row_hash).where(ChiffrageStandardArticleCost.row_hash.in_(chunk)))
+        existing.update(res.scalars().all())
+
+    to_create = [r for r in rows if r["row_hash"] not in existing]
+    for r in to_create:
+        obj = ChiffrageStandardArticleCost(**r)
+        db.add(obj)
+
+    if to_create:
+        await db.flush()
+
+    result = {
+        "source_file": source_file,
+        "sheet_name": meta.get("sheet_name"),
+        "total_rows": len(rows),
+        "imported_rows": len(to_create),
+        "skipped_existing_rows": len(rows) - len(to_create),
+        "categories": meta.get("categories", []),
+    }
+    await _audit(db, actor_user_id=actor_user_id, action="import_standard_article_costs", entity_type="chiffrage_standard_article_costs", entity_id=0, details_json=_json_dumps(result))
+    await db.commit()
+    return result

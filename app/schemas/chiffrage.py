@@ -461,3 +461,84 @@ class CostDetailListResponse(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+# --- Standard article costs (Article Cost tab) ---
+
+class StandardArticleCostResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code: str | None = None
+    designation: str | None = None
+    item_name_en: str | None = None
+    category: str | None = None
+    unit: str | None = None
+    pu_fra: Decimal | None = None
+
+    pu_glp: Decimal | None = None
+    pu_glp_date: datetime | None = None
+    pu_glp_var: Decimal | None = None
+    eff_glp: Decimal | None = None
+
+    pu_guf: Decimal | None = None
+    pu_guf_date: datetime | None = None
+    pu_guf_var: Decimal | None = None
+    eff_guf: Decimal | None = None
+
+    pu_idf: Decimal | None = None
+    pu_idf_date: datetime | None = None
+    pu_idf_var: Decimal | None = None
+    eff_idf: Decimal | None = None
+
+    pu_mtq: Decimal | None = None
+    pu_mtq_date: datetime | None = None
+    pu_mtq_var: Decimal | None = None
+    eff_mtq: Decimal | None = None
+
+    pu_myt: Decimal | None = None
+    pu_myt_date: datetime | None = None
+    pu_myt_var: Decimal | None = None
+    eff_myt: Decimal | None = None
+
+    pu_mus: Decimal | None = None
+    pu_mus_date: datetime | None = None
+    pu_mus_var: Decimal | None = None
+    eff_mus: Decimal | None = None
+
+    pu_reu: Decimal | None = None
+    pu_reu_date: datetime | None = None
+    pu_reu_var: Decimal | None = None
+    eff_reu: Decimal | None = None
+
+    pu_syc: Decimal | None = None
+    pu_syc_date: datetime | None = None
+    pu_syc_var: Decimal | None = None
+    eff_syc: Decimal | None = None
+
+    eff_fra: Decimal | None = None
+    remark: str | None = None
+
+    source_file: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class StandardArticleCostListResponse(BaseModel):
+    items: list[StandardArticleCostResponse]
+    total: int
+    page: int
+    page_size: int
+
+
+class StandardArticleCostImportPreviewResponse(BaseModel):
+    source_file: str
+    sheet_name: str | None = None
+    total_rows: int = 0
+    importable_rows: int = 0
+    existing_rows: int = 0
+    new_rows: int = 0
+    skipped_rows: int = 0
+    categories: list[str] = []
+    territories: list[str] = []
+    sample_rows: list[dict] = []

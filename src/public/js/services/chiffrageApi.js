@@ -221,6 +221,37 @@ export const chiffrageApi = {
   resolveImportRow(batchId, rowId, payload) { return request('POST', `/chiffrage/imports/${batchId}/rows/${rowId}/resolve`, payload); },
   getProjectAnalytics(projectId) { return request('GET', `/chiffrage/projects/${projectId}/analytics`); },
   exportVersionXlsx(versionId) { return `/chiffrage/versions/${versionId}/export.xlsx`; },
+  // Standard article costs (Article Cost tab)
+  listStandardArticleCosts(params = {}) { return request('GET', '/chiffrage/standard-article-costs', null, params); },
+  previewImportStandardArticleCosts(file) {
+    const form = new FormData();
+    form.append('file', file);
+    const token = api.token;
+    return fetch('/chiffrage/standard-article-costs/import/preview', {
+      method: 'POST',
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      credentials: 'include',
+      body: form,
+    }).then(async (r) => {
+      if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur aper?u import articles'); }
+      return r.json();
+    });
+  },
+  applyImportStandardArticleCosts(file) {
+    const form = new FormData();
+    form.append('file', file);
+    const token = api.token;
+    return fetch('/chiffrage/standard-article-costs/import/apply', {
+      method: 'POST',
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      credentials: 'include',
+      body: form,
+    }).then(async (r) => {
+      if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur import articles'); }
+      return r.json();
+    });
+  },
+
   listRatioReferences(params={}) { return request('GET', '/chiffrage/references/ratios', null, params); },
   listArticleReferences(params={}) { return request('GET', '/chiffrage/references/articles', null, params); },
   importReferences(file, replaceSource=false) {

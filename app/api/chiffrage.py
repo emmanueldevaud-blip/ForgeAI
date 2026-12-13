@@ -23,6 +23,9 @@ from app.schemas.chiffrage import (
     BudgetEdeDetailResponse,
     CostDetailListResponse,
     CostDetailResponse,
+    StandardArticleCostListResponse,
+    StandardArticleCostResponse,
+    StandardArticleCostImportPreviewResponse,
     ProjectCreate,
     ProjectListResponse,
     ProjectResponse,
@@ -1187,3 +1190,52 @@ async def export_compare_standard_csv(version_id: int, standard_id: int, level: 
         w.writerow([version_id, standard_id, level, r.get('row_type'), r.get('area_code'), r.get('element_code'), r.get('subelement_code'), r.get('label'), r.get('reference_amount'), r.get('current_amount'), r.get('delta_amount'), r.get('delta_percent'), r.get('severity')])
     buf.seek(0)
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f"attachment; filename=chiffrage-comparaison-standard-v{version_id}-s{standard_id}.csv"})
+
+
+# ----------------------------
+# Standard article costs (Article Cost tab)
+# ----------------------------
+
+@router.get("/standard-article-costs", response_model=StandardArticleCostListResponse)
+async def list_standard_article_costs(
+    q: str | None = None,
+    category: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=500),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    items, total = await svc.list_standard_article_costs(db, q=q, category=category, page=page, page_size=page_size)
+    return StandardArticleCostListResponse(
+        items=[StandardArticleCostResponse.model_validate(x) for x in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/standard-article-costs/import/preview", response_model=StandardArticleCostImportPreviewResponse)
+async def preview_import_standard_article_costs(
+    file: UploadFile = File(...),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.edit")),
+    db: AsyncSession = Depends(get_db),
+):
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Fichier vide")
+    return await svc.preview_import_standard_article_costs(db, file_bytes=content, source_file=file.filename or "article_costs.xlsx")
+
+
+@router.post("/standard-article-costs/import/apply")
+async def apply_import_standard_article_costs(
+    file: UploadFile = File(...),
+    _: object = Depends(require_module_enabled("quoting")),
+    current_user=Depends(require_permission("chiffrage.edit")),
+    db: AsyncSession = Depends(get_db),
+):
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Fichier vide")
+    return await svc.apply_import_standard_article_costs(db, file_bytes=content, source_file=file.filename or "article_costs.xlsx", actor_user_id=current_user.id)

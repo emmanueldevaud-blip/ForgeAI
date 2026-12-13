@@ -543,7 +543,6 @@ export function createChiffrageStandardsPage() {
         if (tab === 'articles' && !state.items.length && !state.loading) await loadArticles();
         if (tab === 'catalogue' && !state.catItems.length && !state.catLoading) { await loadCatalogue(); await loadCatalogueFiltersOnce(); }
         if (tab === 'analyse' && !state.anaItems.length && !state.anaLoading) {
-          if (!state.catCategories.length) { try { await loadCatalogue(); } catch(e){} }
           await loadArticleAnalysis();
         }
         if (tab === 'referentiels' && !state.stdItems.length) { await loadStandards(); await loadProjects(); render(); }

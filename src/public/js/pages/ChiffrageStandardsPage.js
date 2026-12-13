@@ -59,6 +59,7 @@ export function createChiffrageStandardsPage() {
     importPreview: null,
     importFile: null,
     importing: false,
+    importModalOpen: false,
     // referentiels (existing)
     stdItems: [],
     stdSelected: null,
@@ -106,28 +107,26 @@ export function createChiffrageStandardsPage() {
 
   // --- import ---
   function openImportModal() {
-    state.importPreview = null; state.importFile = null;
+    state.importPreview = null; state.importFile = null; state.importModalOpen = true;
     render();
-    const modal = container.querySelector('#stdac-import-modal');
-    if (modal) modal.style.display = 'flex';
   }
   function closeImportModal() {
-    const modal = container.querySelector('#stdac-import-modal');
-    if (modal) modal.style.display = 'none';
-    state.importPreview = null; state.importFile = null;
+    state.importModalOpen = false; state.importPreview = null; state.importFile = null;
+    render();
   }
 
   async function onImportFileChange(file) {
     if (!file) return;
     state.importFile = file;
+    state.importModalOpen = true;
     setState({ importing: true });
     try {
       const preview = await chiffrageApi.previewImportStandardArticleCosts(file);
       state.importPreview = preview;
+      state.importModalOpen = true;
       setState({ importing: false });
-      const modal = container.querySelector('#stdac-import-modal');
-      if (modal) modal.style.display = 'flex';
     } catch (e) {
+      state.importModalOpen = true;
       setState({ importing: false });
       toast.show(e?.message || 'Erreur aper?u import', 'error');
     }
@@ -135,6 +134,7 @@ export function createChiffrageStandardsPage() {
 
   async function applyImport() {
     if (!state.importFile) { toast.show('S?lectionnez un fichier.', 'error'); return; }
+    state.importModalOpen = true;
     setState({ importing: true });
     try {
       const res = await chiffrageApi.applyImportStandardArticleCosts(state.importFile);
@@ -145,6 +145,7 @@ export function createChiffrageStandardsPage() {
       await loadArticles();
       await loadAllCategoriesOnce();
     } catch (e) {
+      state.importModalOpen = true;
       setState({ importing: false });
       toast.show(e?.message || "Erreur import articles", 'error');
     }
@@ -195,9 +196,9 @@ export function createChiffrageStandardsPage() {
 
   function bind() {
     // tabs
-    container.querySelectorAll('[data-std-tab]').forEach(btn => {
+    container.querySelectorAll('[data-tab]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const tab = btn.getAttribute('data-std-tab');
+        const tab = btn.getAttribute('data-tab');
         state.activeTab = tab;
         render();
         if (tab === 'articles' && !state.items.length && !state.loading) await loadArticles();
@@ -293,7 +294,7 @@ export function createChiffrageStandardsPage() {
       </div>` : '<div class="text-muted" style="margin-top:10px;">S?lectionnez le fichier Excel (onglet Articles) pour afficher l?aper?u.</div>';
 
     return `
-      <div id="stdac-import-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:1000;align-items:center;justify-content:center;padding:16px;">
+      <div id="stdac-import-modal" style="display:${state.importModalOpen ? 'flex' : 'none'};position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:1000;align-items:center;justify-content:center;padding:16px;">
         <div class="card" style="max-width:980px;width:100%;max-height:85vh;overflow:auto;padding:16px;">
           <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px;">
             <div>
@@ -319,21 +320,8 @@ export function createChiffrageStandardsPage() {
   function renderArticlesTab() {
     const items = state.items || [];
     const maxPage = Math.max(1, Math.ceil((state.total || 0) / state.page_size));
-    const categories = state.categories || [];
 
     return `
-      <div class="users-toolbar" style="flex-wrap:wrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
-        <input id="stdac-q" class="form-input" placeholder="Rechercher (code, d?signation, cat?gorie...)" value="${escapeHtml(state.q || '')}" style="width:340px;min-width:220px;flex:1 1 260px;">
-        <select id="stdac-category" class="form-input" style="width:220px;min-width:180px;flex:0 0 220px;">
-          <option value="">Toutes les cat?gories</option>
-          ${categories.map(c => `<option value="${escapeHtml(c)}" ${state.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
-        </select>
-        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-secondary btn-sm" id="stdac-refresh" ${state.loading ? 'disabled' : ''}>${state.loading ? 'Chargement...' : 'Actualiser'}</button>
-          <button class="btn btn-primary btn-sm" id="stdac-open-import">Importer / Actualiser</button>
-        </div>
-      </div>
-
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center;font-size:12px;">
         <span class="text-muted">Comparaison des co?ts articles (prix effectifs par territoire). D?tail (PU local / date / var / remarque) au clic sur une ligne.</span>
         <span class="badge" style="background:var(--color-bg-tertiary,#eef2ff);color:var(--color-text-primary,#3730a3);">${state.total || 0} article(s)</span>
@@ -369,8 +357,6 @@ export function createChiffrageStandardsPage() {
           <button class="btn btn-secondary btn-sm" id="stdac-next" ${state.page >= maxPage ? 'disabled' : ''}>Suivant</button>
         </div>
       </div>` : ''}
-
-      ${renderImportModal()}
     `;
   }
 
@@ -439,10 +425,6 @@ export function createChiffrageStandardsPage() {
     const sel = state.stdSelected;
     const cmp = state.stdCompare;
     return `
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px;">
-        <span class="text-muted" style="font-size:12px;">R?f?rentiels de standards (comparaison version / standard). Fonctionnalit? existante conserv?e.</span>
-        <div style="margin-left:auto;"><button class="btn btn-secondary btn-sm" id="std-refresh">Actualiser</button></div>
-      </div>
 
       <div class="grid grid-2" style="gap:16px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));">
         <div class="card"><div class="card-body">
@@ -492,26 +474,48 @@ export function createChiffrageStandardsPage() {
 
   function render() {
     if (!container) return;
+    const categories = state.categories || [];
     container.innerHTML = `
-      <div class="page-container">
-        <div class="page-header">
-          <div>
-            <h1 class="page-title">Standards</h1>
-            <p class="page-subtitle">R?f?rentiels de co?ts et articles (Article Cost) pour comparaison.</p>
-          </div>
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1>Standards</h1>
         </div>
-
-        <div class="card">
-          <div class="card-body">
-            <div class="chiffrage-tabs" style="margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn ${state.activeTab === 'articles' ? 'btn-primary' : 'btn-secondary'}" data-std-tab="articles">Article Cost</button>
-              <button class="btn ${state.activeTab === 'referentiels' ? 'btn-primary' : 'btn-secondary'}" data-std-tab="referentiels">R?f?rentiels</button>
-            </div>
-
-            ${state.activeTab === 'articles' ? renderArticlesTab() : renderReferentielsTab()}
-          </div>
+        <div class="page-header-right">
+          <span class="page-info">${state.activeTab === 'articles' ? `${state.total || 0} article(s)` : `${(state.stdItems||[]).length} standard(s)`}</span>
         </div>
-      </div>`;
+      </div>
+
+      <div class="admin-tabs" role="tablist" aria-label="Navigation standards">
+        <button role="tab" class="admin-tab" data-tab="articles" aria-selected="${state.activeTab === 'articles'}">Article Cost</button>
+        <button role="tab" class="admin-tab" data-tab="referentiels" aria-selected="${state.activeTab === 'referentiels'}">R?f?rentiels</button>
+      </div>
+
+      ${state.activeTab === 'articles' ? `
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
+        <label class="sr-only" for="stdac-q">Rechercher</label>
+        <input id="stdac-q" type="search" class="form-input" placeholder="Rechercher (code, d?signation, cat?gorie...)" value="${escapeHtml(state.q || '')}" style="min-width:180px;flex:1 1 260px;">
+        <select id="stdac-category" class="form-input" style="width:220px;min-width:180px;flex:0 0 220px;">
+          <option value="">Toutes les cat?gories</option>
+          ${categories.map(c => `<option value="${escapeHtml(c)}" ${state.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+        </select>
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
+          <button class="btn btn-secondary" id="stdac-refresh" ${state.loading ? 'disabled' : ''}>${state.loading ? 'Chargement...' : 'Actualiser'}</button>
+          <button class="btn btn-primary" id="stdac-open-import">Importer / Actualiser</button>
+        </div>
+      </div>
+      ` : `
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
+        <div class="text-muted" style="font-size:12px;">R?f?rentiels de standards (comparaison version / standard).</div>
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
+          <button class="btn btn-secondary" id="std-refresh">Actualiser</button>
+        </div>
+      </div>
+      `}
+
+      ${state.activeTab === 'articles' ? renderArticlesTab() : renderReferentielsTab()}
+
+      ${renderImportModal()}
+    `;
     bind();
   }
 

@@ -1219,7 +1219,7 @@ async def list_standard_article_costs(
 async def preview_import_standard_article_costs(
     file: UploadFile = File(...),
     _: object = Depends(require_module_enabled("quoting")),
-    __: object = Depends(require_permission("chiffrage.edit")),
+    __: object = Depends(require_permission("chiffrage.import")),
     db: AsyncSession = Depends(get_db),
 ):
     content = await file.read()
@@ -1232,7 +1232,7 @@ async def preview_import_standard_article_costs(
 async def apply_import_standard_article_costs(
     file: UploadFile = File(...),
     _: object = Depends(require_module_enabled("quoting")),
-    current_user=Depends(require_permission("chiffrage.edit")),
+    current_user=Depends(require_permission("chiffrage.import")),
     db: AsyncSession = Depends(get_db),
 ):
     content = await file.read()

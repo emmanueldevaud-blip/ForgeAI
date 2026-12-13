@@ -416,7 +416,7 @@ export function createChiffrageStandardsPage() {
 
     if (state.anaLoading) return '<div class="empty-state">Chargement analyse articles...</div>';
     if (state.anaError) return `<div class="alert alert-danger">${escapeHtml(state.anaError)}</div>`;
-    if (!rows.length) return '<div class="empty-state">Aucune correspondance trouv?e. Ajustez les filtres ou baissez le seuil de fiabilit?.</div>';
+    if (!rows.length) return '<div class="empty-state">Aucune donn?e charg?e. Cliquez sur <strong>Actualiser</strong> pour lancer l\'analyse (comparaison par code article / r?f?rence).</div>';
 
     return `
       <div class="alert alert-info" style="margin-bottom:12px;">
@@ -545,13 +545,16 @@ export function createChiffrageStandardsPage() {
       btn.addEventListener('click', async () => {
         const tab = btn.getAttribute('data-tab');
         state.activeTab = tab;
-        render();
-        if (tab === 'articles' && !state.items.length && !state.loading) await loadArticles();
-        if (tab === 'catalogue' && !state.catItems.length && !state.catLoading) { await loadCatalogue(); await loadCatalogueFiltersOnce(); }
-        if (tab === 'analyse' && !state.anaItems.length) {
-          await loadArticleAnalysis();
+        try { render(); } catch (e) { console.error('[Standards] render error', e); }
+        try {
+          if (tab === 'articles' && !state.items.length && !state.loading) await loadArticles();
+          if (tab === 'catalogue' && !state.catItems.length && !state.catLoading) { await loadCatalogue(); await loadCatalogueFiltersOnce(); }
+          // Analyse: chargement manuel (bouton Actualiser) pour ?viter les requ?tes lourdes involontaires.
+          if (tab === 'referentiels' && !state.stdItems.length) { await loadStandards(); await loadProjects(); render(); }
+        } catch (e) {
+          console.error('[Standards] tab load error', e);
+          if (tab === 'analyse') { state.anaError = e?.message || String(e); state.anaLoading = false; try { render(); } catch(_) {} }
         }
-        if (tab === 'referentiels' && !state.stdItems.length) { await loadStandards(); await loadProjects(); render(); }
       });
     });
 

@@ -123,18 +123,19 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
                 <div class="table-responsive">
                   <table class="table">
                     <thead><tr>
-                      <th>Project Number</th><th>Proj. Dim. Code</th><th>Description</th><th>Extended Cost</th><th>Posting Date</th><th>Cost Type</th><th>Trans. No.</th>
+                      <th>Project Number</th><th>Proj. Dim. Code</th><th>Item Code</th><th>Description</th><th>Item</th><th>Extended Cost</th><th>Posting Date</th><th>Cost Type</th>
                     </tr></thead>
                     <tbody>
                       ${sample.map(r => `
                         <tr>
                           <td>${escapeHtml(r.project_number || '-')}</td>
                           <td>${escapeHtml(r.proj_dim_code || '-')}</td>
+                          <td>${escapeHtml(r.item_code || '-')}</td>
                           <td>${escapeHtml(r.transaction_description || '-')}</td>
+                          <td>${escapeHtml(r.item_name || '-')}</td>
                           <td>${fmtNum(r.extended_cost)}</td>
                           <td>${fmtDate(r.posting_date)}</td>
                           <td>${escapeHtml(r.cost_type || '-')}</td>
-                          <td>${escapeHtml(r.trans_no || '-')}</td>
                         </tr>`).join('')}
                     </tbody>
                   </table>
@@ -165,7 +166,10 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
               <th>Project Number</th>
               <th>Proj. Dim. Code</th>
               <th>Source Corp. Code</th>
+              <th>Item Code</th>
               <th>Transaction Description</th>
+              <th>Item Description</th>
+              <th>Item</th>
               <th>Extended Cost</th>
               <th>Document Date</th>
               <th>Posting Date</th>
@@ -183,7 +187,10 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
                 <td>${escapeHtml(r.project_number || '-')}</td>
                 <td><code>${escapeHtml(r.proj_dim_code || '-')}</code></td>
                 <td>${escapeHtml(r.source_corp_code || '-')}</td>
+                <td>${escapeHtml(r.item_code || '-')}</td>
                 <td>${escapeHtml(r.transaction_description || '-')}</td>
+                <td>${escapeHtml(r.item_description || '-')}</td>
+                <td>${escapeHtml(r.item_name || '-')}</td>
                 <td>${fmtNum(r.extended_cost)}</td>
                 <td>${fmtDate(r.document_date)}</td>
                 <td>${fmtDate(r.posting_date)}</td>

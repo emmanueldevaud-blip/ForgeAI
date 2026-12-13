@@ -1523,6 +1523,7 @@ def _parse_cost_details_xlsx(file_path: Path):
                 "project_number": _norm_str(_get(row, "Project Number")),
                 "proj_dim_code": _norm_str(_get(row, "Proj. Dim. Code")),
                 "source_corp_code": _norm_str(_get(row, "Source Corp. Code")),
+                "item_code": _norm_str(_get(row, "Item Code")),
                 "transaction_description": _norm_str(_get(row, "Transaction Description")),
                 "extended_cost": _to_decimal(_get(row, "Extended Cost")),
                 "document_date": _to_datetime(_get(row, "Document Date")),
@@ -1533,6 +1534,8 @@ def _parse_cost_details_xlsx(file_path: Path):
                 "trans_no": _norm_str(_get(row, "Trans. No.")),
                 "tag_sequence_number": _norm_str(_get(row, "Tag Sequence Number")),
                 "project_code": _norm_str(_get(row, "Project Code")),
+                "item_description": _norm_str(_get(row, "Item Description")),
+                "item_name": _norm_str(_get(row, "Item")),
             }
             if not data["project_number"] and not data["proj_dim_code"] and not data["transaction_description"]:
                 continue
@@ -1573,6 +1576,7 @@ async def preview_cost_details_import_from_excel(db: AsyncSession, *, file: Uplo
     to_create = 0
     duplicates_in_file = 0
     existing = 0
+    to_update = 0
     sample_new = []
     for r in rows:
         if r["duplicate_in_file"]:
@@ -1580,6 +1584,9 @@ async def preview_cost_details_import_from_excel(db: AsyncSession, *, file: Uplo
             continue
         if r["row_hash"] in existing_hashes:
             existing += 1
+            d = r["data"]
+            if d.get("item_code") or d.get("item_description") or d.get("item_name"):
+                to_update += 1
         else:
             to_create += 1
             if len(sample_new) < 20:
@@ -1596,6 +1603,7 @@ async def preview_cost_details_import_from_excel(db: AsyncSession, *, file: Uplo
         "summary": {
             "to_create": to_create,
             "existing": existing,
+            "to_update": to_update,
             "duplicates_in_file": duplicates_in_file,
             "parse_errors": len(parse_errors),
         },
@@ -1643,13 +1651,20 @@ async def apply_cost_details_import(db: AsyncSession, *, file: UploadFile, user_
 
     created = 0
     skipped = 0
+    updated_existing = 0
     errors = list(parse_errors[:50])
     batch = []
     batch_size = 1000
+    # build lookup for existing rows that may need item fields filled
+    existing_rows_to_update = []
     for r in unique_rows:
         rh = r["row_hash"]
         if rh in existing_hashes:
-            skipped += 1
+            data = r["data"]
+            if data.get("item_code") or data.get("item_description") or data.get("item_name"):
+                existing_rows_to_update.append(r)
+            else:
+                skipped += 1
             continue
         data = r["data"]
         try:
@@ -1657,6 +1672,7 @@ async def apply_cost_details_import(db: AsyncSession, *, file: UploadFile, user_
                 project_number=_norm_str(data.get("project_number")),
                 proj_dim_code=_norm_str(data.get("proj_dim_code")),
                 source_corp_code=_norm_str(data.get("source_corp_code")),
+                item_code=_norm_str(data.get("item_code")),
                 transaction_description=_norm_str(data.get("transaction_description")),
                 extended_cost=_to_decimal(data.get("extended_cost")),
                 document_date=data.get("document_date"),
@@ -1667,6 +1683,8 @@ async def apply_cost_details_import(db: AsyncSession, *, file: UploadFile, user_
                 trans_no=_norm_str(data.get("trans_no")),
                 tag_sequence_number=_norm_str(data.get("tag_sequence_number")),
                 project_code=_norm_str(data.get("project_code")),
+                item_description=_norm_str(data.get("item_description")),
+                item_name=_norm_str(data.get("item_name")),
                 row_hash=rh,
                 source_file=source_file,
             ))
@@ -1679,8 +1697,29 @@ async def apply_cost_details_import(db: AsyncSession, *, file: UploadFile, user_
             errors.append(str(e))
     if batch:
         db.add_all(batch)
+
+    # update existing rows with new item fields when missing
+    for r in existing_rows_to_update:
+        rh = r["row_hash"]
+        data = r["data"]
+        res = await db.execute(select(ChiffrageCostDetail).where(ChiffrageCostDetail.row_hash == rh))
+        obj = res.scalar_one_or_none()
+        if not obj:
+            skipped += 1
+            continue
+        changed = False
+        for attr in ("item_code", "item_description", "item_name"):
+            val = _norm_str(data.get(attr))
+            if val and not getattr(obj, attr):
+                setattr(obj, attr, val)
+                changed = True
+        if changed:
+            updated_existing += 1
+        else:
+            skipped += 1
+
     await db.commit()
-    return {"created": created, "skipped": skipped, "duplicates_in_file": duplicates_in_file, "errors": errors[:50], "total_errors": len(errors), "source_file": source_file, "total_rows": len(rows)}
+    return {"created": created, "skipped": skipped, "updated_existing": updated_existing, "duplicates_in_file": duplicates_in_file, "errors": errors[:50], "total_errors": len(errors), "source_file": source_file, "total_rows": len(rows)}
 
 
 async def list_cost_details(
@@ -1701,6 +1740,9 @@ async def list_cost_details(
             ChiffrageCostDetail.proj_dim_code.ilike(like),
             ChiffrageCostDetail.transaction_description.ilike(like),
             ChiffrageCostDetail.cost_type.ilike(like),
+            ChiffrageCostDetail.item_code.ilike(like),
+            ChiffrageCostDetail.item_description.ilike(like),
+            ChiffrageCostDetail.item_name.ilike(like),
             ChiffrageCostDetail.source_trans_no.ilike(like),
             ChiffrageCostDetail.trans_no.ilike(like),
         ))

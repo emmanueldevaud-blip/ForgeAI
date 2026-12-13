@@ -441,6 +441,7 @@ class CostDetailResponse(BaseModel):
     project_number: str | None = None
     proj_dim_code: str | None = None
     source_corp_code: str | None = None
+    item_code: str | None = None
     transaction_description: str | None = None
     extended_cost: Decimal | None = None
     document_date: datetime | None = None
@@ -451,6 +452,8 @@ class CostDetailResponse(BaseModel):
     trans_no: str | None = None
     tag_sequence_number: str | None = None
     project_code: str | None = None
+    item_description: str | None = None
+    item_name: str | None = None
     source_file: str | None = None
     created_at: datetime
     updated_at: datetime

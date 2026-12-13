@@ -340,9 +340,10 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
     const d = state.drilldown;
     if (!d) return '';
     const rows = d.items || [];
+    const totalCost = rows.reduce((a, r) => a + (Number(r.extended_cost) || 0), 0);
     return `
       <div class="modal-overlay" id="analysis-drill-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;">
-        <div class="card" style="max-width:1200px;width:100%;max-height:85vh;overflow:auto;padding:16px;">
+        <div class="card" style="max-width:1300px;width:100%;max-height:85vh;overflow:auto;padding:16px;">
           <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px;">
             <div>
               <h3 style="margin:0;">D\u00e9tail co\u00fbts r\u00e9els</h3>
@@ -353,24 +354,35 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
           ${d.loading ? '<div class="empty-state">Chargement...</div>' : ''}
           ${d.error ? `<div class="alert alert-danger">${escapeHtml(d.error)}</div>` : ''}
           ${(!d.loading && !d.error) ? `
-            <div class="text-muted" style="margin-bottom:8px;font-size:12px;">${rows.length} ligne(s) affich\u00e9e(s)${d.total ? ` / ${d.total}` : ''}</div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;">
+              <span class="text-muted">${rows.length} ligne(s) affich\u00e9e(s)${d.total ? ` / ${d.total}` : ''}</span>
+              <span style="font-weight:700;">Total : ${escapeHtml(fmtMoney(totalCost))}</span>
+            </div>
             <div class="table-wrapper">
-              <table class="users-table" style="min-width:1000px;">
+              <table class="users-table" style="min-width:1100px;">
                 <thead><tr>
-                  <th>Project No</th><th>Poste</th><th>Description</th><th>Cat\u00e9gorie</th><th>Type co\u00fbt</th><th>Quantit\u00e9</th><th>PU</th><th>Total</th><th>Date</th>
+                  <th>Project No</th>
+                  <th>Poste analytique</th>
+                  <th>Description transaction</th>
+                  <th>Type co\u00fbt</th>
+                  <th>Type transaction</th>
+                  <th>Co\u00fbt</th>
+                  <th>Date document</th>
+                  <th>Date compta</th>
+                  <th>N\u00b0 source</th>
                 </tr></thead>
                 <tbody>
                   ${rows.length ? rows.map(r => `
                     <tr>
                       <td>${escapeHtml(r.project_number||'-')}</td>
-                      <td><code>${escapeHtml(r.proj_dim_code||'-')}</code>${r.project_dimension_name?` <span class="text-muted">${escapeHtml(r.project_dimension_name)}</span>`:''}</td>
-                      <td>${escapeHtml(r.item_description||'-')}</td>
-                      <td>${escapeHtml(r.d365_category||'-')}</td>
-                      <td>${escapeHtml(r.cost_type_name||'-')}</td>
-                      <td>${r.quantity==null?'-':escapeHtml(fmtMoney(r.quantity))}</td>
-                      <td>${r.cost_price==null?'-':escapeHtml(fmtMoney(r.cost_price))}</td>
-                      <td>${r.extended_cost==null?'-':escapeHtml(fmtMoney(r.extended_cost))}</td>
-                      <td>${escapeHtml((r.accounting_date||'').toString().slice(0,10) || '-')}</td>
+                      <td><code>${escapeHtml(r.proj_dim_code||'-')}</code></td>
+                      <td title="${escapeHtml(r.transaction_description||'')}">${escapeHtml(r.transaction_description||'-')}</td>
+                      <td>${escapeHtml(r.cost_type||'-')}</td>
+                      <td>${escapeHtml(r.transaction_type||'-')}</td>
+                      <td style="font-weight:600;">${r.extended_cost==null?'-':escapeHtml(fmtMoney(r.extended_cost))}</td>
+                      <td>${escapeHtml((r.document_date||'').toString().slice(0,10) || '-')}</td>
+                      <td>${escapeHtml((r.posting_date||'').toString().slice(0,10) || '-')}</td>
+                      <td>${escapeHtml(r.source_trans_no||r.trans_no||'-')}</td>
                     </tr>`).join('') : '<tr><td colspan="9" class="text-muted">Aucune ligne de co\u00fbt r\u00e9el trouv\u00e9e.</td></tr>'}
                 </tbody>
               </table>

@@ -125,30 +125,93 @@ export function createChiffrageStandardsPage() {
   }
 
   // --- Catalogue articles ---
+  function catGroupKey(it) {
+    return (it.code_std || '').trim() || ((it.code_hub || '').trim() ? `HUB:${(it.code_hub||'').trim()}` : '') || `${(it.title||'').trim()}__${(it.manufacturer||'').trim()}`;
+  }
+  function normalizeTerritory(t) {
+    const v = (t || '').trim();
+    if (!v) return '';
+    if (v.toLowerCase().includes('france') && v.toLowerCase().includes('guadeloupe')) return 'France/Guadeloupe';
+    return v;
+  }
+  function groupCatalogueItems(items) {
+    const map = new Map();
+    for (const it of items) {
+      const key = catGroupKey(it);
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          code_std: it.code_std || '',
+          code_hub: it.code_hub || '',
+          category: it.category || '',
+          title: it.title || '',
+          manufacturer: it.manufacturer || '',
+          supplier: it.supplier || '',
+          base_unit: it.base_unit || '',
+          item_type: it.item_type || '',
+          image_name: it.image_name || '',
+          remark: it.remark || '',
+          byTerritory: {},
+          territories: [],
+          _rep: it,
+        });
+      }
+      const g = map.get(key);
+      const terr = normalizeTerritory(it.territory);
+      if (terr) {
+        if (!g.byTerritory[terr]) g.territories.push(terr);
+        g.byTerritory[terr] = it;
+      } else {
+        // no territory: keep as _rep
+        g._rep = it;
+      }
+      // fill missing representative fields
+      for (const f of ['code_std','code_hub','category','title','manufacturer','supplier','base_unit','item_type','image_name']) {
+        if (!g[f] && it[f]) g[f] = it[f];
+      }
+    }
+    return Array.from(map.values());
+  }
+
   async function loadCatalogue() {
     setState({ catLoading: true, catError: null });
     try {
-      const res = await chiffrageApi.listCatalogueArticles({
-        q: state.catQ || undefined,
-        category: state.catCategory || undefined,
-        territory: state.catTerritory || undefined,
-        supplier: state.catSupplier || undefined,
-        page: state.catPage,
-        page_size: state.catPageSize,
-      });
-      const items = Array.isArray(res?.items) ? res.items : [];
+      // load all pages for grouping by territory
+      let all = [];
+      let page = 1;
+      const pageSize = 500;
+      let total = 0;
+      while (true) {
+        const res = await chiffrageApi.listCatalogueArticles({
+          q: state.catQ || undefined,
+          category: state.catCategory || undefined,
+          territory: state.catTerritory || undefined,
+          supplier: state.catSupplier || undefined,
+          page,
+          page_size: pageSize,
+        });
+        const items = Array.isArray(res?.items) ? res.items : [];
+        total = res?.total || total;
+        all = all.concat(items);
+        if (!items.length || all.length >= total || items.length < pageSize) break;
+        page += 1;
+        if (page > 20) break; // safety
+      }
       const cats = new Set(state.catCategories || []);
       const terrs = new Set(state.catTerritories || []);
       const supps = new Set(state.catSuppliers || []);
-      items.forEach(it => {
+      all.forEach(it => {
+        const terr = normalizeTerritory(it.territory);
         if ((it.category||'').trim()) cats.add(it.category.trim());
-        if ((it.territory||'').trim()) terrs.add(it.territory.trim());
+        if (terr) terrs.add(terr);
         if ((it.supplier||'').trim()) supps.add(it.supplier.trim());
       });
+      const grouped = groupCatalogueItems(all);
       setState({
         catLoading: false,
-        catItems: items,
-        catTotal: res?.total || 0,
+        catItems: grouped,
+        catTotal: grouped.length,
+        catRawTotal: total,
         catCategories: Array.from(cats).sort((a,b)=>a.localeCompare(b,'fr')),
         catTerritories: Array.from(terrs).sort((a,b)=>a.localeCompare(b,'fr')),
         catSuppliers: Array.from(supps).sort((a,b)=>a.localeCompare(b,'fr')),
@@ -624,9 +687,19 @@ export function createChiffrageStandardsPage() {
       </div>`;
   }
 
-  function renderCatalogueRow(it) {
-    const id = String(it.id);
+  function renderCatalogueRow(it, territories) {
+    const id = String(it.key || it.id || Math.random());
     const expanded = !!state.catExpanded[id];
+    const terrs = territories || (state.catTerritories || []);
+    const priceCells = terrs.map(t => {
+      const row = (it.byTerritory || {})[t];
+      if (!row) return `<td style="text-align:right;"><span class="text-muted">-</span></td>`;
+      const val = row.base_unit_price;
+      const last = row.last_purchase_price;
+      const title = last != null ? `Dernier prix: ${fmtNum(last)}` : '';
+      return `<td style="text-align:right;" title="${escapeHtml(title)}">${escapeHtml(fmtNum(val))}</td>`;
+    }).join('');
+
     const main = `
       <tr data-stdcat-toggle="${escapeHtml(id)}" style="cursor:pointer;${expanded ? 'background:var(--color-bg-secondary,#f8fafc);' : ''}">
         <td><code>${escapeHtml(it.code_std || '-')}</code></td>
@@ -639,29 +712,46 @@ export function createChiffrageStandardsPage() {
         <td>${escapeHtml(it.manufacturer || '-')}</td>
         <td>${escapeHtml(it.supplier || '-')}</td>
         <td>${escapeHtml(it.base_unit || '-')}</td>
-        <td style="text-align:right;">${escapeHtml(fmtNum(it.base_unit_price))}</td>
-        <td>${escapeHtml(it.territory || '-')}</td>
-        <td style="text-align:right;">${escapeHtml(fmtNum(it.last_purchase_price))}</td>
+        ${priceCells}
       </tr>`;
     if (!expanded) return main;
 
+    const detailCols = 7 + terrs.length;
+    const perTerr = terrs.map(t => {
+      const row = (it.byTerritory || {})[t];
+      if (!row) return `
+        <div style="min-width:180px;padding:8px;border:1px solid var(--color-border,#e5e7eb);border-radius:8px;background:var(--color-bg-primary,#fff);">
+          <div style="font-weight:700;margin-bottom:4px;">${escapeHtml(t)}</div>
+          <div class="text-muted" style="font-size:12px;">Aucune donnée</div>
+        </div>`;
+      return `
+        <div style="min-width:180px;padding:8px;border:1px solid var(--color-border,#e5e7eb);border-radius:8px;background:var(--color-bg-primary,#fff);">
+          <div style="font-weight:700;margin-bottom:4px;">${escapeHtml(t)}</div>
+          <div style="font-size:12px;"><span class="text-muted">Prix base :</span> ${escapeHtml(fmtNum(row.base_unit_price))}</div>
+          <div style="font-size:12px;"><span class="text-muted">Dernier prix :</span> ${escapeHtml(fmtNum(row.last_purchase_price))}</div>
+          <div style="font-size:12px;"><span class="text-muted">Unité achat :</span> ${escapeHtml(row.purchase_unit || '-')}</div>
+          <div style="font-size:12px;"><span class="text-muted">Prix unité achat :</span> ${escapeHtml(fmtNum(row.purchase_unit_price))}</div>
+          <div style="font-size:12px;"><span class="text-muted">Réf produit :</span> ${escapeHtml(row.product_ref || '-')}</div>
+          <div style="font-size:12px;"><span class="text-muted">Réf fournisseur :</span> ${escapeHtml(row.supplier_ref || '-')}</div>
+          <div style="font-size:12px;"><span class="text-muted">Date facture :</span> ${escapeHtml(fmtDate(row.last_invoice_date))}</div>
+          <div style="font-size:12px;"><span class="text-muted">Mise à jour :</span> ${escapeHtml(fmtDate(row.updated_date))}</div>
+        </div>`;
+    }).join('');
+
+    const rep = it._rep || {};
     const detail = `
       <tr>
-        <td colspan="10" style="background:var(--color-bg-secondary,#f8fafc);padding:12px;">
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:12px;">
-            <div><span class="text-muted">Référence produit :</span> <strong>${escapeHtml(it.product_ref || '-')}</strong></div>
-            <div><span class="text-muted">Référence fournisseur :</span> ${escapeHtml(it.supplier_ref || '-')}</div>
-            <div><span class="text-muted">Unité d'achat :</span> ${escapeHtml(it.purchase_unit || '-')}</div>
-            <div><span class="text-muted">Prix unité d'achat :</span> ${escapeHtml(fmtNum(it.purchase_unit_price))}</div>
-            <div><span class="text-muted">Conversion unité de base :</span> ${escapeHtml(fmtNum(it.base_unit_conversion, 4))}</div>
-            <div><span class="text-muted">Date dernière facture :</span> ${escapeHtml(fmtDate(it.last_invoice_date))}</div>
-            <div><span class="text-muted">Date de mise à jour :</span> ${escapeHtml(fmtDate(it.updated_date))}</div>
-            <div><span class="text-muted">Outil de chiffrage :</span> ${escapeHtml(it.quoting_tool || '-')}</div>
-            <div><span class="text-muted">Image :</span> ${escapeHtml(it.image_name || '-')}</div>
-            <div style="grid-column:1/-1;"><span class="text-muted">Description fournisseur :</span> ${escapeHtml(it.supplier_description || '-')}</div>
-            <div style="grid-column:1/-1;"><span class="text-muted">Remarque :</span> ${escapeHtml(it.remark || '-')}</div>
-            <div style="grid-column:1/-1;"><span class="text-muted">Path :</span> ${escapeHtml(it.path || '-')}</div>
+        <td colspan="${detailCols}" style="background:var(--color-bg-secondary,#f8fafc);padding:12px;">
+          <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;">
+            <div><span class="text-muted">Code STD :</span> <strong>${escapeHtml(it.code_std || '-')}</strong></div>
+            <div><span class="text-muted">Code HuB :</span> ${escapeHtml(it.code_hub || '-')}</div>
+            <div><span class="text-muted">Outil chiffrage :</span> ${escapeHtml(rep.quoting_tool || '-')}</div>
+            <div><span class="text-muted">Image :</span> ${escapeHtml(rep.image_name || '-')}</div>
           </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">${perTerr}</div>
+          <div style="font-size:12px;margin-bottom:4px;"><span class="text-muted">Description fournisseur :</span> ${escapeHtml(rep.supplier_description || '-')}</div>
+          <div style="font-size:12px;margin-bottom:4px;"><span class="text-muted">Remarque :</span> ${escapeHtml(rep.remark || '-')}</div>
+          <div style="font-size:12px;"><span class="text-muted">Path :</span> ${escapeHtml(rep.path || '-')}</div>
         </td>
       </tr>`;
     return main + detail;
@@ -669,11 +759,12 @@ export function createChiffrageStandardsPage() {
 
   function renderCatalogueTab() {
     const items = state.catItems || [];
-    const maxPage = Math.max(1, Math.ceil((state.catTotal || 0) / state.catPageSize));
+    const territories = (state.catTerritories && state.catTerritories.length) ? state.catTerritories : ['France', 'Guadeloupe'];
     return `
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center;font-size:12px;">
-        <span class="text-muted">Base articles (catalogue). Détail complet au clic sur une ligne.</span>
+        <span class="text-muted">Base articles (catalogue), comparée par territoire. Détail complet au clic sur une ligne.</span>
         <span class="badge" style="background:var(--color-bg-tertiary,#eef2ff);color:var(--color-text-primary,#3730a3);">${state.catTotal || 0} article(s)</span>
+        ${state.catRawTotal ? `<span class="text-muted">(${state.catRawTotal} lignes source)</span>` : ''}
       </div>
 
       ${state.catError ? `<div class="alert alert-danger">${escapeHtml(state.catError)}</div>` : ''}
@@ -682,33 +773,23 @@ export function createChiffrageStandardsPage() {
 
       ${items.length ? `
       <div class="table-wrapper">
-        <table class="users-table" style="min-width:1500px;">
+        <table class="users-table" style="min-width:1400px;">
           <thead>
             <tr>
-              <th style="min-width:110px;">Code STD</th>
+              <th style="min-width:100px;">Code STD</th>
               <th style="min-width:90px;">Code HuB</th>
               <th style="min-width:120px;">Catégorie</th>
               <th style="min-width:260px;">Désignation</th>
               <th style="min-width:140px;">Fabricant</th>
-              <th style="min-width:160px;">Fournisseur</th>
-              <th style="min-width:70px;">Unité</th>
-              <th style="min-width:100px;text-align:right;">Prix base</th>
-              <th style="min-width:90px;">Territoire</th>
-              <th style="min-width:110px;text-align:right;">Dernier prix</th>
+              <th style="min-width:150px;">Fournisseur</th>
+              <th style="min-width:60px;">Unité</th>
+              ${territories.map(t => `<th style="min-width:120px;text-align:right;">${escapeHtml(t)} <span class="text-muted" style="font-weight:400;">(prix base)</span></th>`).join('')}
             </tr>
           </thead>
           <tbody>
-            ${items.map(it => renderCatalogueRow(it)).join('')}
+            ${items.map(it => renderCatalogueRow(it, territories)).join('')}
           </tbody>
         </table>
-      </div>
-
-      <div class="pagination-bar" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <div class="text-muted" style="font-size:12px;">Page ${state.catPage} / ${maxPage} — ${state.catTotal || 0} article(s)</div>
-        <div style="display:flex;gap:8px;">
-          <button class="btn btn-secondary btn-sm" id="stdcat-prev" ${state.catPage <= 1 ? 'disabled' : ''}>Précédent</button>
-          <button class="btn btn-secondary btn-sm" id="stdcat-next" ${state.catPage >= maxPage ? 'disabled' : ''}>Suivant</button>
-        </div>
       </div>` : ''}
     `;
   }
@@ -790,7 +871,7 @@ export function createChiffrageStandardsPage() {
       </div>
 
       ${state.activeTab === 'articles' ? `
-      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
+      <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
         <label class="sr-only" for="stdac-q">Rechercher</label>
         <input id="stdac-q" type="search" class="form-input" placeholder="Rechercher (code, désignation, catégorie...)" value="${escapeHtml(state.q || '')}" style="min-width:180px;flex:1 1 260px;">
         <select id="stdac-category" class="form-input" style="width:220px;min-width:180px;flex:0 0 220px;">
@@ -803,7 +884,7 @@ export function createChiffrageStandardsPage() {
         </div>
       </div>
       ` : state.activeTab === 'catalogue' ? `
-      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
+      <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
         <label class="sr-only" for="stdcat-q">Rechercher</label>
         <input id="stdcat-q" type="search" class="form-input" placeholder="Rechercher (code, désignation, fournisseur...)" value="${escapeHtml(state.catQ || '')}" style="width:220px;min-width:160px;flex:0 1 220px;">
         <select id="stdcat-category" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
@@ -824,7 +905,7 @@ export function createChiffrageStandardsPage() {
         </div>
       </div>
       ` : `
-      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
+      <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
         <div class="text-muted" style="font-size:12px;">Référentiels de standards (comparaison version / standard).</div>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
           <button class="btn btn-secondary" id="std-refresh">Actualiser</button>

@@ -291,7 +291,7 @@ export function createChiffrageStandardsPage() {
           </div>
           <div class="text-muted" style="font-size:12px;margin-top:6px;">Aperçu des ${Math.min((p.sample_rows||[]).length, 20)} premières nouvelles lignes.</div>
         ` : '<div class="text-muted">Aucune nouvelle ligne à importer (tout existe déjà).</div>'}
-      </div>` : '<div class="text-muted" style="margin-top:10px;">Sélectionnez le fichier Excel (onglet Articles) pour afficher l'aperçu.</div>';
+      </div>` : '<div class="text-muted" style="margin-top:10px;">Sélectionnez le fichier Excel (onglet Articles) pour afficher l’aperçu.</div>';
 
     return `
       <div id="stdac-import-modal" style="display:${state.importModalOpen ? 'flex' : 'none'};position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:1000;align-items:center;justify-content:center;padding:16px;">

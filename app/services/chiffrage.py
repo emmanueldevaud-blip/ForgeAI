@@ -2485,6 +2485,36 @@ def _norm_territory_label(v: str | None) -> str:
     }
     return mapping.get(low, t)
 
+def _extract_qty_from_text(*values: str | None) -> float | None:
+    # Extract quantity from descriptions like:
+    # "VAR PRIX 3 PCE ..." / "1 mois ..." / "2 PCE ..." / "1 ea ..."
+    txt = ' '.join([str(v) for v in values if v]).strip()
+    if not txt:
+        return None
+    # Prefer explicit "VAR PRIX <qty> <unit>"
+    m = re.search(r"\bVAR\s+PRIX\s+(\d+(?:[\.,]\d+)?)\s*([A-Za-zÀ-ÿ]{1,10})\b", txt, flags=re.IGNORECASE)
+    if not m:
+        # fallback: leading quantity + unit
+        m = re.search(r"^\s*(\d+(?:[\.,]\d+)?)\s*([A-Za-zÀ-ÿ]{1,10})\b", txt, flags=re.IGNORECASE)
+    if not m:
+        return None
+    try:
+        qty = float(m.group(1).replace(',', '.'))
+    except Exception:
+        return None
+    if qty <= 0:
+        return None
+    unit = (m.group(2) or '').strip().lower()
+    # Ignore time units (not item quantity for unit price comparison)
+    if unit in {'mois', 'month', 'months', 'an', 'ans', 'year', 'years', 'jour', 'jours', 'day', 'days', 'heure', 'heures', 'hr', 'hrs'}:
+        return None
+    # Accept common item units; if unknown but came from VAR PRIX, still accept
+    allowed = {'pce','pcs','pc','ea','u','un','unit','units','piece','pieces','pièce','pièces','lot','lots','sac','sacs','rlx','rouleau','rouleaux','ml','m','m2','m3','kg','l','paire','paires','boite','boites','boîte','boîtes'}
+    if unit in allowed or 'var prix' in txt.lower():
+        return qty
+    return None
+
+
 
 def _territories_for_project_geo(geo: str | None) -> list[str]:
     n = _norm_match_text(geo)
@@ -2573,6 +2603,7 @@ def _best_cost_match(cost: dict, cat: dict) -> tuple[int, str]:
 
 
 
+
 async def get_article_cost_analysis(
     db: AsyncSession,
     *,
@@ -2618,41 +2649,41 @@ async def get_article_cost_analysis(
             proj_territory[k] = terrs[0] if terrs else (_norm_territory_label(geo) or None)
             proj_name[k] = name
 
-    # Aggregate real costs by item_code (+ project) in SQL (avoid loading 20k rows in Python)
-    cost_agg_stmt = (
+    # Load only cost rows that have an item_code (small subset, quantity-aware)
+    cost_rows = (await db.execute(
         select(
             ChiffrageCostDetail.item_code,
             ChiffrageCostDetail.project_number,
-            func.count(ChiffrageCostDetail.id).label('cnt'),
-            func.avg(ChiffrageCostDetail.extended_cost).label('avg_cost'),
-            func.min(ChiffrageCostDetail.extended_cost).label('min_cost'),
-            func.max(ChiffrageCostDetail.extended_cost).label('max_cost'),
-            func.sum(ChiffrageCostDetail.extended_cost).label('sum_cost'),
-        )
-        .where(ChiffrageCostDetail.item_code.is_not(None))
-        .where(ChiffrageCostDetail.item_code != '')
-        .group_by(ChiffrageCostDetail.item_code, ChiffrageCostDetail.project_number)
-    )
-    cost_agg_rows = (await db.execute(cost_agg_stmt)).all()
+            ChiffrageCostDetail.extended_cost,
+            ChiffrageCostDetail.transaction_description,
+            ChiffrageCostDetail.item_description,
+            ChiffrageCostDetail.item_name,
+        ).where(ChiffrageCostDetail.item_code.is_not(None)).where(ChiffrageCostDetail.item_code != '')
+    )).all()
 
-    # index by normalized item_code -> list of aggregates by territory
+    # index by normalized item_code -> aggregated values
     code_aggs = {}
-    for item_code, project_number, cnt, avg_cost, min_cost, max_cost, sum_cost in cost_agg_rows:
+    for item_code, project_number, extended_cost, tx_desc, item_desc, item_name in cost_rows:
         norm = _norm_match_text(item_code)
         if not norm:
             continue
         pnum = str(project_number).strip() if project_number else None
         terr = proj_territory.get(pnum) if pnum else None
+        qty = _extract_qty_from_text(tx_desc, item_desc)
+        raw = float(extended_cost) if extended_cost is not None else None
+        unit_cost = (raw / qty) if (raw is not None and qty and qty > 0) else raw
         entry = {
             'item_code': item_code,
             'project_number': project_number,
             'project_name': proj_name.get(pnum) if pnum else None,
             'project_territory': terr,
-            'count': int(cnt or 0),
-            'avg': float(avg_cost) if avg_cost is not None else None,
-            'min': float(min_cost) if min_cost is not None else None,
-            'max': float(max_cost) if max_cost is not None else None,
-            'sum': float(sum_cost) if sum_cost is not None else None,
+            'count': 1,
+            'avg': unit_cost,
+            'min': unit_cost,
+            'max': unit_cost,
+            'sum': unit_cost,
+            'qty': qty,
+            'raw_cost': raw,
         }
         code_aggs.setdefault(norm, []).append(entry)
 
@@ -2740,71 +2771,53 @@ async def get_article_cost_analysis(
         elif cat_code_std and cat_code_std in ac_by_code:
             ac_match = ac_by_code[cat_code_std]; ac_score = 100; ac_reason = 'Code STD = Code Article Cost'
 
-        # match real costs by exact code/ref only (fast, no full table scan)
-        matched_aggs = []
+        # match real costs by exact code/ref only (fast)
+        matched_rows = []
         seen_keys = set()
         def _add_code(code, reason, score):
             if not code or code not in code_aggs:
                 return
             for e in code_aggs[code]:
-                k = (code, e.get('project_number'))
+                k = (code, e.get('project_number'), e.get('raw_cost'), e.get('qty'))
                 if k in seen_keys:
                     continue
                 seen_keys.add(k)
-                matched_aggs.append({**e, 'match_score': score, 'match_reason': reason})
+                matched_rows.append({**e, 'match_score': score, 'match_reason': reason})
 
         _add_code(cat_code_hub, 'Item Code = Code HuB', 100)
         _add_code(cat_code_std, 'Item Code = Code STD', 100)
-        _add_code(cat_ref, 'Item Code = R?f?rence produit', 95)
-        _add_code(cat_sup_ref, 'Item Code = R?f?rence fournisseur', 95)
-
-        # optional: if no code match and q is provided, do a light SQL LIKE search on description for this item
-        # (bounded: only when user is actively searching, and limited rows)
-        if not matched_aggs and q and q.strip() and (g.get('code_hub') or g.get('code_std')):
-            pass
+        _add_code(cat_ref, 'Item Code = Référence produit', 95)
+        _add_code(cat_sup_ref, 'Item Code = Référence fournisseur', 95)
 
         # territory filter on costs
         if territory_filter:
-            matched_aggs = [c for c in matched_aggs if (c.get('project_territory') == territory_filter) or (c.get('project_territory') is None)]
+            matched_rows = [c for c in matched_rows if (c.get('project_territory') == territory_filter) or (c.get('project_territory') is None)]
 
-        # compute per-territory averages
+        # compute per-territory averages (unit cost when quantity detected)
         real_by_territory = {}
         for terr in territories_set:
-            vals = []
-            total_count = 0
-            total_sum = 0.0
-            for c in matched_aggs:
-                if c.get('project_territory') == terr or (not c.get('project_territory') and terr in g['by_territory']):
-                    if c.get('avg') is not None and c.get('count'):
-                        # weighted by count
-                        vals.append((c['avg'], c['count'], c.get('min'), c.get('max'), c.get('sum')))
-                        total_count += c['count']
-                        total_sum += (c['sum'] if c.get('sum') is not None else c['avg'] * c['count'])
-            if total_count > 0:
+            vals = [c['avg'] for c in matched_rows if c.get('avg') is not None and (c.get('project_territory') == terr or (not c.get('project_territory') and terr in g['by_territory']))]
+            if vals:
                 real_by_territory[terr] = {
-                    'avg': (total_sum / total_count),
-                    'min': min(v[2] for v in vals if v[2] is not None) if any(v[2] is not None for v in vals) else None,
-                    'max': max(v[3] for v in vals if v[3] is not None) if any(v[3] is not None for v in vals) else None,
-                    'count': total_count,
-                    'sum': total_sum,
+                    'avg': sum(vals) / len(vals),
+                    'min': min(vals),
+                    'max': max(vals),
+                    'count': len(vals),
+                    'sum': sum(vals),
                 }
-
-        all_count = sum(c.get('count') or 0 for c in matched_aggs)
-        all_sum = sum((c.get('sum') if c.get('sum') is not None else ((c.get('avg') or 0) * (c.get('count') or 0))) for c in matched_aggs)
+        all_vals = [c['avg'] for c in matched_rows if c.get('avg') is not None]
         real_global = None
-        if all_count > 0:
-            mins = [c['min'] for c in matched_aggs if c.get('min') is not None]
-            maxs = [c['max'] for c in matched_aggs if c.get('max') is not None]
-            real_global = {'avg': all_sum / all_count, 'min': min(mins) if mins else None, 'max': max(maxs) if maxs else None, 'count': all_count, 'sum': all_sum}
+        if all_vals:
+            real_global = {'avg': sum(all_vals)/len(all_vals), 'min': min(all_vals), 'max': max(all_vals), 'count': len(all_vals), 'sum': sum(all_vals)}
 
-        best_match_score = max([c['match_score'] for c in matched_aggs], default=0)
-        match_status = 'matched' if matched_aggs else 'unmatched'
-        if matched_aggs and best_match_score < min_score:
+        best_match_score = max([c['match_score'] for c in matched_rows], default=0)
+        match_status = 'matched' if matched_rows else 'unmatched'
+        if matched_rows and best_match_score < min_score:
             match_status = 'low_confidence'
 
-        if not include_unmatched and not matched_aggs:
+        if not include_unmatched and not matched_rows:
             continue
-        if matched_aggs and best_match_score < min_score:
+        if matched_rows and best_match_score < min_score:
             continue
 
         comparison = {}
@@ -2831,9 +2844,11 @@ async def get_article_cost_analysis(
                 'reference_price': ref_price,
             }
 
-        # sample detail rows (fetch few actual rows for matched codes)
         top_matches = []
-        for c in sorted(matched_aggs, key=lambda x: (-x.get('match_score',0), -(x.get('count') or 0)))[:10]:
+        for c in sorted(matched_rows, key=lambda x: (-x.get('match_score',0), -(abs(x.get('avg') or 0))))[:10]:
+            qty = c.get('qty')
+            raw = c.get('raw_cost')
+            desc = f"Coût unitaire" + (f" (={raw:g} / {qty:g})" if qty and raw is not None else " (quantité non détectée)")
             top_matches.append({
                 'match_score': c.get('match_score'),
                 'match_reason': c.get('match_reason'),
@@ -2841,8 +2856,8 @@ async def get_article_cost_analysis(
                 'project_name': c.get('project_name'),
                 'project_territory': c.get('project_territory'),
                 'item_code': c.get('item_code'),
-                'item_name': None,
-                'transaction_description': f"Agr?g? ({c.get('count')} lignes)",
+                'item_name': c.get('item_name'),
+                'transaction_description': desc,
                 'extended_cost': c.get('avg'),
                 'document_date': None,
             })
@@ -2865,7 +2880,7 @@ async def get_article_cost_analysis(
             } if ac_match else None,
             'real_global': real_global,
             'comparison': comparison,
-            'matched_costs_count': all_count,
+            'matched_costs_count': len(matched_rows),
             'matched_costs_sample': top_matches,
         })
 

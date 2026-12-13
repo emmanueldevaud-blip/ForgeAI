@@ -549,7 +549,9 @@ export function createChiffrageStandardsPage() {
         try {
           if (tab === 'articles' && !state.items.length && !state.loading) await loadArticles();
           if (tab === 'catalogue' && !state.catItems.length && !state.catLoading) { await loadCatalogue(); await loadCatalogueFiltersOnce(); }
-          // Analyse: chargement manuel (bouton Actualiser) pour ?viter les requ?tes lourdes involontaires.
+          if (tab === 'analyse' && !state.anaItems.length) {
+            await loadArticleAnalysis();
+          }
           if (tab === 'referentiels' && !state.stdItems.length) { await loadStandards(); await loadProjects(); render(); }
         } catch (e) {
           console.error('[Standards] tab load error', e);
@@ -625,7 +627,6 @@ export function createChiffrageStandardsPage() {
     });
 
     // analyse articles
-    container.querySelector('#stdana-refresh')?.addEventListener('click', async () => { await loadArticleAnalysis(); });
     const aqInput = container.querySelector('#stdana-q');
     if (aqInput) {
       let t = null;
@@ -1137,7 +1138,7 @@ export function createChiffrageStandardsPage() {
           <input id="stdana-unmatched" type="checkbox" ${state.anaIncludeUnmatched ? 'checked' : ''}> Inclure sans match
         </label>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
-          <button class="btn btn-secondary" id="stdana-refresh" ${state.anaLoading ? 'disabled' : ''}>${state.anaLoading ? 'Chargement...' : 'Actualiser'}</button>
+          <span class="text-muted" style="font-size:12px;">${state.anaLoading ? 'Chargement...' : ''}</span>
         </div>
       </div>
       ` : `

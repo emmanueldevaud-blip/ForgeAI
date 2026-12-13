@@ -250,7 +250,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
         </select>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
           <input type="file" id="cost-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
-          <button class="btn btn-primary" id="cost-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Importer / Actualiser'}</button>
+          <button class="btn btn-primary" id="cost-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser'}</button>
         </div>
       </div>
 

@@ -148,7 +148,8 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
               </div>
               <div class="form-group">
                 <label for="ede-import-file"><strong>Fichier Excel *</strong></label>
-                <input type="file" id="ede-import-file" class="form-input" accept=".xlsx,.xlsm,.xls">
+                <button class="btn btn-secondary" id="ede-filters-reset">Réinitialiser</button>
+          <input type="file" id="ede-import-file" class="form-input" accept=".xlsx,.xlsm,.xls">
                 <div class="text-muted" style="margin-top:6px;font-size:12px;">Colonnes attendues : Description de l'article, Quantité, UdM base, Coût unitaire, Total avec inflation, Proj. Dimension...</div>
               </div>
             </div>
@@ -294,7 +295,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
           ${dimCodeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_dim_code === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
-          <button class="btn btn-primary" id="ede-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Importer / Actualiser'}</button>
+          <button class="btn btn-primary" id="ede-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser'}</button>
         </div>
       </div>
 
@@ -305,7 +306,6 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
         <div class="pagination-controls">
           <button class="btn btn-sm btn-secondary" id="ede-prev" ${state.page <= 1 ? 'disabled' : ''}>?← Précédent</button>
           <button class="btn btn-sm btn-secondary" id="ede-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant →?</button>
-          <button class="btn btn-sm btn-secondary" id="ede-filters-reset">Réinitialiser</button>
         </div>
       </div>
 

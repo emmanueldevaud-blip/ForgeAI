@@ -221,8 +221,9 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
           ${dimCodeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_dim_code === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
+          <button class="btn btn-secondary" id="budget-filters-reset">Réinitialiser</button>
           <input type="file" id="budget-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
-          <button class="btn btn-primary" id="budget-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Importer / Actualiser'}</button>
+          <button class="btn btn-primary" id="budget-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser'}</button>
         </div>
       </div>
 
@@ -233,7 +234,6 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
         <div class="pagination-controls">
           <button class="btn btn-sm btn-secondary" id="budget-prev" ${state.page <= 1 ? 'disabled' : ''}>← Précédent</button>
           <button class="btn btn-sm btn-secondary" id="budget-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant →</button>
-          <button class="btn btn-sm btn-secondary" id="budget-filters-reset">Réinitialiser</button>
         </div>
       </div>
 

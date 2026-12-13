@@ -510,7 +510,7 @@ export function createChiffrageProjectsPage() {
         <button role="tab" class="admin-tab" data-tab="projets" aria-selected="${state.activeTab === 'projets'}">Projets</button>
         <button role="tab" class="admin-tab" data-tab="ede" aria-selected="${state.activeTab === 'ede'}">Budget EDE</button>
         <button role="tab" class="admin-tab" data-tab="budgets" aria-selected="${state.activeTab === 'budgets'}">Budget PMC</button>
-        <button role="tab" class="admin-tab" data-tab="couts" aria-selected="${state.activeTab === 'couts'}">Co?t r?el PMC</button>
+        <button role="tab" class="admin-tab" data-tab="couts" aria-selected="${state.activeTab === 'couts'}">Coût réel PMC</button>
         <button role="tab" class="admin-tab" data-tab="analyse" aria-selected="${state.activeTab === 'analyse'}">Analyse</button>
       </div>
 

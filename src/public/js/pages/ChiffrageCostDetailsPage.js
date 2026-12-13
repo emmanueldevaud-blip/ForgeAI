@@ -123,7 +123,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
                 <div class="table-responsive">
                   <table class="table">
                     <thead><tr>
-                      <th>Project Number</th><th>Proj. Dim. Code</th><th>Item Code</th><th>Description</th><th>Item</th><th>Extended Cost</th><th>Posting Date</th><th>Cost Type</th>
+                      <th>Project Number</th><th>Proj. Dim. Code</th><th>Item Code</th><th>Description</th><th>Item</th><th>Qty</th><th>Unit Cost</th><th>Extended Cost</th><th>Posting Date</th>
                     </tr></thead>
                     <tbody>
                       ${sample.map(r => `
@@ -133,9 +133,10 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
                           <td>${escapeHtml(r.item_code || '-')}</td>
                           <td>${escapeHtml(r.transaction_description || '-')}</td>
                           <td>${escapeHtml(r.item_name || '-')}</td>
+                          <td>${fmtNum(r.quantity)}</td>
+                          <td>${fmtNum(r.unit_cost)}</td>
                           <td>${fmtNum(r.extended_cost)}</td>
                           <td>${fmtDate(r.posting_date)}</td>
-                          <td>${escapeHtml(r.cost_type || '-')}</td>
                         </tr>`).join('')}
                     </tbody>
                   </table>
@@ -170,6 +171,8 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
               <th>Transaction Description</th>
               <th>Item Description</th>
               <th>Item</th>
+              <th>Quantity</th>
+              <th>Unit Cost</th>
               <th>Extended Cost</th>
               <th>Document Date</th>
               <th>Posting Date</th>
@@ -191,6 +194,8 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
                 <td>${escapeHtml(r.transaction_description || '-')}</td>
                 <td>${escapeHtml(r.item_description || '-')}</td>
                 <td>${escapeHtml(r.item_name || '-')}</td>
+                <td>${fmtNum(r.quantity)}</td>
+                <td>${fmtNum(r.unit_cost)}</td>
                 <td>${fmtNum(r.extended_cost)}</td>
                 <td>${fmtDate(r.document_date)}</td>
                 <td>${fmtDate(r.posting_date)}</td>

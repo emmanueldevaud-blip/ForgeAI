@@ -1525,6 +1525,8 @@ def _parse_cost_details_xlsx(file_path: Path):
                 "source_corp_code": _norm_str(_get(row, "Source Corp. Code")),
                 "item_code": _norm_str(_get(row, "Item Code")),
                 "transaction_description": _norm_str(_get(row, "Transaction Description")),
+                "quantity": _to_decimal(_get(row, "Quantity")),
+                "unit_cost": _to_decimal(_get(row, "Unit Cost")),
                 "extended_cost": _to_decimal(_get(row, "Extended Cost")),
                 "document_date": _to_datetime(_get(row, "Document Date")),
                 "posting_date": _to_datetime(_get(row, "Posting Date")),
@@ -1661,7 +1663,7 @@ async def apply_cost_details_import(db: AsyncSession, *, file: UploadFile, user_
         rh = r["row_hash"]
         if rh in existing_hashes:
             data = r["data"]
-            if data.get("item_code") or data.get("item_description") or data.get("item_name"):
+            if data.get("item_code") or data.get("item_description") or data.get("item_name") or data.get("quantity") is not None or data.get("unit_cost") is not None:
                 existing_rows_to_update.append(r)
             else:
                 skipped += 1
@@ -1674,6 +1676,8 @@ async def apply_cost_details_import(db: AsyncSession, *, file: UploadFile, user_
                 source_corp_code=_norm_str(data.get("source_corp_code")),
                 item_code=_norm_str(data.get("item_code")),
                 transaction_description=_norm_str(data.get("transaction_description")),
+                quantity=_to_decimal(data.get("quantity")),
+                unit_cost=_to_decimal(data.get("unit_cost")),
                 extended_cost=_to_decimal(data.get("extended_cost")),
                 document_date=data.get("document_date"),
                 posting_date=data.get("posting_date"),
@@ -1711,6 +1715,11 @@ async def apply_cost_details_import(db: AsyncSession, *, file: UploadFile, user_
         for attr in ("item_code", "item_description", "item_name"):
             val = _norm_str(data.get(attr))
             if val and not getattr(obj, attr):
+                setattr(obj, attr, val)
+                changed = True
+        for attr in ("quantity", "unit_cost"):
+            val = _to_decimal(data.get(attr))
+            if val is not None and getattr(obj, attr) is None:
                 setattr(obj, attr, val)
                 changed = True
         if changed:
@@ -2658,20 +2667,28 @@ async def get_article_cost_analysis(
             ChiffrageCostDetail.transaction_description,
             ChiffrageCostDetail.item_description,
             ChiffrageCostDetail.item_name,
+            ChiffrageCostDetail.quantity,
+            ChiffrageCostDetail.unit_cost,
         ).where(ChiffrageCostDetail.item_code.is_not(None)).where(ChiffrageCostDetail.item_code != '')
     )).all()
 
     # index by normalized item_code -> aggregated values
     code_aggs = {}
-    for item_code, project_number, extended_cost, tx_desc, item_desc, item_name in cost_rows:
+    for item_code, project_number, extended_cost, tx_desc, item_desc, item_name, qty_col, unit_cost_col in cost_rows:
         norm = _norm_match_text(item_code)
         if not norm:
             continue
         pnum = str(project_number).strip() if project_number else None
         terr = proj_territory.get(pnum) if pnum else None
-        qty = _extract_qty_from_text(tx_desc, item_desc)
         raw = float(extended_cost) if extended_cost is not None else None
-        unit_cost = (raw / qty) if (raw is not None and qty and qty > 0) else raw
+        qty = float(qty_col) if qty_col is not None else _extract_qty_from_text(tx_desc, item_desc)
+        stored_unit = float(unit_cost_col) if unit_cost_col is not None else None
+        if stored_unit is not None:
+            unit_cost = stored_unit
+        elif raw is not None and qty and qty > 0:
+            unit_cost = raw / qty
+        else:
+            unit_cost = raw
         entry = {
             'item_code': item_code,
             'project_number': project_number,

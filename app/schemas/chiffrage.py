@@ -443,6 +443,8 @@ class CostDetailResponse(BaseModel):
     source_corp_code: str | None = None
     item_code: str | None = None
     transaction_description: str | None = None
+    quantity: Decimal | None = None
+    unit_cost: Decimal | None = None
     extended_cost: Decimal | None = None
     document_date: datetime | None = None
     posting_date: datetime | None = None

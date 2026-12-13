@@ -2727,7 +2727,7 @@ async def get_article_cost_analysis(
         if territory_filter and territory_filter not in g['by_territory']:
             continue
 
-        # match article cost (code then fuzzy designation only on small in-memory list)
+        # match article cost (exact code only - fast)
         ac_match = None
         ac_score = 0
         ac_reason = ''
@@ -2739,18 +2739,6 @@ async def get_article_cost_analysis(
             ac_match = ac_by_code[cat_code_hub]; ac_score = 100; ac_reason = 'Code HuB = Code Article Cost'
         elif cat_code_std and cat_code_std in ac_by_code:
             ac_match = ac_by_code[cat_code_std]; ac_score = 100; ac_reason = 'Code STD = Code Article Cost'
-        else:
-            best = 0.0; best_a = None
-            for a in ac_list:
-                sc = _token_score(g.get('title'), a.get('designation'))
-                if sc > best:
-                    best = sc; best_a = a
-            if best_a and best >= 0.75:
-                ac_match = best_a; ac_score = 75; ac_reason = 'Similarit? d?signation Article Cost'
-            elif best_a and best >= 0.55:
-                ac_match = best_a; ac_score = 60; ac_reason = 'Similarit? d?signation Article Cost (moyenne)'
-            elif best_a and best >= 0.40:
-                ac_match = best_a; ac_score = 50; ac_reason = 'Similarit? d?signation Article Cost (faible)'
 
         # match real costs by exact code/ref only (fast, no full table scan)
         matched_aggs = []

@@ -3,6 +3,7 @@ import { createChiffrageNomenclaturePage } from './ChiffrageNomenclaturePage.js'
 import { createChiffrageCostDetailsPage } from './ChiffrageCostDetailsPage.js';
 import { createChiffrageBudgetEdePage } from './ChiffrageBudgetEdePage.js';
 import { createChiffrageBudgetAnalysisPage } from './ChiffrageBudgetAnalysisPage.js';
+import { Table } from '../components/Table.js';
 import { toast } from '../components/Toast.js';
 
 function escapeHtml(value) {
@@ -377,54 +378,75 @@ export function createChiffrageProjectsPage() {
       </div>`;
   }
 
+  function getProjectsTable() {
+    if (projectsTable) return projectsTable;
+    projectsTable = new Table({
+      columns: [
+        { key: 'reference', label: 'Project No.', sortable: true, width: '110px' },
+        { key: 'name', label: 'Project', sortable: true, render: (p, esc) => `<a href="#/chiffrage/projects/${p.id}" class="link-primary" title="${esc(p.name || '')}" style="display:block;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.name || '-')}</a>` },
+        { key: 'location_country', label: 'Geo', sortable: true, width: '90px' },
+        { key: 'project_category', label: 'Cat?gorie', sortable: true, width: '170px', render: (p, esc) => `<span title="${esc(p.project_category || '')}" style="display:block;max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.project_category || '-')}</span>` },
+        { key: 'building_area_m2', label: 'Surf. b?t. (m?)', sortable: true, width: '110px', render: (p) => fmtNum(p.building_area_m2) },
+        { key: 'land_area_m2', label: 'Surf. terrain (m?)', sortable: true, width: '120px', render: (p) => fmtNum(p.land_area_m2) },
+        { key: 'seats_count', label: 'Places', sortable: true, width: '80px', render: (p) => fmtNum(p.seats_count) },
+        { key: 'status', label: 'Statut', sortable: true, width: '110px', render: (p) => statusBadge(p.status) },
+      ],
+      actions: [
+        { key: 'open', label: 'Ouvrir', title: 'Ouvrir le tableau des co\u00fbts', icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>' },
+        { key: 'edit', label: 'Modifier', title: 'Modifier', icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>' },
+      ],
+      getItemId: (p) => p.id,
+      emptyMessage: 'Aucun projet affich\u00e9. Utilisez \u00ab Actualiser \u00bb pour importer le fichier Excel ou r\u00e9initialisez les filtres.',
+      loading: false,
+      onSort: (column, order) => {
+        state.sortBy = column;
+        state.sortOrder = order;
+        render();
+      },
+      onAction: (action, project) => {
+        if (action === 'open') {
+          window.location.hash = `#/chiffrage/projects/${project.id}`;
+        } else if (action === 'edit') {
+          openForm(project);
+        }
+      },
+    });
+    return projectsTable;
+  }
+
+  function sortProjects(rows) {
+    const key = state.sortBy || 'reference';
+    const dir = state.sortOrder === 'desc' ? -1 : 1;
+    const numeric = new Set(['building_area_m2','land_area_m2','seats_count']);
+    return [...rows].sort((a,b) => {
+      let av = a?.[key];
+      let bv = b?.[key];
+      if (numeric.has(key)) {
+        av = av == null || av === '' ? Number.NEGATIVE_INFINITY : Number(av);
+        bv = bv == null || bv === '' ? Number.NEGATIVE_INFINITY : Number(bv);
+        return (av - bv) * dir;
+      }
+      av = (av ?? '').toString().toLowerCase();
+      bv = (bv ?? '').toString().toLowerCase();
+      return av.localeCompare(bv, 'fr', { numeric: true, sensitivity: 'base' }) * dir;
+    });
+  }
+
   function renderTable() {
-    const rows = filtered();
-    if (state.loading) return '<div class="empty-state">Chargement des projets...</div>';
-    if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
-        if (!rows.length) return '<div class="empty-state">Aucun projet affiché. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
-    return `
-      <div class="table-wrapper">
-        <table class="users-table">
-          <thead>
-            <tr>
-              <th>Project No.</th>
-              <th>Project</th>
-              <th>Geo Name</th>
-              <th>Location Number</th>
-              <th>Project Category Local Description</th>
-              <th>Building Area</th>
-              <th>Property Area</th>
-              <th>Seats</th>
-              <th>Project Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rows.map(p => `
-              <tr>
-                <td>${escapeHtml(p.reference || '-')}</td>
-                <td><a href="#/chiffrage/projects/${p.id}" class="link-primary">${escapeHtml(p.name || '-')}</a></td>
-                <td>${escapeHtml(p.location_country || '-')}</td>
-                <td>${escapeHtml(p.location_number || '-')}</td>
-                <td>${escapeHtml(p.project_category || '-')}</td>
-                <td>${fmtNum(p.building_area_m2)}</td>
-                <td>${fmtNum(p.land_area_m2)}</td>
-                <td>${fmtNum(p.seats_count)}</td>
-                <td>${statusBadge(p.status)}</td>
-                <td>
-                  <div class="table-actions">
-                    <button type="button" class="action-btn" data-action="open" data-id="${p.id}" aria-label="Ouvrir le tableau des coûts" title="Ouvrir le tableau des coûts" data-tooltip="Ouvrir le tableau des coûts">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                    </button>
-                    <button type="button" class="action-btn" data-action="edit" data-id="${p.id}" aria-label="Modifier" title="Modifier" data-tooltip="Modifier">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
-                    </button>
-                  </div>
-                </td>
-              </tr>`).join('')}
-          </tbody>
-        </table>
-      </div>`;
+    const rows = sortProjects(filtered());
+    const table = getProjectsTable();
+    table.loading = !!state.loading;
+    table.error = state.error || null;
+    table.setData({
+      items: rows,
+      total: state.total || rows.length,
+      page: state.page || 1,
+      pageSize: state.page_size || 200,
+      totalPages: Math.max(1, Math.ceil((state.total || rows.length) / (state.page_size || 200))),
+      sortBy: state.sortBy || 'reference',
+      sortOrder: state.sortOrder || 'asc',
+    });
+    return `<div data-projects-table></div>`;
   }
 
   function getGeoOptions() {
@@ -447,13 +469,16 @@ export function createChiffrageProjectsPage() {
 
   function renderProjectsTab() {
     const rows = filtered();
+    const totalPages = Math.max(1, Math.ceil((state.total || rows.length) / (state.page_size || 200)));
     return `
       ${renderTable()}
 
       <div class="users-pagination">
-        <div class="pagination-info">Affichage <strong>${rows.length}</strong> sur <strong>${state.total}</strong></div>
+        <div class="pagination-info">Affichage <strong>${rows.length}</strong> sur <strong>${state.total || rows.length}</strong> (page ${state.page || 1}/${totalPages})</div>
         <div class="pagination-controls">
-          <button class="btn btn-sm btn-secondary" id="projects-filters-reset">Réinitialiser</button>
+          <button class="btn btn-sm btn-secondary" id="projects-page-prev" ${(state.page || 1) <= 1 ? 'disabled' : ''}>Pr?c?dent</button>
+          <button class="btn btn-sm btn-secondary" id="projects-page-next" ${(state.page || 1) >= totalPages ? 'disabled' : ''}>Suivant</button>
+          <button class="btn btn-sm btn-secondary" id="projects-filters-reset">R?initialiser</button>
         </div>
       </div>
 
@@ -541,7 +566,38 @@ export function createChiffrageProjectsPage() {
     `;
 
     bind();
-    if (state.activeTab === 'budgets') {
+    if (state.activeTab === 'projets') {
+      const host = container.querySelector('[data-projects-table]');
+      if (host) {
+        const table = getProjectsTable();
+        const rows = sortProjects(filtered());
+        table.loading = !!state.loading;
+        table.error = state.error || null;
+        table.onRetry = () => load();
+        table.setData({
+          items: rows,
+          total: state.total || rows.length,
+          page: state.page || 1,
+          pageSize: state.page_size || 200,
+          totalPages: Math.max(1, Math.ceil((state.total || rows.length) / (state.page_size || 200))),
+          sortBy: state.sortBy || 'reference',
+          sortOrder: state.sortOrder || 'asc',
+        });
+        const el = table.render();
+        el.style.maxHeight = 'calc(100vh - 320px)';
+        el.style.overflow = 'auto';
+        const tbl = el.querySelector('table');
+        if (tbl) { tbl.style.tableLayout = 'fixed'; tbl.style.width = '100%'; }
+        el.querySelectorAll('thead th').forEach(th => {
+          th.style.position = 'sticky';
+          th.style.top = '0';
+          th.style.zIndex = '2';
+          th.style.background = 'var(--bg-surface, var(--card-bg, #fff))';
+          th.style.boxShadow = '0 1px 0 var(--border-color, #e5e7eb)';
+        });
+        host.replaceWith(el);
+      }
+    } else if (state.activeTab === 'budgets') {
       mountBudgetTab();
     } else if (state.activeTab === 'couts') {
       mountCostTab();
@@ -667,6 +723,13 @@ export function createChiffrageProjectsPage() {
       state.page = 1;
       render();
       await load();
+    });
+    container.querySelector('#projects-page-prev')?.addEventListener('click', async () => {
+      if ((state.page || 1) > 1) { state.page = (state.page || 1) - 1; render(); await load(); }
+    });
+    container.querySelector('#projects-page-next')?.addEventListener('click', async () => {
+      const totalPages = Math.max(1, Math.ceil((state.total || 0) / (state.page_size || 200)));
+      if ((state.page || 1) < totalPages) { state.page = (state.page || 1) + 1; render(); await load(); }
     });
 
     container.querySelectorAll('[data-action="open"]').forEach(btn => {

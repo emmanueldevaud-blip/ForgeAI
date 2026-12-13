@@ -2410,3 +2410,480 @@ async def apply_import_catalogue_articles(db: AsyncSession, *, file_bytes: bytes
         'territories': meta.get('territories', []),
         'suppliers': meta.get('suppliers', []),
     }
+
+
+# ----------------------------
+# Article analysis (Article Cost vs Catalogue vs Cout reel)
+# ----------------------------
+
+import re
+import unicodedata as _unicodedata
+
+
+def _norm_match_text(v: str | None) -> str:
+    if not v:
+        return ''
+    s = str(v).strip().lower()
+    s = _unicodedata.normalize('NFD', s)
+    s = ''.join(ch for ch in s if _unicodedata.category(ch) != 'Mn')
+    s = re.sub(r"[^a-z0-9]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def _tokens(v: str | None) -> set[str]:
+    n = _norm_match_text(v)
+    if not n:
+        return set()
+    stop = {'de','du','des','le','la','les','et','a','au','aux','en','pour','avec','sans','sur','sous','type','mm','cm','m','kg','u','un','une'}
+    out = set()
+    for t in n.split():
+        if len(t) < 2:
+            continue
+        if t in stop:
+            continue
+        out.add(t)
+    return out
+
+
+def _token_score(a: str | None, b: str | None) -> float:
+    ta = _tokens(a)
+    tb = _tokens(b)
+    if not ta or not tb:
+        return 0.0
+    inter = len(ta & tb)
+    if inter == 0:
+        return 0.0
+    # containment / overlap score
+    contain = inter / max(1, min(len(ta), len(tb)))
+    jacc = inter / max(1, len(ta | tb))
+    return max(contain * 0.85, jacc)
+
+
+def _contains_code(haystack: str, code: str) -> bool:
+    if not haystack or not code:
+        return False
+    # word-ish boundary match
+    pattern = r'(?<![a-z0-9])' + re.escape(code) + r'(?![a-z0-9])'
+    return re.search(pattern, haystack) is not None
+
+
+def _norm_territory_label(v: str | None) -> str:
+    t = (v or '').strip()
+    if not t:
+        return ''
+    low = t.lower()
+    if 'france' in low and 'guadeloupe' in low:
+        return 'France/Guadeloupe'
+    mapping = {
+        'fra': 'France', 'fr': 'France', 'france': 'France', 'metropole': 'France',
+        'glp': 'Guadeloupe', 'guadeloupe': 'Guadeloupe',
+        'guf': 'Guyane', 'guyane': 'Guyane',
+        'mtq': 'Martinique', 'martinique': 'Martinique',
+        'reu': 'Reunion', 'réunion': 'Reunion', 'la reunion': 'Reunion',
+        'mayotte': 'Mayotte', 'myt': 'Mayotte',
+    }
+    return mapping.get(low, t)
+
+
+def _territories_for_project_geo(geo: str | None) -> list[str]:
+    n = _norm_match_text(geo)
+    if not n:
+        return []
+    # common mappings from project geo/location_country
+    if 'guadeloupe' in n or n == 'glp':
+        return ['Guadeloupe']
+    if 'martinique' in n or n == 'mtq':
+        return ['Martinique']
+    if 'guyane' in n or n == 'guf':
+        return ['Guyane']
+    if 'reunion' in n or n == 'reu':
+        return ['Reunion']
+    if 'mayotte' in n or n == 'myt':
+        return ['Mayotte']
+    if 'france' in n or 'metropole' in n or n == 'fra' or n == 'fr':
+        return ['France']
+    # fallback: return original cleaned
+    return [_norm_territory_label(geo)]
+
+
+def _best_cost_match(cost: dict, cat: dict) -> tuple[int, str]:
+    # returns (score, reason)
+    cost_item_code = _norm_match_text(cost.get('item_code'))
+    cost_item_name = _norm_match_text(cost.get('item_name'))
+    cost_item_desc = _norm_match_text(cost.get('item_description'))
+    cost_tx = _norm_match_text(cost.get('transaction_description'))
+    cost_hay = ' '.join(x for x in [cost_item_name, cost_item_desc, cost_tx] if x)
+
+    cat_code_hub = _norm_match_text(cat.get('code_hub'))
+    cat_code_std = _norm_match_text(cat.get('code_std'))
+    cat_ref = _norm_match_text(cat.get('product_ref'))
+    cat_sup_ref = _norm_match_text(cat.get('supplier_ref'))
+    cat_title = cat.get('title') or ''
+    cat_desc = cat.get('supplier_description') or ''
+
+    # 100 exact code
+    if cost_item_code and cat_code_hub and cost_item_code == cat_code_hub:
+        return 100, 'Item Code = Code HuB'
+    if cost_item_code and cat_code_std and cost_item_code == cat_code_std:
+        return 100, 'Item Code = Code STD'
+
+    # 95 code equals product ref
+    if cost_item_code and cat_ref and cost_item_code == cat_ref:
+        return 95, 'Item Code = Référence produit'
+    if cost_item_code and cat_sup_ref and cost_item_code == cat_sup_ref:
+        return 95, 'Item Code = Référence fournisseur'
+
+    # 85 code found in text
+    if cat_code_hub and cost_hay and _contains_code(cost_hay, cat_code_hub):
+        return 85, 'Code HuB trouvé dans description/item'
+    if cat_code_std and cost_hay and _contains_code(cost_hay, cat_code_std):
+        return 85, 'Code STD trouvé dans description/item'
+
+    # 80 product/supplier ref found in text
+    if cat_ref and len(cat_ref) >= 4 and cost_hay and _contains_code(cost_hay, cat_ref):
+        return 80, 'Référence produit trouvée dans description/item'
+    if cat_sup_ref and len(cat_sup_ref) >= 4 and cost_hay and _contains_code(cost_hay, cat_sup_ref):
+        return 80, 'Référence fournisseur trouvée dans description/item'
+
+    # 60-78 designation similarity
+    best_text_score = 0.0
+    best_text_reason = ''
+    for label, left in [('item', cost.get('item_name')), ('description item', cost.get('item_description')), ('description transaction', cost.get('transaction_description'))]:
+        score = _token_score(left, cat_title)
+        if score > best_text_score:
+            best_text_score = score
+            best_text_reason = f'Similarité désignation ({label})'
+        # also compare with supplier description if title weak
+        if best_text_score < 0.45 and cat_desc:
+            score2 = _token_score(left, cat_desc) * 0.9
+            if score2 > best_text_score:
+                best_text_score = score2
+                best_text_reason = f'Similarité description fournisseur ({label})'
+
+    if best_text_score >= 0.75:
+        return 78, best_text_reason
+    if best_text_score >= 0.60:
+        return 68, best_text_reason
+    if best_text_score >= 0.45:
+        return 58, best_text_reason
+    if best_text_score >= 0.35:
+        return 50, best_text_reason
+    return 0, ''
+
+
+async def get_article_cost_analysis(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    category: str | None = None,
+    territory: str | None = None,
+    supplier: str | None = None,
+    min_score: int = 50,
+    reference: str = 'catalogue',  # catalogue | article_cost
+    include_unmatched: bool = False,
+    limit: int = 200,
+    offset: int = 0,
+) -> dict:
+    # Load catalogue articles (base)
+    cat_stmt = select(ChiffrageCatalogueArticle)
+    if category and category.strip():
+        cat_stmt = cat_stmt.where(ChiffrageCatalogueArticle.category == category.strip())
+    if supplier and supplier.strip():
+        cat_stmt = cat_stmt.where(ChiffrageCatalogueArticle.supplier == supplier.strip())
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        cat_stmt = cat_stmt.where(or_(
+            ChiffrageCatalogueArticle.code_std.ilike(like),
+            ChiffrageCatalogueArticle.code_hub.ilike(like),
+            ChiffrageCatalogueArticle.title.ilike(like),
+            ChiffrageCatalogueArticle.category.ilike(like),
+            ChiffrageCatalogueArticle.supplier.ilike(like),
+            ChiffrageCatalogueArticle.product_ref.ilike(like),
+        ))
+    cat_rows = (await db.execute(cat_stmt.order_by(ChiffrageCatalogueArticle.category.asc(), ChiffrageCatalogueArticle.title.asc()))).scalars().all()
+
+    # Load article cost refs
+    ac_rows = (await db.execute(select(ChiffrageStandardArticleCost))).scalars().all()
+
+    # Load cost details (all; moderate size). Could be optimized later.
+    cost_rows = (await db.execute(select(ChiffrageCostDetail))).scalars().all()
+
+    # Load project territories
+    proj_rows = (await db.execute(select(ChiffrageProject.reference, ChiffrageProject.location_country, ChiffrageProject.name))).all()
+    proj_territory = {}
+    proj_name = {}
+    for ref, geo, name in proj_rows:
+        if ref:
+            k = str(ref).strip()
+            proj_territory[k] = _territories_for_project_geo(geo)[0] if _territories_for_project_geo(geo) else (_norm_territory_label(geo) or None)
+            proj_name[k] = name
+
+    # Build catalogue groups by code_std/code_hub+title (pivot territories)
+    cat_groups = {}
+    territories_set = set()
+    for r in cat_rows:
+        key = (r.code_std or '').strip() or ((r.code_hub or '').strip() and f"HUB:{(r.code_hub or '').strip()}") or f"{(r.title or '').strip()}__{(r.manufacturer or '').strip()}"
+        g = cat_groups.get(key)
+        if not g:
+            g = {
+                'key': key,
+                'code_std': r.code_std,
+                'code_hub': r.code_hub,
+                'title': r.title,
+                'category': r.category,
+                'manufacturer': r.manufacturer,
+                'supplier': r.supplier,
+                'base_unit': r.base_unit,
+                'product_ref': r.product_ref,
+                'supplier_ref': r.supplier_ref,
+                'supplier_description': r.supplier_description,
+                'by_territory': {},
+                'territories': [],
+            }
+            cat_groups[key] = g
+        terr_raw = (r.territory or '').strip()
+        terrs = []
+        low = terr_raw.lower()
+        if 'france' in low and 'guadeloupe' in low:
+            terrs = ['France', 'Guadeloupe']
+        elif terr_raw:
+            terrs = [_norm_territory_label(terr_raw)]
+        else:
+            terrs = ['Sans territoire']
+        for terr in terrs:
+            if terr not in g['by_territory']:
+                g['territories'].append(terr)
+            g['by_territory'][terr] = {
+                'base_unit_price': float(r.base_unit_price) if r.base_unit_price is not None else None,
+                'last_purchase_price': float(r.last_purchase_price) if r.last_purchase_price is not None else None,
+                'purchase_unit_price': float(r.purchase_unit_price) if r.purchase_unit_price is not None else None,
+            }
+            territories_set.add(terr)
+
+    # Index article cost by normalized code/designation
+    ac_by_code = {}
+    ac_list = []
+    for a in ac_rows:
+        d = {
+            'code': a.code,
+            'designation': a.designation,
+            'category': a.category,
+            'unit': a.unit,
+            'pu_fra': float(a.pu_fra) if a.pu_fra is not None else None,
+            'prices': {
+                'France': float(a.eff_fra) if a.eff_fra is not None else (float(a.pu_fra) if a.pu_fra is not None else None),
+                'Guadeloupe': float(a.eff_glp) if a.eff_glp is not None else None,
+                'Martinique': float(a.eff_mtq) if a.eff_mtq is not None else None,
+                'Guyane': float(a.eff_guf) if a.eff_guf is not None else None,
+                'Reunion': float(a.eff_reu) if a.eff_reu is not None else None,
+                'Mayotte': float(a.eff_myt) if a.eff_myt is not None else None,
+            }
+        }
+        ac_list.append(d)
+        if a.code:
+            ac_by_code[_norm_match_text(a.code)] = d
+
+    # Index costs by item_code for fast match
+    costs = []
+    for c in cost_rows:
+        costs.append({
+            'id': c.id,
+            'project_number': c.project_number,
+            'project_name': proj_name.get(str(c.project_number).strip()) if c.project_number else None,
+            'project_territory': proj_territory.get(str(c.project_number).strip()) if c.project_number else None,
+            'proj_dim_code': c.proj_dim_code,
+            'item_code': c.item_code,
+            'item_name': c.item_name,
+            'item_description': c.item_description,
+            'transaction_description': c.transaction_description,
+            'extended_cost': float(c.extended_cost) if c.extended_cost is not None else None,
+            'document_date': c.document_date.isoformat() if c.document_date else None,
+            'cost_type': c.cost_type,
+        })
+
+    by_code = {}
+    token_index = {}
+    for idx, c in enumerate(costs):
+        code = _norm_match_text(c.get('item_code'))
+        if code:
+            by_code.setdefault(code, []).append(c)
+        # token index for fuzzy candidate selection
+        toks = set()
+        for v in (c.get('item_name'), c.get('item_description'), c.get('transaction_description')):
+            toks |= _tokens(v)
+        # keep only meaningful tokens
+        for t in list(toks)[:20]:
+            if len(t) >= 4:
+                token_index.setdefault(t, set()).add(idx)
+
+    # Build results
+    result_items = []
+    territory_filter = _norm_territory_label(territory) if territory else None
+
+    for g in cat_groups.values():
+        # territory filter
+        if territory_filter:
+            # keep group only if it has this territory
+            if territory_filter not in g['by_territory']:
+                continue
+
+        # match article cost
+        ac_match = None
+        ac_score = 0
+        ac_reason = ''
+        cat_code_hub = _norm_match_text(g.get('code_hub'))
+        cat_code_std = _norm_match_text(g.get('code_std'))
+        if cat_code_hub and cat_code_hub in ac_by_code:
+            ac_match = ac_by_code[cat_code_hub]; ac_score = 100; ac_reason = 'Code HuB = Code Article Cost'
+        elif cat_code_std and cat_code_std in ac_by_code:
+            ac_match = ac_by_code[cat_code_std]; ac_score = 100; ac_reason = 'Code STD = Code Article Cost'
+        else:
+            # fuzzy designation
+            best = 0.0; best_a = None
+            for a in ac_list:
+                sc = _token_score(g.get('title'), a.get('designation'))
+                if sc > best:
+                    best = sc; best_a = a
+            if best_a and best >= 0.75:
+                ac_match = best_a; ac_score = 75; ac_reason = 'Similarité désignation Article Cost'
+            elif best_a and best >= 0.55:
+                ac_match = best_a; ac_score = 60; ac_reason = 'Similarité désignation Article Cost (moyenne)'
+            elif best_a and best >= 0.40:
+                ac_match = best_a; ac_score = 50; ac_reason = 'Similarité désignation Article Cost (faible)'
+
+        # match cost details
+        matched_costs = []
+        seen_cost_ids = set()
+
+        # exact code match first
+        for code in [cat_code_hub, cat_code_std]:
+            if code and code in by_code:
+                for c in by_code[code]:
+                    if c['id'] in seen_cost_ids: continue
+                    seen_cost_ids.add(c['id'])
+                    matched_costs.append({**c, 'match_score': 100, 'match_reason': 'Item Code = Code catalogue'})
+
+        # heuristic matches for remaining (candidate-based for perf)
+        if len(matched_costs) < 200:
+            candidate_idx = set()
+            # candidates by code/ref contained in tokens? use title tokens
+            for t in _tokens(g.get('title')):
+                if len(t) >= 4:
+                    ids = token_index.get(t)
+                    if ids and len(ids) <= 1500:
+                        candidate_idx.update(ids)
+            # also check codes/refs directly against cost haystacks only when no candidates found
+            candidates = [costs[i] for i in candidate_idx] if candidate_idx else costs
+            # hard cap to keep endpoint responsive
+            if len(candidates) > 5000:
+                candidates = candidates[:5000]
+            for c in candidates:
+                if c['id'] in seen_cost_ids:
+                    continue
+                score, reason = _best_cost_match(c, g)
+                if score >= min_score:
+                    seen_cost_ids.add(c['id'])
+                    matched_costs.append({**c, 'match_score': score, 'match_reason': reason})
+
+        # apply territory filter on costs (project territory)
+        if territory_filter:
+            matched_costs = [c for c in matched_costs if (c.get('project_territory') == territory_filter) or (c.get('project_territory') is None and territory_filter in g['by_territory'])]
+
+        # compute per-territory averages
+        real_by_territory = {}
+        for terr in territories_set:
+            vals = [c['extended_cost'] for c in matched_costs if c.get('extended_cost') is not None and (c.get('project_territory') == terr or (not c.get('project_territory') and terr in g['by_territory']))]
+            if vals:
+                real_by_territory[terr] = {
+                    'avg': sum(vals) / len(vals),
+                    'min': min(vals),
+                    'max': max(vals),
+                    'count': len(vals),
+                    'sum': sum(vals),
+                }
+        # global
+        all_vals = [c['extended_cost'] for c in matched_costs if c.get('extended_cost') is not None]
+        real_global = None
+        if all_vals:
+            real_global = {'avg': sum(all_vals)/len(all_vals), 'min': min(all_vals), 'max': max(all_vals), 'count': len(all_vals), 'sum': sum(all_vals)}
+
+        best_match_score = max([c['match_score'] for c in matched_costs], default=0)
+        match_status = 'matched' if matched_costs else 'unmatched'
+        if matched_costs and best_match_score < min_score:
+            match_status = 'low_confidence'
+
+        if not include_unmatched and not matched_costs:
+            continue
+        if matched_costs and best_match_score < min_score:
+            continue
+
+        # comparison per territory
+        comparison = {}
+        terrs_to_show = [territory_filter] if territory_filter else sorted(g['by_territory'].keys())
+        for terr in terrs_to_show:
+            cat_price = None
+            if terr in g['by_territory']:
+                cat_price = g['by_territory'][terr].get('base_unit_price')
+            ac_price = ac_match['prices'].get(terr) if ac_match else None
+            ref_price = ac_price if reference == 'article_cost' else cat_price
+            if ref_price is None:
+                ref_price = cat_price if reference == 'article_cost' else ac_price
+            real = real_by_territory.get(terr)
+            avg = real['avg'] if real else None
+            delta = (avg - ref_price) if (avg is not None and ref_price is not None) else None
+            pct = ((delta / ref_price) * 100) if (delta is not None and ref_price) else None
+            comparison[terr] = {
+                'article_cost_price': ac_price,
+                'catalogue_price': cat_price,
+                'real_avg': avg,
+                'real_count': real['count'] if real else 0,
+                'delta': delta,
+                'delta_pct': pct,
+                'reference_price': ref_price,
+            }
+
+        # sort evidence
+        top_matches = sorted(matched_costs, key=lambda x: (-x['match_score'], -(x['extended_cost'] or 0)))[:10]
+
+        result_items.append({
+            'key': g['key'],
+            'code_std': g.get('code_std'),
+            'code_hub': g.get('code_hub'),
+            'title': g.get('title'),
+            'category': g.get('category'),
+            'supplier': g.get('supplier'),
+            'base_unit': g.get('base_unit'),
+            'match_status': match_status,
+            'best_match_score': best_match_score,
+            'article_cost_match': {
+                'code': ac_match.get('code'),
+                'designation': ac_match.get('designation'),
+                'score': ac_score,
+                'reason': ac_reason,
+            } if ac_match else None,
+            'real_global': real_global,
+            'comparison': comparison,
+            'matched_costs_count': len(matched_costs),
+            'matched_costs_sample': top_matches,
+        })
+
+    # sort by impact / score
+    def sort_key(x):
+        # prioritize matched with biggest absolute delta
+        deltas = [abs(v['delta']) for v in x['comparison'].values() if v.get('delta') is not None]
+        return (0 if x['matched_costs_count'] else 1, -(max(deltas) if deltas else 0), -x['best_match_score'], (x.get('title') or ''))
+    result_items.sort(key=sort_key)
+
+    total = len(result_items)
+    page_items = result_items[offset: offset + limit]
+
+    return {
+        'items': page_items,
+        'total': total,
+        'offset': offset,
+        'limit': limit,
+        'territories': sorted(territories_set),
+        'min_score': min_score,
+        'reference': reference,
+    }

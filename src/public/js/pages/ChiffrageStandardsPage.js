@@ -67,6 +67,20 @@ export function createChiffrageStandardsPage() {
     catTotal: 0,
     catPage: 1,
     catPageSize: 100,
+    anaQ: '',
+    anaCategory: '',
+    anaTerritory: '',
+    anaSupplier: '',
+    anaMinScore: 50,
+    anaReference: 'catalogue',
+    anaIncludeUnmatched: false,
+    anaItems: [],
+    anaTerritories: [],
+    anaLoading: false,
+    anaError: null,
+    anaTotal: 0,
+    anaOffset: 0,
+    anaLimit: 200,
     catQ: '',
     catCategory: '',
     catTerritory: '',
@@ -338,6 +352,144 @@ export function createChiffrageStandardsPage() {
     }
   }
 
+  // --- Analyse articles (Article Cost vs Catalogue vs Cout reel) ---
+  async function loadArticleAnalysis() {
+    state.anaLoading = true;
+    state.anaError = null;
+    render();
+    try {
+      const res = await chiffrageApi.getArticleCostAnalysis({
+        q: state.anaQ || undefined,
+        category: state.anaCategory || undefined,
+        territory: state.anaTerritory || undefined,
+        supplier: state.anaSupplier || undefined,
+        min_score: Number(state.anaMinScore ?? 50),
+        reference: state.anaReference || 'catalogue',
+        include_unmatched: !!state.anaIncludeUnmatched,
+        limit: state.anaLimit || 200,
+        offset: state.anaOffset || 0,
+      });
+      state.anaItems = res.items || [];
+      state.anaTotal = res.total || 0;
+      state.anaTerritories = res.territories || [];
+    } catch (err) {
+      state.anaError = err?.message || 'Erreur chargement analyse articles';
+      state.anaItems = [];
+      state.anaTotal = 0;
+    } finally {
+      state.anaLoading = false;
+      render();
+    }
+  }
+
+  function deltaBadge(deltaPct) {
+    if (deltaPct === null || deltaPct === undefined || Number.isNaN(deltaPct)) return '<span class="badge badge-secondary">-</span>';
+    const v = Number(deltaPct);
+    const sign = v > 0 ? '+' : '';
+    const color = v <= 0 ? 'background:#dcfce7;color:#166534;' : (v <= 10 ? 'background:#fef3c7;color:#92400e;' : 'background:#fee2e2;color:#991b1b;');
+    return `<span class="badge" style="${color}">${sign}${v.toFixed(1)}%</span>`;
+  }
+
+  function scoreBadge(score) {
+    const s = Number(score || 0);
+    const color = s >= 90 ? 'background:#dcfce7;color:#166534;' : (s >= 70 ? 'background:#dbeafe;color:#1d4ed8;' : (s >= 50 ? 'background:#fef3c7;color:#92400e;' : 'background:#fee2e2;color:#991b1b;'));
+    return `<span class="badge" style="${color}">${s}%</span>`;
+  }
+
+  function fmtMoney(v) {
+    if (v === null || v === undefined || v === '') return '-';
+    const n = Number(v);
+    if (Number.isNaN(n)) return '-';
+    return n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function renderAnalyseTab() {
+    const rows = state.anaItems || [];
+    const territories = (state.anaTerritories && state.anaTerritories.length ? state.anaTerritories : ['France', 'Guadeloupe']).filter(Boolean);
+    const showTerritories = state.anaTerritory ? [state.anaTerritory] : territories;
+
+    if (state.anaLoading) return '<div class="empty-state">Chargement analyse articles...</div>';
+    if (state.anaError) return `<div class="alert alert-danger">${escapeHtml(state.anaError)}</div>`;
+    if (!rows.length) return '<div class="empty-state">Aucune correspondance trouv?e. Ajustez les filtres ou baissez le seuil de fiabilit?.</div>';
+
+    return `
+      <div class="alert alert-info" style="margin-bottom:12px;">
+        Comparaison par article (colonnes territoire conserv?es). Le co?t r?el affich? est une <strong>moyenne</strong> des lignes co?t r?el PMC correspondantes (territoire projet). Les lignes sous le seuil de fiabilit? sont masqu?es.
+      </div>
+      <div class="table-wrapper">
+        <table class="users-table">
+          <thead>
+            <tr>
+              <th>Code STD</th>
+              <th>Code HuB</th>
+              <th>D?signation</th>
+              <th>Cat?gorie</th>
+              ${showTerritories.map(t => `<th>${escapeHtml(t)} catalogue</th><th>${escapeHtml(t)} article cost</th><th>${escapeHtml(t)} co?t r?el moy.</th><th>${escapeHtml(t)} ?cart</th>`).join('')}
+              <th>Fiabilit?</th>
+              <th>Nb co?ts r?els</th>
+              <th>D?tail</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(r => {
+              const detailId = `ana-${String(r.key || '').replace(/[^a-zA-Z0-9_-]/g,'_')}`;
+              const comp = r.comparison || {};
+              return `
+                <tr>
+                  <td>${escapeHtml(r.code_std || '-')}</td>
+                  <td>${escapeHtml(r.code_hub || '-')}</td>
+                  <td title="${escapeHtml(r.title || '')}">${escapeHtml(r.title || '-')}</td>
+                  <td>${escapeHtml(r.category || '-')}</td>
+                  ${showTerritories.map(t => {
+                    const c = comp[t] || {};
+                    const avg = c.real_avg;
+                    const ref = c.reference_price;
+                    const deltaPct = c.delta_pct;
+                    return `
+                      <td>${fmtMoney(c.catalogue_price)}</td>
+                      <td>${fmtMoney(c.article_cost_price)}</td>
+                      <td>${avg !== null && avg !== undefined ? `<strong>${fmtMoney(avg)}</strong><div class="text-muted" style="font-size:11px;">n=${c.real_count||0}</div>` : '-'}</td>
+                      <td>${deltaBadge(deltaPct)}${(c.delta !== null && c.delta !== undefined) ? `<div class="text-muted" style="font-size:11px;">${fmtMoney(c.delta)} ?</div>` : ''}</td>`;
+                  }).join('')}
+                  <td>${scoreBadge(r.best_match_score || 0)}</td>
+                  <td>${r.matched_costs_count || 0}</td>
+                  <td><button class="btn btn-secondary btn-sm" data-ana-toggle="${escapeHtml(detailId)}">Voir</button></td>
+                </tr>
+                <tr id="${escapeHtml(detailId)}" style="display:none;background:var(--color-bg-secondary,#f8fafc);">
+                  <td colspan="${5 + (showTerritories.length * 4) + 3}">
+                    <div style="padding:8px 4px;">
+                      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+                        <div><strong>R?f?rence utilis?e:</strong> ${escapeHtml(state.anaReference === 'article_cost' ? 'Article Cost' : 'Catalogue')}</div>
+                        <div><strong>Match Article Cost:</strong> ${r.article_cost_match ? `${escapeHtml(r.article_cost_match.code || '')} - ${escapeHtml(r.article_cost_match.designation || '')} (${r.article_cost_match.score || 0}% ${escapeHtml(r.article_cost_match.reason || '')})` : '-'}</div>
+                      </div>
+                      <div style="margin-bottom:6px;"><strong>Lignes co?t r?el rapproch?es (?chantillon)</strong></div>
+                      ${(r.matched_costs_sample || []).length ? `
+                        <div class="table-responsive"><table class="table"><thead><tr>
+                          <th>Score</th><th>Motif</th><th>Projet</th><th>Territoire projet</th><th>Item code</th><th>Item</th><th>Description</th><th>Montant</th><th>Date</th>
+                        </tr></thead><tbody>
+                          ${(r.matched_costs_sample || []).map(m => `
+                            <tr>
+                              <td>${scoreBadge(m.match_score)}</td>
+                              <td>${escapeHtml(m.match_reason || '')}</td>
+                              <td>${escapeHtml(m.project_number || '')} ${escapeHtml(m.project_name || '')}</td>
+                              <td>${escapeHtml(m.project_territory || '-')}</td>
+                              <td>${escapeHtml(m.item_code || '-')}</td>
+                              <td>${escapeHtml(m.item_name || '-')}</td>
+                              <td title="${escapeHtml(m.transaction_description || '')}">${escapeHtml(m.transaction_description || '-')}</td>
+                              <td>${fmtMoney(m.extended_cost)}</td>
+                              <td>${escapeHtml((m.document_date || '').slice(0,10) || '-')}</td>
+                            </tr>`).join('')}
+                        </tbody></table></div>
+                      ` : '<div class="text-muted">Aucune ligne co?t r?el rapproch?e.</div>'}
+                    </div>
+                  </td>
+                </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
   // --- referentiels (existing, preserved) ---
   async function loadStandards() {
     try { const r = await chiffrageApi.listStandards(); state.stdItems = r.items || []; render(); }
@@ -390,6 +542,10 @@ export function createChiffrageStandardsPage() {
         render();
         if (tab === 'articles' && !state.items.length && !state.loading) await loadArticles();
         if (tab === 'catalogue' && !state.catItems.length && !state.catLoading) { await loadCatalogue(); await loadCatalogueFiltersOnce(); }
+        if (tab === 'analyse' && !state.anaItems.length && !state.anaLoading) {
+          if (!state.catCategories.length) { try { await loadCatalogue(); } catch(e){} }
+          await loadArticleAnalysis();
+        }
         if (tab === 'referentiels' && !state.stdItems.length) { await loadStandards(); await loadProjects(); render(); }
       });
     });
@@ -457,6 +613,36 @@ export function createChiffrageStandardsPage() {
         const id = btn.getAttribute('data-stdcat-toggle');
         state.catExpanded = { ...state.catExpanded, [id]: !state.catExpanded[id] };
         render();
+      });
+    });
+
+    // analyse articles
+    container.querySelector('#stdana-refresh')?.addEventListener('click', async () => { await loadArticleAnalysis(); });
+    const aqInput = container.querySelector('#stdana-q');
+    if (aqInput) {
+      let t = null;
+      aqInput.addEventListener('input', (e) => {
+        clearTimeout(t);
+        const v = e.target.value;
+        t = setTimeout(() => { state.anaQ = v; state.anaOffset = 0; loadArticleAnalysis(); }, 300);
+      });
+    }
+    container.querySelector('#stdana-category')?.addEventListener('change', (e) => { state.anaCategory = e.target.value; state.anaOffset = 0; loadArticleAnalysis(); });
+    container.querySelector('#stdana-territory')?.addEventListener('change', (e) => { state.anaTerritory = e.target.value; state.anaOffset = 0; loadArticleAnalysis(); });
+    container.querySelector('#stdana-supplier')?.addEventListener('change', (e) => { state.anaSupplier = e.target.value; state.anaOffset = 0; loadArticleAnalysis(); });
+    container.querySelector('#stdana-reference')?.addEventListener('change', (e) => { state.anaReference = e.target.value; state.anaOffset = 0; loadArticleAnalysis(); });
+    container.querySelector('#stdana-minscore')?.addEventListener('change', (e) => {
+      const v = Math.max(0, Math.min(100, Number(e.target.value || 0)));
+      state.anaMinScore = v;
+      state.anaOffset = 0;
+      loadArticleAnalysis();
+    });
+    container.querySelector('#stdana-unmatched')?.addEventListener('change', (e) => { state.anaIncludeUnmatched = !!e.target.checked; state.anaOffset = 0; loadArticleAnalysis(); });
+    container.querySelectorAll('[data-ana-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-ana-toggle');
+        const row = container.querySelector(`#${CSS.escape(id)}`);
+        if (row) row.style.display = row.style.display === 'none' ? '' : 'none';
       });
     });
     container.querySelector('#stdcat-prev')?.addEventListener('click', async () => { if (state.catPage > 1) { state.catPage -= 1; await loadCatalogue(); } });
@@ -865,7 +1051,7 @@ export function createChiffrageStandardsPage() {
     const catSuppliers = state.catSuppliers || [];
     const countLabel = state.activeTab === 'articles'
       ? `${state.total || 0} article(s)`
-      : (state.activeTab === 'catalogue' ? `${state.catTotal || 0} article(s)` : `${(state.stdItems||[]).length} standard(s)`);
+      : (state.activeTab === 'catalogue' ? `${state.catTotal || 0} article(s)` : (state.activeTab === 'analyse' ? `${state.anaTotal || 0} ligne(s)` : `${(state.stdItems||[]).length} standard(s)`));
     container.innerHTML = `
       <div class="page-header">
         <div class="page-header-left">
@@ -879,6 +1065,7 @@ export function createChiffrageStandardsPage() {
       <div class="admin-tabs" role="tablist" aria-label="Navigation standards">
         <button role="tab" class="admin-tab" data-tab="articles" aria-selected="${state.activeTab === 'articles'}">Article Cost</button>
         <button role="tab" class="admin-tab" data-tab="catalogue" aria-selected="${state.activeTab === 'catalogue'}">Catalogue article</button>
+        <button role="tab" class="admin-tab" data-tab="analyse" aria-selected="${state.activeTab === 'analyse'}">Analyse articles</button>
         <button role="tab" class="admin-tab" data-tab="referentiels" aria-selected="${state.activeTab === 'referentiels'}">Référentiels</button>
       </div>
 
@@ -898,9 +1085,9 @@ export function createChiffrageStandardsPage() {
       ` : state.activeTab === 'catalogue' ? `
       <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
         <label class="sr-only" for="stdcat-q">Rechercher</label>
-        <input id="stdcat-q" type="search" class="form-input" placeholder="Rechercher (code, désignation, fournisseur...)" value="${escapeHtml(state.catQ || '')}" style="width:220px;min-width:160px;flex:0 1 220px;">
+        <input id="stdcat-q" type="search" class="form-input" placeholder="Rechercher (code, d?signation, fournisseur...)" value="${escapeHtml(state.catQ || '')}" style="width:220px;min-width:160px;flex:0 1 220px;">
         <select id="stdcat-category" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
-          <option value="">Toutes les catégories</option>
+          <option value="">Toutes les cat?gories</option>
           ${catCategories.map(c => `<option value="${escapeHtml(c)}" ${state.catCategory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
         </select>
         <select id="stdcat-territory" class="form-input" style="width:150px;min-width:120px;flex:0 0 150px;">
@@ -916,16 +1103,45 @@ export function createChiffrageStandardsPage() {
           <button class="btn btn-primary" id="stdcat-open-import">Importer / Actualiser</button>
         </div>
       </div>
+      ` : state.activeTab === 'analyse' ? `
+      <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
+        <input id="stdana-q" type="search" class="form-input" placeholder="Rechercher (code, d?signation...)" value="${escapeHtml(state.anaQ || '')}" style="width:220px;min-width:160px;flex:0 1 220px;">
+        <select id="stdana-category" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
+          <option value="">Toutes les cat?gories</option>
+          ${(state.catCategories||[]).map(c => `<option value="${escapeHtml(c)}" ${state.anaCategory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+        </select>
+        <select id="stdana-territory" class="form-input" style="width:150px;min-width:120px;flex:0 0 150px;">
+          <option value="">Tous les territoires</option>
+          ${(state.catTerritories||state.anaTerritories||[]).map(c => `<option value="${escapeHtml(c)}" ${state.anaTerritory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+        </select>
+        <select id="stdana-supplier" class="form-input" style="width:170px;min-width:130px;flex:0 0 170px;">
+          <option value="">Tous les fournisseurs</option>
+          ${(state.catSuppliers||[]).map(c => `<option value="${escapeHtml(c)}" ${state.anaSupplier === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+        </select>
+        <label style="font-size:12px;white-space:nowrap;">Fiabilit? min.
+          <input id="stdana-minscore" type="number" min="0" max="100" class="form-input" value="${Number(state.anaMinScore ?? 50)}" style="width:78px;margin-left:4px;">
+        </label>
+        <select id="stdana-reference" class="form-input" style="width:150px;min-width:130px;flex:0 0 150px;">
+          <option value="catalogue" ${state.anaReference === 'catalogue' ? 'selected' : ''}>R?f: Catalogue</option>
+          <option value="article_cost" ${state.anaReference === 'article_cost' ? 'selected' : ''}>R?f: Article Cost</option>
+        </select>
+        <label style="font-size:12px;white-space:nowrap;display:flex;align-items:center;gap:4px;">
+          <input id="stdana-unmatched" type="checkbox" ${state.anaIncludeUnmatched ? 'checked' : ''}> Inclure sans match
+        </label>
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
+          <button class="btn btn-secondary" id="stdana-refresh" ${state.anaLoading ? 'disabled' : ''}>${state.anaLoading ? 'Chargement...' : 'Actualiser'}</button>
+        </div>
+      </div>
       ` : `
       <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
-        <div class="text-muted" style="font-size:12px;">Référentiels de standards (comparaison version / standard).</div>
+        <div class="text-muted" style="font-size:12px;">R?f?rentiels de standards (comparaison version / standard).</div>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
           <button class="btn btn-secondary" id="std-refresh">Actualiser</button>
         </div>
       </div>
       `}
 
-      ${state.activeTab === 'articles' ? renderArticlesTab() : (state.activeTab === 'catalogue' ? renderCatalogueTab() : renderReferentielsTab())}
+      ${state.activeTab === 'articles' ? renderArticlesTab() : (state.activeTab === 'catalogue' ? renderCatalogueTab() : (state.activeTab === 'analyse' ? renderAnalyseTab() : renderReferentielsTab()))}
 
       ${renderImportModal()}
       ${renderCatImportModal()}

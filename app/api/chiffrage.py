@@ -499,6 +499,35 @@ async def get_budget_ede_vs_pmc_analysis(
     )
 
 
+@router.get("/analysis/article-costs")
+async def get_article_cost_analysis(
+    q: str | None = None,
+    category: str | None = None,
+    territory: str | None = None,
+    supplier: str | None = None,
+    min_score: int = Query(default=50, ge=0, le=100),
+    reference: str = Query(default="catalogue"),
+    include_unmatched: bool = False,
+    limit: int = Query(default=200, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await svc.get_article_cost_analysis(
+        db,
+        q=q,
+        category=category,
+        territory=territory,
+        supplier=supplier,
+        min_score=min_score,
+        reference=reference,
+        include_unmatched=include_unmatched,
+        limit=limit,
+        offset=offset,
+    )
+
+
 @router.get("/analysis/cost-drilldown", response_model=CostDetailListResponse)
 async def analysis_cost_drilldown(
     project_number: str | None = None,

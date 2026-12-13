@@ -150,6 +150,9 @@ export const chiffrageApi = {
   getAnalysisCostDrilldown(params = {}) {
     return request('GET', '/chiffrage/analysis/cost-drilldown', null, params);
   },
+  getArticleCostAnalysis(params = {}) {
+    return request('GET', '/chiffrage/analysis/article-costs', null, params);
+  },
   getBudgetEdeVsPmcAnalysisExportUrl(params = {}) {
     const usp = new URLSearchParams();
     for (const [k, v] of Object.entries(params || {})) {

@@ -514,11 +514,11 @@ export function createChiffrageProjectsPage() {
         <button role="tab" class="admin-tab" data-tab="analyse" aria-selected="${state.activeTab === 'analyse'}">Analyse</button>
       </div>
 
-            <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
+            ${state.activeTab === 'projets' ? `
+      <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
         <label class="sr-only" for="common-search">Rechercher</label>
         <input id="common-search" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.common.q || '')}" style="width:180px;min-width:140px;flex:0 1 180px;">
         <input id="common-project-no" type="search" class="form-input" placeholder="Project No..." value="${escapeHtml(state.common.project_no || '')}" style="width:140px;min-width:110px;flex:0 0 140px;">
-        ${state.activeTab === 'projets' ? `
         <select id="filter-location_country" class="form-input" style="width:160px;min-width:130px;flex:0 0 160px;">
           <option value="">Tous les Geo</option>
           ${getGeoOptions().map(g => `<option value="${escapeHtml(g)}" ${state.filters.location_country === g ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}
@@ -527,15 +527,13 @@ export function createChiffrageProjectsPage() {
           <option value="">Tous les statuts</option>
           ${getStatusOptions().map(st => { const label = st === 'active' ? 'Active' : (st === 'archived' ? 'Closed / Archived' : st); return `<option value="${escapeHtml(st)}" ${state.filters.status === st ? 'selected' : ''}>${escapeHtml(label)}</option>`; }).join('')}
         </select>
-        ` : ''}
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;align-items:center;flex:0 0 auto;">
-          ${state.activeTab === 'projets' ? `
-            <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
-            <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
-            <button class="btn btn-primary" id="projects-new">${state.showForm && !state.editing ? 'Fermer' : 'Nouveau projet'}</button>
-          ` : `<button class="btn btn-secondary" id="chiffrage-refresh-tab">Actualiser</button>`}
+          <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
+          <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
+          <button class="btn btn-primary" id="projects-new">${state.showForm && !state.editing ? 'Fermer' : 'Nouveau projet'}</button>
         </div>
       </div>
+      ` : ''}
 
       <div data-tab-content>
         ${state.activeTab === 'projets' ? renderProjectsTab() : (state.activeTab === 'budgets' ? '<div id="budget-tab-host"></div>' : (state.activeTab === 'couts' ? '<div id="cost-tab-host"></div>' : (state.activeTab === 'ede' ? '<div id="ede-tab-host"></div>' : '<div id="analysis-tab-host"></div>')))}

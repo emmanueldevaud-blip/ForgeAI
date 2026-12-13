@@ -138,7 +138,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
     summary: { projects: 0, lines: 0 },
     collapsed: {},
     view: 'detail', // detail | kpi | top
-    filters: { location_country:'', status:'', typology:'', project_category:'', min_overrun_pct:'' },
+    filters: { q:'', project_no:'', location_country:'', status:'', typology:'', project_category:'', min_overrun_pct:'' },
     drilldown: null, // { project_number, proj_dim_code, title, loading, items, total, error }
   };
 
@@ -147,8 +147,8 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
   function getParams() {
     const common = (getCommonFilters && getCommonFilters()) || {};
     return {
-      q: common.q || undefined,
-      project_no: common.project_no || undefined,
+      q: (state.filters.q || common.q) || undefined,
+      project_no: (state.filters.project_no || common.project_no) || undefined,
       location_country: state.filters.location_country || undefined,
       status: state.filters.status || undefined,
       typology: state.filters.typology || undefined,
@@ -188,8 +188,10 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
   function renderToolbar() {
     const summary = state.summary || {};
     return `
-      <div class="users-toolbar" style="flex-wrap:wrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:12px;">
-        <select id="analysis-view" class="form-input" style="width:180px;min-width:160px;flex:0 0 180px;">
+      <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:12px;">
+        <input id="analysis-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q||'')}" style="width:180px;min-width:140px;flex:0 1 180px;">
+        <input id="analysis-project-no" type="search" class="form-input" placeholder="Project No..." value="${escapeHtml(state.filters.project_no||'')}" style="width:140px;min-width:110px;flex:0 0 140px;">
+        <select id="analysis-view" class="form-input" style="width:170px;min-width:150px;flex:0 0 170px;">
           <option value="detail" ${state.view==='detail'?'selected':''}>D\u00e9tail par poste</option>
           <option value="kpi" ${state.view==='kpi'?'selected':''}>Synth\u00e8se KPI projets</option>
           <option value="top" ${state.view==='top'?'selected':''}>Top \u00e9carts (groupes)</option>
@@ -568,6 +570,12 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
 
   function bind() {
     container.querySelector('#analysis-refresh')?.addEventListener('click', async () => { await load(); });
+    const qEl = container.querySelector('#analysis-q');
+    qEl?.addEventListener('input', (e) => { state.filters.q = e.target.value; const pos=e.target.selectionStart; render(); const n=container.querySelector('#analysis-q'); if(n){n.focus(); if(pos!=null&&n.setSelectionRange) n.setSelectionRange(pos,pos);} });
+    qEl?.addEventListener('keydown', (e) => { if (e.key==='Enter'){ e.preventDefault(); load(); } });
+    const pnEl = container.querySelector('#analysis-project-no');
+    pnEl?.addEventListener('input', (e) => { state.filters.project_no = e.target.value; const pos=e.target.selectionStart; render(); const n=container.querySelector('#analysis-project-no'); if(n){n.focus(); if(pos!=null&&n.setSelectionRange) n.setSelectionRange(pos,pos);} });
+    pnEl?.addEventListener('keydown', (e) => { if (e.key==='Enter'){ e.preventDefault(); load(); } });
     container.querySelector('#analysis-view')?.addEventListener('change', (e) => { setState({ view: e.target.value }); });
     container.querySelector('#analysis-geo')?.addEventListener('change', (e) => { state.filters.location_country = e.target.value; load(); });
     container.querySelector('#analysis-status')?.addEventListener('change', (e) => { state.filters.status = e.target.value; load(); });

@@ -209,22 +209,20 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
       </div>
       `}
 
-      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
-        ${embedded ? '' : `
+      <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
         <label class="sr-only" for="filter-q">Rechercher</label>
-        <input id="filter-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q)}" style="min-width:140px;flex:1 1 180px;">
-        <select id="filter-project_no" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
+        <input id="filter-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q)}" style="width:180px;min-width:140px;flex:0 1 180px;">
+        <select id="filter-project_no" class="form-input" style="width:150px;min-width:120px;flex:0 0 150px;">
           <option value="">Tous les Project No.</option>
           ${projectNoOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_no === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
-        `}
         <select id="filter-project_dim_code" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
           <option value="">Tous les Dim. Code</option>
           ${dimCodeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_dim_code === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
           <input type="file" id="budget-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
-          <button class="btn btn-secondary" id="budget-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
+          <button class="btn btn-primary" id="budget-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Importer / Actualiser'}</button>
         </div>
       </div>
 

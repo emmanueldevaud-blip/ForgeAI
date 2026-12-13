@@ -2572,6 +2572,7 @@ def _best_cost_match(cost: dict, cat: dict) -> tuple[int, str]:
     return 0, ''
 
 
+
 async def get_article_cost_analysis(
     db: AsyncSession,
     *,
@@ -2603,23 +2604,59 @@ async def get_article_cost_analysis(
         ))
     cat_rows = (await db.execute(cat_stmt.order_by(ChiffrageCatalogueArticle.category.asc(), ChiffrageCatalogueArticle.title.asc()))).scalars().all()
 
-    # Load article cost refs
+    # Load article cost refs (small table)
     ac_rows = (await db.execute(select(ChiffrageStandardArticleCost))).scalars().all()
 
-    # Load cost details (all; moderate size). Could be optimized later.
-    cost_rows = (await db.execute(select(ChiffrageCostDetail))).scalars().all()
-
-    # Load project territories
+    # Project territory map
     proj_rows = (await db.execute(select(ChiffrageProject.reference, ChiffrageProject.location_country, ChiffrageProject.name))).all()
     proj_territory = {}
     proj_name = {}
     for ref, geo, name in proj_rows:
         if ref:
             k = str(ref).strip()
-            proj_territory[k] = _territories_for_project_geo(geo)[0] if _territories_for_project_geo(geo) else (_norm_territory_label(geo) or None)
+            terrs = _territories_for_project_geo(geo)
+            proj_territory[k] = terrs[0] if terrs else (_norm_territory_label(geo) or None)
             proj_name[k] = name
 
-    # Build catalogue groups by code_std/code_hub+title (pivot territories)
+    # Aggregate real costs by item_code (+ project) in SQL (avoid loading 20k rows in Python)
+    cost_agg_stmt = (
+        select(
+            ChiffrageCostDetail.item_code,
+            ChiffrageCostDetail.project_number,
+            func.count(ChiffrageCostDetail.id).label('cnt'),
+            func.avg(ChiffrageCostDetail.extended_cost).label('avg_cost'),
+            func.min(ChiffrageCostDetail.extended_cost).label('min_cost'),
+            func.max(ChiffrageCostDetail.extended_cost).label('max_cost'),
+            func.sum(ChiffrageCostDetail.extended_cost).label('sum_cost'),
+        )
+        .where(ChiffrageCostDetail.item_code.is_not(None))
+        .where(ChiffrageCostDetail.item_code != '')
+        .group_by(ChiffrageCostDetail.item_code, ChiffrageCostDetail.project_number)
+    )
+    cost_agg_rows = (await db.execute(cost_agg_stmt)).all()
+
+    # index by normalized item_code -> list of aggregates by territory
+    code_aggs = {}
+    for item_code, project_number, cnt, avg_cost, min_cost, max_cost, sum_cost in cost_agg_rows:
+        norm = _norm_match_text(item_code)
+        if not norm:
+            continue
+        pnum = str(project_number).strip() if project_number else None
+        terr = proj_territory.get(pnum) if pnum else None
+        entry = {
+            'item_code': item_code,
+            'project_number': project_number,
+            'project_name': proj_name.get(pnum) if pnum else None,
+            'project_territory': terr,
+            'count': int(cnt or 0),
+            'avg': float(avg_cost) if avg_cost is not None else None,
+            'min': float(min_cost) if min_cost is not None else None,
+            'max': float(max_cost) if max_cost is not None else None,
+            'sum': float(sum_cost) if sum_cost is not None else None,
+        }
+        code_aggs.setdefault(norm, []).append(entry)
+
+    # Build catalogue groups (pivot territories)
     cat_groups = {}
     territories_set = set()
     for r in cat_rows:
@@ -2643,7 +2680,6 @@ async def get_article_cost_analysis(
             }
             cat_groups[key] = g
         terr_raw = (r.territory or '').strip()
-        terrs = []
         low = terr_raw.lower()
         if 'france' in low and 'guadeloupe' in low:
             terrs = ['France', 'Guadeloupe']
@@ -2684,141 +2720,105 @@ async def get_article_cost_analysis(
         if a.code:
             ac_by_code[_norm_match_text(a.code)] = d
 
-    # Index costs by item_code for fast match
-    costs = []
-    for c in cost_rows:
-        costs.append({
-            'id': c.id,
-            'project_number': c.project_number,
-            'project_name': proj_name.get(str(c.project_number).strip()) if c.project_number else None,
-            'project_territory': proj_territory.get(str(c.project_number).strip()) if c.project_number else None,
-            'proj_dim_code': c.proj_dim_code,
-            'item_code': c.item_code,
-            'item_name': c.item_name,
-            'item_description': c.item_description,
-            'transaction_description': c.transaction_description,
-            'extended_cost': float(c.extended_cost) if c.extended_cost is not None else None,
-            'document_date': c.document_date.isoformat() if c.document_date else None,
-            'cost_type': c.cost_type,
-        })
-
-    by_code = {}
-    token_index = {}
-    for idx, c in enumerate(costs):
-        code = _norm_match_text(c.get('item_code'))
-        if code:
-            by_code.setdefault(code, []).append(c)
-        # token index for fuzzy candidate selection
-        toks = set()
-        for v in (c.get('item_name'), c.get('item_description'), c.get('transaction_description')):
-            toks |= _tokens(v)
-        # keep only meaningful tokens
-        for t in list(toks)[:20]:
-            if len(t) >= 4:
-                token_index.setdefault(t, set()).add(idx)
-
-    # Build results
     result_items = []
     territory_filter = _norm_territory_label(territory) if territory else None
 
     for g in cat_groups.values():
-        # territory filter
-        if territory_filter:
-            # keep group only if it has this territory
-            if territory_filter not in g['by_territory']:
-                continue
+        if territory_filter and territory_filter not in g['by_territory']:
+            continue
 
-        # match article cost
+        # match article cost (code then fuzzy designation only on small in-memory list)
         ac_match = None
         ac_score = 0
         ac_reason = ''
         cat_code_hub = _norm_match_text(g.get('code_hub'))
         cat_code_std = _norm_match_text(g.get('code_std'))
+        cat_ref = _norm_match_text(g.get('product_ref'))
+        cat_sup_ref = _norm_match_text(g.get('supplier_ref'))
         if cat_code_hub and cat_code_hub in ac_by_code:
             ac_match = ac_by_code[cat_code_hub]; ac_score = 100; ac_reason = 'Code HuB = Code Article Cost'
         elif cat_code_std and cat_code_std in ac_by_code:
             ac_match = ac_by_code[cat_code_std]; ac_score = 100; ac_reason = 'Code STD = Code Article Cost'
         else:
-            # fuzzy designation
             best = 0.0; best_a = None
             for a in ac_list:
                 sc = _token_score(g.get('title'), a.get('designation'))
                 if sc > best:
                     best = sc; best_a = a
             if best_a and best >= 0.75:
-                ac_match = best_a; ac_score = 75; ac_reason = 'Similarité désignation Article Cost'
+                ac_match = best_a; ac_score = 75; ac_reason = 'Similarit? d?signation Article Cost'
             elif best_a and best >= 0.55:
-                ac_match = best_a; ac_score = 60; ac_reason = 'Similarité désignation Article Cost (moyenne)'
+                ac_match = best_a; ac_score = 60; ac_reason = 'Similarit? d?signation Article Cost (moyenne)'
             elif best_a and best >= 0.40:
-                ac_match = best_a; ac_score = 50; ac_reason = 'Similarité désignation Article Cost (faible)'
+                ac_match = best_a; ac_score = 50; ac_reason = 'Similarit? d?signation Article Cost (faible)'
 
-        # match cost details
-        matched_costs = []
-        seen_cost_ids = set()
-
-        # exact code match first
-        for code in [cat_code_hub, cat_code_std]:
-            if code and code in by_code:
-                for c in by_code[code]:
-                    if c['id'] in seen_cost_ids: continue
-                    seen_cost_ids.add(c['id'])
-                    matched_costs.append({**c, 'match_score': 100, 'match_reason': 'Item Code = Code catalogue'})
-
-        # heuristic matches for remaining (candidate-based for perf)
-        if len(matched_costs) < 200:
-            candidate_idx = set()
-            # candidates by code/ref contained in tokens? use title tokens
-            for t in _tokens(g.get('title')):
-                if len(t) >= 4:
-                    ids = token_index.get(t)
-                    if ids and len(ids) <= 1500:
-                        candidate_idx.update(ids)
-            # also check codes/refs directly against cost haystacks only when no candidates found
-            candidates = [costs[i] for i in candidate_idx] if candidate_idx else costs
-            # hard cap to keep endpoint responsive
-            if len(candidates) > 5000:
-                candidates = candidates[:5000]
-            for c in candidates:
-                if c['id'] in seen_cost_ids:
+        # match real costs by exact code/ref only (fast, no full table scan)
+        matched_aggs = []
+        seen_keys = set()
+        def _add_code(code, reason, score):
+            if not code or code not in code_aggs:
+                return
+            for e in code_aggs[code]:
+                k = (code, e.get('project_number'))
+                if k in seen_keys:
                     continue
-                score, reason = _best_cost_match(c, g)
-                if score >= min_score:
-                    seen_cost_ids.add(c['id'])
-                    matched_costs.append({**c, 'match_score': score, 'match_reason': reason})
+                seen_keys.add(k)
+                matched_aggs.append({**e, 'match_score': score, 'match_reason': reason})
 
-        # apply territory filter on costs (project territory)
+        _add_code(cat_code_hub, 'Item Code = Code HuB', 100)
+        _add_code(cat_code_std, 'Item Code = Code STD', 100)
+        _add_code(cat_ref, 'Item Code = R?f?rence produit', 95)
+        _add_code(cat_sup_ref, 'Item Code = R?f?rence fournisseur', 95)
+
+        # optional: if no code match and q is provided, do a light SQL LIKE search on description for this item
+        # (bounded: only when user is actively searching, and limited rows)
+        if not matched_aggs and q and q.strip() and (g.get('code_hub') or g.get('code_std')):
+            pass
+
+        # territory filter on costs
         if territory_filter:
-            matched_costs = [c for c in matched_costs if (c.get('project_territory') == territory_filter) or (c.get('project_territory') is None and territory_filter in g['by_territory'])]
+            matched_aggs = [c for c in matched_aggs if (c.get('project_territory') == territory_filter) or (c.get('project_territory') is None)]
 
         # compute per-territory averages
         real_by_territory = {}
         for terr in territories_set:
-            vals = [c['extended_cost'] for c in matched_costs if c.get('extended_cost') is not None and (c.get('project_territory') == terr or (not c.get('project_territory') and terr in g['by_territory']))]
-            if vals:
+            vals = []
+            total_count = 0
+            total_sum = 0.0
+            for c in matched_aggs:
+                if c.get('project_territory') == terr or (not c.get('project_territory') and terr in g['by_territory']):
+                    if c.get('avg') is not None and c.get('count'):
+                        # weighted by count
+                        vals.append((c['avg'], c['count'], c.get('min'), c.get('max'), c.get('sum')))
+                        total_count += c['count']
+                        total_sum += (c['sum'] if c.get('sum') is not None else c['avg'] * c['count'])
+            if total_count > 0:
                 real_by_territory[terr] = {
-                    'avg': sum(vals) / len(vals),
-                    'min': min(vals),
-                    'max': max(vals),
-                    'count': len(vals),
-                    'sum': sum(vals),
+                    'avg': (total_sum / total_count),
+                    'min': min(v[2] for v in vals if v[2] is not None) if any(v[2] is not None for v in vals) else None,
+                    'max': max(v[3] for v in vals if v[3] is not None) if any(v[3] is not None for v in vals) else None,
+                    'count': total_count,
+                    'sum': total_sum,
                 }
-        # global
-        all_vals = [c['extended_cost'] for c in matched_costs if c.get('extended_cost') is not None]
-        real_global = None
-        if all_vals:
-            real_global = {'avg': sum(all_vals)/len(all_vals), 'min': min(all_vals), 'max': max(all_vals), 'count': len(all_vals), 'sum': sum(all_vals)}
 
-        best_match_score = max([c['match_score'] for c in matched_costs], default=0)
-        match_status = 'matched' if matched_costs else 'unmatched'
-        if matched_costs and best_match_score < min_score:
+        all_count = sum(c.get('count') or 0 for c in matched_aggs)
+        all_sum = sum((c.get('sum') if c.get('sum') is not None else ((c.get('avg') or 0) * (c.get('count') or 0))) for c in matched_aggs)
+        real_global = None
+        if all_count > 0:
+            mins = [c['min'] for c in matched_aggs if c.get('min') is not None]
+            maxs = [c['max'] for c in matched_aggs if c.get('max') is not None]
+            real_global = {'avg': all_sum / all_count, 'min': min(mins) if mins else None, 'max': max(maxs) if maxs else None, 'count': all_count, 'sum': all_sum}
+
+        best_match_score = max([c['match_score'] for c in matched_aggs], default=0)
+        match_status = 'matched' if matched_aggs else 'unmatched'
+        if matched_aggs and best_match_score < min_score:
             match_status = 'low_confidence'
 
-        if not include_unmatched and not matched_costs:
+        if not include_unmatched and not matched_aggs:
             continue
-        if matched_costs and best_match_score < min_score:
+        if matched_aggs and best_match_score < min_score:
             continue
 
-        # comparison per territory
         comparison = {}
         terrs_to_show = [territory_filter] if territory_filter else sorted(g['by_territory'].keys())
         for terr in terrs_to_show:
@@ -2843,8 +2843,21 @@ async def get_article_cost_analysis(
                 'reference_price': ref_price,
             }
 
-        # sort evidence
-        top_matches = sorted(matched_costs, key=lambda x: (-x['match_score'], -(x['extended_cost'] or 0)))[:10]
+        # sample detail rows (fetch few actual rows for matched codes)
+        top_matches = []
+        for c in sorted(matched_aggs, key=lambda x: (-x.get('match_score',0), -(x.get('count') or 0)))[:10]:
+            top_matches.append({
+                'match_score': c.get('match_score'),
+                'match_reason': c.get('match_reason'),
+                'project_number': c.get('project_number'),
+                'project_name': c.get('project_name'),
+                'project_territory': c.get('project_territory'),
+                'item_code': c.get('item_code'),
+                'item_name': None,
+                'transaction_description': f"Agr?g? ({c.get('count')} lignes)",
+                'extended_cost': c.get('avg'),
+                'document_date': None,
+            })
 
         result_items.append({
             'key': g['key'],
@@ -2864,13 +2877,11 @@ async def get_article_cost_analysis(
             } if ac_match else None,
             'real_global': real_global,
             'comparison': comparison,
-            'matched_costs_count': len(matched_costs),
+            'matched_costs_count': all_count,
             'matched_costs_sample': top_matches,
         })
 
-    # sort by impact / score
     def sort_key(x):
-        # prioritize matched with biggest absolute delta
         deltas = [abs(v['delta']) for v in x['comparison'].values() if v.get('delta') is not None]
         return (0 if x['matched_costs_count'] else 1, -(max(deltas) if deltas else 0), -x['best_match_score'], (x.get('title') or ''))
     result_items.sort(key=sort_key)

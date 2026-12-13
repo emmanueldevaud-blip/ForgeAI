@@ -633,7 +633,13 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
   }
 
   return {
-    async mount(el) { container = el; if (getCommonFilters) { /* shared filters from parent */ } render(); await load(); },
+    async reload() { await load(); },
+    async render() {
+      container = document.createElement('div');
+      render();
+      await load();
+      return container;
+    },
     unmount() { container = null; },
     refresh() { return load(); },
   };

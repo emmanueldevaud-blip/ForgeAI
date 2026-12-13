@@ -356,7 +356,7 @@ export function createChiffrageStandardsPage() {
   async function loadArticleAnalysis() {
     state.anaLoading = true;
     state.anaError = null;
-    render();
+    try { render(); } catch (_) {}
     try {
       const res = await chiffrageApi.getArticleCostAnalysis({
         q: state.anaQ || undefined,
@@ -373,12 +373,18 @@ export function createChiffrageStandardsPage() {
       state.anaTotal = res.total || 0;
       state.anaTerritories = res.territories || [];
     } catch (err) {
+      console.error('[Analyse articles] load error', err);
       state.anaError = err?.message || 'Erreur chargement analyse articles';
       state.anaItems = [];
       state.anaTotal = 0;
     } finally {
       state.anaLoading = false;
-      render();
+      try { render(); } catch (e) {
+        console.error('[Analyse articles] render error', e);
+        state.anaError = 'Erreur affichage analyse: ' + (e?.message || e);
+        state.anaItems = [];
+        try { render(); } catch (_) {}
+      }
     }
   }
 
@@ -542,7 +548,7 @@ export function createChiffrageStandardsPage() {
         render();
         if (tab === 'articles' && !state.items.length && !state.loading) await loadArticles();
         if (tab === 'catalogue' && !state.catItems.length && !state.catLoading) { await loadCatalogue(); await loadCatalogueFiltersOnce(); }
-        if (tab === 'analyse' && !state.anaItems.length && !state.anaLoading) {
+        if (tab === 'analyse' && !state.anaItems.length) {
           await loadArticleAnalysis();
         }
         if (tab === 'referentiels' && !state.stdItems.length) { await loadStandards(); await loadProjects(); render(); }

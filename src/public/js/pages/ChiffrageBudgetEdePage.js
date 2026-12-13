@@ -232,7 +232,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
     if (!rows.length) return '<div class="empty-state">Aucune ligne affichée. Utilisez « Actualiser » pour importer un fichier EDE (lignes avec quantité) ou réinitialisez les filtres.</div>';
     return `
-      <div class="table-wrapper">
+      <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
         <table class="users-table">
           <thead>
             <tr>

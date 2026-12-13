@@ -59,7 +59,7 @@ export function createChiffrageProjectsPage() {
     filtersOpen: false,
     filters: {
       location_country: '',
-      status: '',
+      status: 'active',
     },
     showForm: false,
     editing: null,
@@ -415,6 +415,39 @@ export function createChiffrageProjectsPage() {
     return projectsTable;
   }
 
+  function refreshProjectsTableOnly() {
+    const rows = sortProjects(filtered());
+    const host = container?.querySelector('.table-wrapper')?.parentElement;
+    const tableHost = container?.querySelector('[data-projects-table]');
+    // replace existing rendered table
+    const existing = container?.querySelector('.table-wrapper');
+    if (existing) {
+      const table = getProjectsTable();
+      table.loading = !!state.loading;
+      table.error = state.error || null;
+      table.setData({
+        items: rows,
+        total: state.total || rows.length,
+        page: state.page || 1,
+        pageSize: state.page_size || 200,
+        totalPages: Math.max(1, Math.ceil((state.total || rows.length) / (state.page_size || 200))),
+        sortBy: state.sortBy || 'reference',
+        sortOrder: state.sortOrder || 'asc',
+      });
+      const el = table.render();
+      el.style.maxHeight = 'calc(100vh - 320px)';
+      el.style.overflow = 'auto';
+      const tbl = el.querySelector('table');
+      if (tbl) { tbl.style.tableLayout = 'fixed'; tbl.style.width = '100%'; }
+      existing.replaceWith(el);
+    }
+    const info = container?.querySelector('.users-pagination .pagination-info');
+    if (info) {
+      const totalPages = Math.max(1, Math.ceil((state.total || rows.length) / (state.page_size || 200)));
+      info.innerHTML = `Affichage <strong>${rows.length}</strong> sur <strong>${state.total || rows.length}</strong> (page ${state.page || 1}/${totalPages})`;
+    }
+  }
+
   function sortProjects(rows) {
     const key = state.sortBy || 'reference';
     const dir = state.sortOrder === 'desc' ? -1 : 1;
@@ -555,7 +588,7 @@ export function createChiffrageProjectsPage() {
         </select>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;align-items:center;flex:0 0 auto;">
           <input type="file" id="projects-import-file" accept=".xlsx,.xlsm,.xls" style="display:none">
-          <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser (import Excel)'}</button>
+          <button class="btn btn-secondary" id="projects-refresh-import" ${state.importLoading ? 'disabled' : ''}>${state.importLoading ? 'Analyse...' : 'Actualiser'}</button>
           <button class="btn btn-primary" id="projects-new">${state.showForm && !state.editing ? 'Fermer' : 'Nouveau projet'}</button>
         </div>
       </div>
@@ -589,13 +622,7 @@ export function createChiffrageProjectsPage() {
         el.style.overflow = 'auto';
         const tbl = el.querySelector('table');
         if (tbl) { tbl.style.tableLayout = 'fixed'; tbl.style.width = '100%'; }
-        el.querySelectorAll('thead th').forEach(th => {
-          th.style.position = 'sticky';
-          th.style.top = '0';
-          th.style.zIndex = '2';
-          th.style.background = 'var(--bg-surface, var(--card-bg, #fff))';
-          th.style.boxShadow = '0 1px 0 var(--border-color, #e5e7eb)';
-        });
+        // sticky header is handled by .table-wrapper th in app.css (dark-mode compatible)
         host.replaceWith(el);
       }
     } else if (state.activeTab === 'budgets') {
@@ -637,10 +664,7 @@ export function createChiffrageProjectsPage() {
       state.common = { ...state.common, q: e.target.value };
       state.search = e.target.value;
       if (state.activeTab === 'projets') {
-        const pos = e.target.selectionStart;
-        render();
-        const next = container.querySelector('#common-search');
-        if (next) { next.focus(); if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos); }
+        refreshProjectsTableOnly();
       }
       // for budget/cost tabs: wait for Enter to reload
     });
@@ -657,10 +681,7 @@ export function createChiffrageProjectsPage() {
     projNoEl?.addEventListener('input', (e) => {
       state.common = { ...state.common, project_no: e.target.value };
       if (state.activeTab === 'projets') {
-        const pos = e.target.selectionStart;
-        render();
-        const next = container.querySelector('#common-project-no');
-        if (next) { next.focus(); if (pos != null && next.setSelectionRange) next.setSelectionRange(pos, pos); }
+        refreshProjectsTableOnly();
       }
       // for budget/cost tabs: wait for Enter to reload
     });
@@ -674,7 +695,7 @@ export function createChiffrageProjectsPage() {
     });
 
     container.querySelector('#common-filters-reset')?.addEventListener('click', async () => {
-      state.filters = { location_country: '', status: '' };
+      state.filters = { location_country: '', status: 'active' };
       state.search = '';
       state.common = { q: '', project_no: '' };
       state.page = 1;

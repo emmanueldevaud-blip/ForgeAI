@@ -225,7 +225,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
     if (!items.length) return '<div class="empty-state">Aucun projet avec les 3 sources.</div>';
     return `
-      <div class="table-wrapper">
+      <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
         <table class="users-table" style="min-width:1500px;">
           <thead>
             <tr>
@@ -298,7 +298,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
 
     const maxAbs = Math.max(1, ...rows.map(r=>Math.abs(r.delta_cost)));
     return `
-      <div class="table-wrapper">
+      <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
         <table class="users-table" style="min-width:1100px;">
           <thead><tr>
             <th>Groupe (2 car.)</th><th>Nb projets</th>
@@ -360,7 +360,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
               <span class="text-muted">${rows.length} ligne(s) affich\u00e9e(s)${d.total ? ` / ${d.total}` : ''}</span>
               <span style="font-weight:700;">Total : ${escapeHtml(fmtMoney(totalCost))}</span>
             </div>
-            <div class="table-wrapper">
+            <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
               <table class="users-table" style="min-width:1100px;">
                 <thead><tr>
                   <th>Project No</th>
@@ -400,7 +400,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
     if (!items.length) return '<div class="empty-state">Aucun projet avec les 3 sources (Budget EDE, Budget PMC, Co\u00fbt r\u00e9el PMC) pour les filtres s\u00e9lectionn\u00e9s.</div>';
 
     return `
-      <div class="table-wrapper">
+      <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
         <table class="users-table" style="min-width:2000px;">
           <thead>
             <tr>

@@ -143,7 +143,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
     if (!rows.length) return '<div class="empty-state">Aucune ligne budget affichée. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
     return `
-      <div class="table-wrapper">
+      <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
         <table class="users-table">
           <thead>
             <tr>

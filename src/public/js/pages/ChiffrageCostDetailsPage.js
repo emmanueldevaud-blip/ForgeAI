@@ -160,7 +160,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
     if (!rows.length) return '<div class="empty-state">Aucune ligne affich\u00e9e. Utilisez \u00ab Actualiser \u00bb pour importer le fichier Excel ou r\u00e9initialisez les filtres.</div>';
     return `
-      <div class="table-wrapper">
+      <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
         <table class="users-table">
           <thead>
             <tr>

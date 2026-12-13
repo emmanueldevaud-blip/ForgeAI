@@ -19,6 +19,7 @@ from app.models.chiffrage import (
     ChiffrageBudgetDetail,
     ChiffrageBudgetEdeDetail,
     ChiffrageStandardArticleCost,
+    ChiffrageCatalogueArticle,
     ChiffrageCostDetail,
 )
 from app.schemas.chiffrage import BudgetCreate, BudgetUpdate, ProjectCreate, ProjectUpdate
@@ -2034,4 +2035,336 @@ async def apply_import_standard_article_costs(db: AsyncSession, *, file_bytes: b
         "imported_rows": len(to_create),
         "skipped_existing_rows": len(rows) - len(to_create),
         "categories": meta.get("categories", []),
+    }
+
+
+# ----------------------------
+# Catalogue articles (base article)
+# ----------------------------
+
+def _cat_text(v):
+    if v is None:
+        return None
+    txt = str(v).strip()
+    return txt or None
+
+
+def _cat_num(v, decimals: int | None = None):
+    if v is None:
+        return None
+    if isinstance(v, (int, float, Decimal)):
+        if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+            return None
+        n = float(v)
+    else:
+        txt = str(v).strip().replace('\xa0', '').replace(' ', '')
+        if not txt:
+            return None
+        txt = txt.replace(',', '.')
+        try:
+            n = float(txt)
+        except Exception:
+            return None
+    if decimals is not None:
+        n = round(n, decimals)
+    return n
+
+
+def _cat_date(v):
+    if v is None:
+        return None
+    if isinstance(v, datetime):
+        return v
+    if isinstance(v, date):
+        return datetime(v.year, v.month, v.day)
+    txt = str(v).strip()
+    if not txt:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y", "%d.%m.%Y", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.strptime(txt[:19], fmt)
+        except Exception:
+            pass
+    return None
+
+
+def _cat_image_name(v):
+    if v is None:
+        return None
+    txt = str(v).strip()
+    if not txt:
+        return None
+    # value may be JSON like {"fileName":"...","...":...}
+    if txt.startswith('{') and 'fileName' in txt:
+        try:
+            import json as _json
+            obj = _json.loads(txt)
+            fn = obj.get('fileName') or obj.get('filename')
+            if fn:
+                return str(fn).strip() or None
+        except Exception:
+            pass
+    # fallback: return short text
+    return txt[:500] if len(txt) <= 500 else None
+
+
+def _catalogue_row_hash(data: dict) -> str:
+    parts = []
+    for k in [
+        'category','code_std','code_hub','image_name','title','manufacturer','product_ref',
+        'supplier','supplier_ref','supplier_description','base_unit','base_unit_price',
+        'base_unit_conversion','purchase_unit','purchase_unit_price','last_invoice_date',
+        'updated_date','remark','quoting_tool','territory','last_purchase_price','item_type','path',
+    ]:
+        v = data.get(k)
+        if isinstance(v, datetime):
+            v = v.date().isoformat()
+        elif isinstance(v, float):
+            v = round(v, 6)
+        parts.append('' if v is None else str(v))
+    return hashlib.sha256('|'.join(parts).encode('utf-8')).hexdigest()
+
+
+def _parse_catalogue_articles_workbook(file_bytes: bytes, source_file: str) -> tuple[list[dict], dict]:
+    from openpyxl import load_workbook
+    from io import BytesIO
+    import unicodedata
+
+    wb = load_workbook(BytesIO(file_bytes), data_only=True)
+    ws = wb[wb.sheetnames[0]]
+
+    # find header row
+    header_row_idx = None
+    headers = {}
+    for row in ws.iter_rows(min_row=1, max_row=10):
+        values = {}
+        for idx, cell in enumerate(row, start=1):
+            val = _cat_text(cell.value)
+            if val:
+                values[idx] = val
+        normalized = {k: v.strip().lower() for k, v in values.items()}
+        if any('code std' in v or v == 'code_std' for v in normalized.values()) or any('categorie' in v or v == 'category' for v in normalized.values()):
+            header_row_idx = row[0].row
+            headers = values
+            break
+    if not header_row_idx:
+        header_row_idx = 1
+        for idx, cell in enumerate(list(ws.iter_rows(min_row=1, max_row=1))[0], start=1):
+            val = _cat_text(cell.value)
+            if val:
+                headers[idx] = val
+
+    def _norm_name(x):
+        x = str(x).strip().lower()
+        x = unicodedata.normalize('NFD', x)
+        x = ''.join(ch for ch in x if unicodedata.category(ch) != 'Mn')
+        x = ' '.join(x.split())
+        return x
+
+    col_norm = {_norm_name(v): k for k, v in headers.items()}
+
+    def c(*names):
+        for name in names:
+            k = col_norm.get(_norm_name(name))
+            if k:
+                return k
+        return None
+
+    col_category = c('Categorie', 'Category')
+    col_code_std = c('Code STD')
+    col_code_hub = c('Code  article HuB', 'Code article HuB', 'Code article HUB')
+    col_image = c('Image')
+    col_title = c('Title', 'Titre')
+    col_manufacturer = c('Fabricant')
+    col_product_ref = c('Reference produit', 'Référence produit')
+    col_supplier = c('Fournisseur')
+    col_supplier_ref = c('Reference fournisseur', 'Référence fournisseur')
+    col_supplier_desc = c('Description fournisseur')
+    col_base_unit = c('Unite de base', 'Unité de base')
+    col_base_unit_price = c('Prix par unite de base', 'Prix par unité de base')
+    col_base_conv = c('Conversion en unite de base 1', 'Conversion en unité de base 1')
+    col_purchase_unit = c("Unite d'achat", "Unité d'achat")
+    col_purchase_price = c("Prix par unite d'achat", "Prix par unité d'achat")
+    col_last_invoice = c('Date derniere facture', 'Date dernière facture')
+    col_updated = c('Date de mise a jour', 'Date de mise à jour')
+    col_remark = c('Remarque')
+    col_quoting_tool = c('Outil de chiffrage')
+    col_territory = c('Territoire')
+    col_last_purchase = c("Dernier prix d'achat")
+    col_item_type = c('Item Type')
+    col_path = c('Path')
+
+    rows = []
+    categories = set()
+    territories = set()
+    suppliers = set()
+    for row in ws.iter_rows(min_row=header_row_idx + 1):
+        get = lambda idx: row[idx-1].value if idx and idx-1 < len(row) else None
+        category = _cat_text(get(col_category))
+        code_std = _cat_text(get(col_code_std))
+        code_hub = _cat_text(get(col_code_hub))
+        image_name = _cat_image_name(get(col_image))
+        title = _cat_text(get(col_title))
+        manufacturer = _cat_text(get(col_manufacturer))
+        product_ref = _cat_text(get(col_product_ref))
+        supplier = _cat_text(get(col_supplier))
+        supplier_ref = _cat_text(get(col_supplier_ref))
+        supplier_description = _cat_text(get(col_supplier_desc))
+        base_unit = _cat_text(get(col_base_unit))
+        base_unit_price = _cat_num(get(col_base_unit_price), 4)
+        base_unit_conversion = _cat_num(get(col_base_conv), 6)
+        purchase_unit = _cat_text(get(col_purchase_unit))
+        purchase_unit_price = _cat_num(get(col_purchase_price), 4)
+        last_invoice_date = _cat_date(get(col_last_invoice))
+        updated_date = _cat_date(get(col_updated))
+        remark = _cat_text(get(col_remark))
+        quoting_tool = _cat_text(get(col_quoting_tool))
+        territory = _cat_text(get(col_territory))
+        last_purchase_price = _cat_num(get(col_last_purchase), 4)
+        item_type = _cat_text(get(col_item_type))
+        path = _cat_text(get(col_path))
+
+        if not any([category, code_std, code_hub, title, supplier, product_ref]):
+            continue
+
+        data = {
+            'category': category,
+            'code_std': code_std,
+            'code_hub': code_hub,
+            'image_name': image_name,
+            'title': title,
+            'manufacturer': manufacturer,
+            'product_ref': product_ref,
+            'supplier': supplier,
+            'supplier_ref': supplier_ref,
+            'supplier_description': supplier_description,
+            'base_unit': base_unit,
+            'base_unit_price': base_unit_price,
+            'base_unit_conversion': base_unit_conversion,
+            'purchase_unit': purchase_unit,
+            'purchase_unit_price': purchase_unit_price,
+            'last_invoice_date': last_invoice_date,
+            'updated_date': updated_date,
+            'remark': remark,
+            'quoting_tool': quoting_tool,
+            'territory': territory,
+            'last_purchase_price': last_purchase_price,
+            'item_type': item_type,
+            'path': path,
+            'source_file': source_file,
+        }
+        data['row_hash'] = _catalogue_row_hash(data)
+        rows.append(data)
+        if category: categories.add(category)
+        if territory: territories.add(territory)
+        if supplier: suppliers.add(supplier)
+
+    meta = {
+        'source_file': source_file,
+        'sheet_name': ws.title,
+        'total_rows': len(rows),
+        'skipped_rows': 0,
+        'categories': sorted(categories),
+        'territories': sorted(territories),
+        'suppliers': sorted(suppliers),
+    }
+    return rows, meta
+
+
+async def list_catalogue_articles(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    category: str | None = None,
+    territory: str | None = None,
+    supplier: str | None = None,
+    page: int = 1,
+    page_size: int = 100,
+):
+    stmt = select(ChiffrageCatalogueArticle)
+    count_stmt = select(func.count()).select_from(ChiffrageCatalogueArticle)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        cond = or_(
+            ChiffrageCatalogueArticle.code_std.ilike(like),
+            ChiffrageCatalogueArticle.code_hub.ilike(like),
+            ChiffrageCatalogueArticle.title.ilike(like),
+            ChiffrageCatalogueArticle.category.ilike(like),
+            ChiffrageCatalogueArticle.manufacturer.ilike(like),
+            ChiffrageCatalogueArticle.supplier.ilike(like),
+            ChiffrageCatalogueArticle.product_ref.ilike(like),
+            ChiffrageCatalogueArticle.supplier_ref.ilike(like),
+            ChiffrageCatalogueArticle.remark.ilike(like),
+        )
+        stmt = stmt.where(cond)
+        count_stmt = count_stmt.where(cond)
+    if category and category.strip():
+        stmt = stmt.where(ChiffrageCatalogueArticle.category == category.strip())
+        count_stmt = count_stmt.where(ChiffrageCatalogueArticle.category == category.strip())
+    if territory and territory.strip():
+        stmt = stmt.where(ChiffrageCatalogueArticle.territory == territory.strip())
+        count_stmt = count_stmt.where(ChiffrageCatalogueArticle.territory == territory.strip())
+    if supplier and supplier.strip():
+        stmt = stmt.where(ChiffrageCatalogueArticle.supplier == supplier.strip())
+        count_stmt = count_stmt.where(ChiffrageCatalogueArticle.supplier == supplier.strip())
+
+    total = (await db.execute(count_stmt)).scalar_one() or 0
+    stmt = stmt.order_by(ChiffrageCatalogueArticle.category.asc(), ChiffrageCatalogueArticle.title.asc(), ChiffrageCatalogueArticle.id.asc())
+    stmt = stmt.offset((page - 1) * page_size).limit(page_size)
+    items = (await db.execute(stmt)).scalars().all()
+    return items, total
+
+
+async def preview_import_catalogue_articles(db: AsyncSession, *, file_bytes: bytes, source_file: str) -> dict:
+    rows, meta = _parse_catalogue_articles_workbook(file_bytes, source_file)
+    hashes = [r['row_hash'] for r in rows]
+    existing = set()
+    for i in range(0, len(hashes), 1000):
+        chunk = hashes[i:i+1000]
+        res = await db.execute(select(ChiffrageCatalogueArticle.row_hash).where(ChiffrageCatalogueArticle.row_hash.in_(chunk)))
+        existing.update(res.scalars().all())
+    new_rows = [r for r in rows if r['row_hash'] not in existing]
+    sample_rows = []
+    for r in new_rows[:20]:
+        sample_rows.append({
+            'code_std': r.get('code_std'),
+            'code_hub': r.get('code_hub'),
+            'title': r.get('title'),
+            'category': r.get('category'),
+            'supplier': r.get('supplier'),
+            'base_unit_price': r.get('base_unit_price'),
+        })
+    return {
+        **meta,
+        'importable_rows': len(rows),
+        'existing_rows': len(rows) - len(new_rows),
+        'new_rows': len(new_rows),
+        'sample_rows': sample_rows,
+    }
+
+
+async def apply_import_catalogue_articles(db: AsyncSession, *, file_bytes: bytes, source_file: str, actor_user_id: int | None) -> dict:
+    rows, meta = _parse_catalogue_articles_workbook(file_bytes, source_file)
+    hashes = [r['row_hash'] for r in rows]
+    existing = set()
+    for i in range(0, len(hashes), 1000):
+        chunk = hashes[i:i+1000]
+        res = await db.execute(select(ChiffrageCatalogueArticle.row_hash).where(ChiffrageCatalogueArticle.row_hash.in_(chunk)))
+        existing.update(res.scalars().all())
+
+    to_create = [r for r in rows if r['row_hash'] not in existing]
+    for r in to_create:
+        db.add(ChiffrageCatalogueArticle(**r))
+    if to_create:
+        await db.flush()
+    await db.commit()
+    return {
+        'source_file': source_file,
+        'sheet_name': meta.get('sheet_name'),
+        'total_rows': len(rows),
+        'imported_rows': len(to_create),
+        'skipped_existing_rows': len(rows) - len(to_create),
+        'categories': meta.get('categories', []),
+        'territories': meta.get('territories', []),
+        'suppliers': meta.get('suppliers', []),
     }

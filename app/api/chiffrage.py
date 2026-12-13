@@ -26,6 +26,9 @@ from app.schemas.chiffrage import (
     StandardArticleCostListResponse,
     StandardArticleCostResponse,
     StandardArticleCostImportPreviewResponse,
+    CatalogueArticleListResponse,
+    CatalogueArticleResponse,
+    CatalogueArticleImportPreviewResponse,
     ProjectCreate,
     ProjectListResponse,
     ProjectResponse,
@@ -1239,3 +1242,56 @@ async def apply_import_standard_article_costs(
     if not content:
         raise HTTPException(status_code=400, detail="Fichier vide")
     return await svc.apply_import_standard_article_costs(db, file_bytes=content, source_file=file.filename or "article_costs.xlsx", actor_user_id=current_user.id)
+
+
+# ----------------------------
+# Catalogue articles (base article)
+# ----------------------------
+
+@router.get("/catalogue-articles", response_model=CatalogueArticleListResponse)
+async def list_catalogue_articles(
+    q: str | None = None,
+    category: str | None = None,
+    territory: str | None = None,
+    supplier: str | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=500),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    items, total = await svc.list_catalogue_articles(
+        db, q=q, category=category, territory=territory, supplier=supplier, page=page, page_size=page_size
+    )
+    return CatalogueArticleListResponse(
+        items=[CatalogueArticleResponse.model_validate(x) for x in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/catalogue-articles/import/preview", response_model=CatalogueArticleImportPreviewResponse)
+async def preview_import_catalogue_articles(
+    file: UploadFile = File(...),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.import")),
+    db: AsyncSession = Depends(get_db),
+):
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Fichier vide")
+    return await svc.preview_import_catalogue_articles(db, file_bytes=content, source_file=file.filename or "catalogue.xlsx")
+
+
+@router.post("/catalogue-articles/import/apply")
+async def apply_import_catalogue_articles(
+    file: UploadFile = File(...),
+    _: object = Depends(require_module_enabled("quoting")),
+    current_user=Depends(require_permission("chiffrage.import")),
+    db: AsyncSession = Depends(get_db),
+):
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Fichier vide")
+    return await svc.apply_import_catalogue_articles(db, file_bytes=content, source_file=file.filename or "catalogue.xlsx", actor_user_id=current_user.id)

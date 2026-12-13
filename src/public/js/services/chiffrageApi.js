@@ -252,6 +252,37 @@ export const chiffrageApi = {
     });
   },
 
+  // Catalogue articles (base article)
+  listCatalogueArticles(params = {}) { return request('GET', '/chiffrage/catalogue-articles', null, params); },
+  previewImportCatalogueArticles(file) {
+    const form = new FormData();
+    form.append('file', file);
+    const token = api.token;
+    return fetch('/chiffrage/catalogue-articles/import/preview', {
+      method: 'POST',
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      credentials: 'include',
+      body: form,
+    }).then(async (r) => {
+      if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur aper?u import catalogue'); }
+      return r.json();
+    });
+  },
+  applyImportCatalogueArticles(file) {
+    const form = new FormData();
+    form.append('file', file);
+    const token = api.token;
+    return fetch('/chiffrage/catalogue-articles/import/apply', {
+      method: 'POST',
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      credentials: 'include',
+      body: form,
+    }).then(async (r) => {
+      if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur import catalogue'); }
+      return r.json();
+    });
+  },
+
   listRatioReferences(params={}) { return request('GET', '/chiffrage/references/ratios', null, params); },
   listArticleReferences(params={}) { return request('GET', '/chiffrage/references/articles', null, params); },
   importReferences(file, replaceSource=false) {

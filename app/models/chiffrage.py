@@ -543,3 +543,39 @@ class ChiffrageStandardArticleCost(Base):
     source_file: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+class ChiffrageCatalogueArticle(Base):
+    """Catalogue articles (base article) imported from Catalogue d'articles.xlsx."""
+
+    __tablename__ = "chiffrage_catalogue_articles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    category: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    code_std: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    code_hub: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    image_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    manufacturer: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    product_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    supplier: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    supplier_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    supplier_description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    base_unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    base_unit_price: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    base_unit_conversion: Mapped[Decimal | None] = mapped_column(Numeric(16, 6), nullable=True)
+    purchase_unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    purchase_unit_price: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    last_invoice_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    remark: Mapped[str | None] = mapped_column(Text, nullable=True)
+    quoting_tool: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    territory: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    last_purchase_price: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    item_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    row_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    source_file: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+

@@ -60,6 +60,25 @@ export function createChiffrageStandardsPage() {
     importFile: null,
     importing: false,
     importModalOpen: false,
+    // catalogue articles
+    catLoading: false,
+    catError: null,
+    catItems: [],
+    catTotal: 0,
+    catPage: 1,
+    catPageSize: 100,
+    catQ: '',
+    catCategory: '',
+    catTerritory: '',
+    catSupplier: '',
+    catCategories: [],
+    catTerritories: [],
+    catSuppliers: [],
+    catExpanded: {},
+    catImportPreview: null,
+    catImportFile: null,
+    catImporting: false,
+    catImportModalOpen: false,
     // referentiels (existing)
     stdItems: [],
     stdSelected: null,
@@ -104,6 +123,99 @@ export function createChiffrageStandardsPage() {
       if (cats.size) { state.categories = Array.from(cats).sort((a,b)=>a.localeCompare(b,'fr')); render(); }
     } catch (_) {}
   }
+
+  // --- Catalogue articles ---
+  async function loadCatalogue() {
+    setState({ catLoading: true, catError: null });
+    try {
+      const res = await chiffrageApi.listCatalogueArticles({
+        q: state.catQ || undefined,
+        category: state.catCategory || undefined,
+        territory: state.catTerritory || undefined,
+        supplier: state.catSupplier || undefined,
+        page: state.catPage,
+        page_size: state.catPageSize,
+      });
+      const items = Array.isArray(res?.items) ? res.items : [];
+      const cats = new Set(state.catCategories || []);
+      const terrs = new Set(state.catTerritories || []);
+      const supps = new Set(state.catSuppliers || []);
+      items.forEach(it => {
+        if ((it.category||'').trim()) cats.add(it.category.trim());
+        if ((it.territory||'').trim()) terrs.add(it.territory.trim());
+        if ((it.supplier||'').trim()) supps.add(it.supplier.trim());
+      });
+      setState({
+        catLoading: false,
+        catItems: items,
+        catTotal: res?.total || 0,
+        catCategories: Array.from(cats).sort((a,b)=>a.localeCompare(b,'fr')),
+        catTerritories: Array.from(terrs).sort((a,b)=>a.localeCompare(b,'fr')),
+        catSuppliers: Array.from(supps).sort((a,b)=>a.localeCompare(b,'fr')),
+      });
+    } catch (e) {
+      setState({ catLoading: false, catError: e?.message || 'Erreur de chargement du catalogue' });
+    }
+  }
+
+  async function loadCatalogueFiltersOnce() {
+    if ((state.catCategories || []).length && (state.catTerritories || []).length) return;
+    try {
+      const res = await chiffrageApi.listCatalogueArticles({ page: 1, page_size: 500 });
+      const cats = new Set(), terrs = new Set(), supps = new Set();
+      (res?.items || []).forEach(it => {
+        if ((it.category||'').trim()) cats.add(it.category.trim());
+        if ((it.territory||'').trim()) terrs.add(it.territory.trim());
+        if ((it.supplier||'').trim()) supps.add(it.supplier.trim());
+      });
+      if (cats.size || terrs.size || supps.size) {
+        state.catCategories = Array.from(cats).sort((a,b)=>a.localeCompare(b,'fr'));
+        state.catTerritories = Array.from(terrs).sort((a,b)=>a.localeCompare(b,'fr'));
+        state.catSuppliers = Array.from(supps).sort((a,b)=>a.localeCompare(b,'fr'));
+        render();
+      }
+    } catch (_) {}
+  }
+
+  function openCatImportModal() { state.catImportPreview = null; state.catImportFile = null; state.catImportModalOpen = true; render(); }
+  function closeCatImportModal() { state.catImportModalOpen = false; state.catImportPreview = null; state.catImportFile = null; render(); }
+
+  async function onCatImportFileChange(file) {
+    if (!file) return;
+    state.catImportFile = file;
+    state.catImportModalOpen = true;
+    setState({ catImporting: true });
+    try {
+      const preview = await chiffrageApi.previewImportCatalogueArticles(file);
+      state.catImportPreview = preview;
+      state.catImportModalOpen = true;
+      setState({ catImporting: false });
+    } catch (e) {
+      state.catImportModalOpen = true;
+      setState({ catImporting: false });
+      toast.show(e?.message || 'Erreur aperçu import catalogue', 'error');
+    }
+  }
+
+  async function applyCatImport() {
+    if (!state.catImportFile) { toast.show('Sélectionnez un fichier.', 'error'); return; }
+    state.catImportModalOpen = true;
+    setState({ catImporting: true });
+    try {
+      const res = await chiffrageApi.applyImportCatalogueArticles(state.catImportFile);
+      toast.show(`Import terminé : ${res.imported_rows || 0} ajoutée(s), ${res.skipped_existing_rows || 0} déjà existante(s).`, 'success');
+      closeCatImportModal();
+      state.catPage = 1;
+      state.catCategories = []; state.catTerritories = []; state.catSuppliers = [];
+      await loadCatalogue();
+      await loadCatalogueFiltersOnce();
+    } catch (e) {
+      state.catImportModalOpen = true;
+      setState({ catImporting: false });
+      toast.show(e?.message || "Erreur import catalogue", 'error');
+    }
+  }
+
 
   // --- import ---
   function openImportModal() {
@@ -202,6 +314,7 @@ export function createChiffrageStandardsPage() {
         state.activeTab = tab;
         render();
         if (tab === 'articles' && !state.items.length && !state.loading) await loadArticles();
+        if (tab === 'catalogue' && !state.catItems.length && !state.catLoading) { await loadCatalogue(); await loadCatalogueFiltersOnce(); }
         if (tab === 'referentiels' && !state.stdItems.length) { await loadStandards(); await loadProjects(); render(); }
       });
     });
@@ -240,6 +353,41 @@ export function createChiffrageStandardsPage() {
     container.querySelector('#stdac-next')?.addEventListener('click', async () => {
       const maxPage = Math.max(1, Math.ceil((state.total || 0) / state.page_size));
       if (state.page < maxPage) { state.page += 1; await loadArticles(); }
+    });
+
+    // catalogue
+    container.querySelector('#stdcat-refresh')?.addEventListener('click', async () => { await loadCatalogue(); });
+    container.querySelector('#stdcat-open-import')?.addEventListener('click', openCatImportModal);
+    container.querySelector('#stdcat-close-import')?.addEventListener('click', closeCatImportModal);
+    container.querySelector('#stdcat-cancel-import')?.addEventListener('click', closeCatImportModal);
+    container.querySelector('#stdcat-file')?.addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) onCatImportFileChange(f);
+    });
+    container.querySelector('#stdcat-apply-import')?.addEventListener('click', applyCatImport);
+    const cqInput = container.querySelector('#stdcat-q');
+    if (cqInput) {
+      let t = null;
+      cqInput.addEventListener('input', (e) => {
+        clearTimeout(t);
+        const v = e.target.value;
+        t = setTimeout(() => { state.catQ = v; state.catPage = 1; loadCatalogue(); }, 300);
+      });
+    }
+    container.querySelector('#stdcat-category')?.addEventListener('change', (e) => { state.catCategory = e.target.value; state.catPage = 1; loadCatalogue(); });
+    container.querySelector('#stdcat-territory')?.addEventListener('change', (e) => { state.catTerritory = e.target.value; state.catPage = 1; loadCatalogue(); });
+    container.querySelector('#stdcat-supplier')?.addEventListener('change', (e) => { state.catSupplier = e.target.value; state.catPage = 1; loadCatalogue(); });
+    container.querySelectorAll('[data-stdcat-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-stdcat-toggle');
+        state.catExpanded = { ...state.catExpanded, [id]: !state.catExpanded[id] };
+        render();
+      });
+    });
+    container.querySelector('#stdcat-prev')?.addEventListener('click', async () => { if (state.catPage > 1) { state.catPage -= 1; await loadCatalogue(); } });
+    container.querySelector('#stdcat-next')?.addEventListener('click', async () => {
+      const maxPage = Math.max(1, Math.ceil((state.catTotal || 0) / state.catPageSize));
+      if (state.catPage < maxPage) { state.catPage += 1; await loadCatalogue(); }
     });
 
     // referentiels
@@ -421,6 +569,150 @@ export function createChiffrageStandardsPage() {
     return main + detail;
   }
 
+
+  function renderCatImportModal() {
+    const p = state.catImportPreview;
+    const previewHtml = p ? `
+      <div style="margin-top:12px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <span class="badge" style="background:var(--color-bg-tertiary,#eef2ff);color:var(--color-text-primary,#3730a3);">${p.total_rows || 0} ligne(s) lues</span>
+          <span class="badge" style="background:#dcfce7;color:#166534;">${p.new_rows || 0} nouvelle(s)</span>
+          <span class="badge" style="background:var(--color-bg-tertiary,#f3f4f6);color:var(--color-text-primary,#374151);">${p.existing_rows || 0} déjà existante(s)</span>
+        </div>
+        <div class="text-muted" style="font-size:12px;margin-bottom:8px;">Source : ${escapeHtml(p.source_file || '-')} ${p.sheet_name ? `(onglet ${escapeHtml(p.sheet_name)})` : ''}</div>
+        ${(p.sample_rows || []).length ? `
+          <div class="table-wrapper" style="max-height:220px;overflow:auto;">
+            <table class="users-table" style="min-width:760px;">
+              <thead><tr><th>Code STD</th><th>Code HuB</th><th>Désignation</th><th>Catégorie</th><th>Fournisseur</th><th>Prix base</th></tr></thead>
+              <tbody>
+                ${(p.sample_rows || []).map(r => `<tr>
+                  <td>${escapeHtml(r.code_std || '-')}</td>
+                  <td>${escapeHtml(r.code_hub || '-')}</td>
+                  <td>${escapeHtml(r.title || '-')}</td>
+                  <td>${escapeHtml(r.category || '-')}</td>
+                  <td>${escapeHtml(r.supplier || '-')}</td>
+                  <td>${escapeHtml(fmtNum(r.base_unit_price))}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="text-muted" style="font-size:12px;margin-top:6px;">Aperçu des ${Math.min((p.sample_rows||[]).length, 20)} premières nouvelles lignes.</div>
+        ` : '<div class="text-muted">Aucune nouvelle ligne à importer (tout existe déjà).</div>'}
+      </div>` : '<div class="text-muted" style="margin-top:10px;">Sélectionnez le fichier Excel du catalogue pour afficher l’aperçu.</div>';
+
+    return `
+      <div id="stdcat-import-modal" style="display:${state.catImportModalOpen ? 'flex' : 'none'};position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:1000;align-items:center;justify-content:center;padding:16px;">
+        <div class="card" style="max-width:980px;width:100%;max-height:85vh;overflow:auto;padding:16px;">
+          <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px;">
+            <div>
+              <h3 style="margin:0;">Actualiser le Catalogue article</h3>
+              <div class="text-muted" style="font-size:12px;">Import du fichier <strong>Catalogue d'articles</strong> (sans doublons : seules les nouvelles lignes sont ajoutées).</div>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="stdcat-close-import">Fermer</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="file" id="stdcat-file" class="form-input" accept=".xlsx,.xlsm,.xls" style="max-width:420px;">
+            <span class="text-muted" style="font-size:12px;">${state.catImportFile ? escapeHtml(state.catImportFile.name) : 'Aucun fichier sélectionné'}</span>
+          </div>
+          ${state.catImporting ? '<div class="text-muted" style="margin-top:10px;">Traitement en cours...</div>' : ''}
+          ${previewHtml}
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+            <button class="btn btn-secondary" id="stdcat-cancel-import">Annuler</button>
+            <button class="btn btn-primary" id="stdcat-apply-import" ${state.catImporting || !state.catImportFile ? 'disabled' : ''}>Importer les nouvelles lignes</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderCatalogueRow(it) {
+    const id = String(it.id);
+    const expanded = !!state.catExpanded[id];
+    const main = `
+      <tr data-stdcat-toggle="${escapeHtml(id)}" style="cursor:pointer;${expanded ? 'background:var(--color-bg-secondary,#f8fafc);' : ''}">
+        <td><code>${escapeHtml(it.code_std || '-')}</code></td>
+        <td>${escapeHtml(it.code_hub || '-')}</td>
+        <td>${escapeHtml(it.category || '-')}</td>
+        <td>
+          <div style="font-weight:600;color:var(--color-text-primary,#111827);">${escapeHtml(it.title || '-')}</div>
+          ${it.item_type ? `<div class="text-muted" style="font-size:11px;">${escapeHtml(it.item_type)}</div>` : ''}
+        </td>
+        <td>${escapeHtml(it.manufacturer || '-')}</td>
+        <td>${escapeHtml(it.supplier || '-')}</td>
+        <td>${escapeHtml(it.base_unit || '-')}</td>
+        <td style="text-align:right;">${escapeHtml(fmtNum(it.base_unit_price))}</td>
+        <td>${escapeHtml(it.territory || '-')}</td>
+        <td style="text-align:right;">${escapeHtml(fmtNum(it.last_purchase_price))}</td>
+      </tr>`;
+    if (!expanded) return main;
+
+    const detail = `
+      <tr>
+        <td colspan="10" style="background:var(--color-bg-secondary,#f8fafc);padding:12px;">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:12px;">
+            <div><span class="text-muted">Référence produit :</span> <strong>${escapeHtml(it.product_ref || '-')}</strong></div>
+            <div><span class="text-muted">Référence fournisseur :</span> ${escapeHtml(it.supplier_ref || '-')}</div>
+            <div><span class="text-muted">Unité d'achat :</span> ${escapeHtml(it.purchase_unit || '-')}</div>
+            <div><span class="text-muted">Prix unité d'achat :</span> ${escapeHtml(fmtNum(it.purchase_unit_price))}</div>
+            <div><span class="text-muted">Conversion unité de base :</span> ${escapeHtml(fmtNum(it.base_unit_conversion, 4))}</div>
+            <div><span class="text-muted">Date dernière facture :</span> ${escapeHtml(fmtDate(it.last_invoice_date))}</div>
+            <div><span class="text-muted">Date de mise à jour :</span> ${escapeHtml(fmtDate(it.updated_date))}</div>
+            <div><span class="text-muted">Outil de chiffrage :</span> ${escapeHtml(it.quoting_tool || '-')}</div>
+            <div><span class="text-muted">Image :</span> ${escapeHtml(it.image_name || '-')}</div>
+            <div style="grid-column:1/-1;"><span class="text-muted">Description fournisseur :</span> ${escapeHtml(it.supplier_description || '-')}</div>
+            <div style="grid-column:1/-1;"><span class="text-muted">Remarque :</span> ${escapeHtml(it.remark || '-')}</div>
+            <div style="grid-column:1/-1;"><span class="text-muted">Path :</span> ${escapeHtml(it.path || '-')}</div>
+          </div>
+        </td>
+      </tr>`;
+    return main + detail;
+  }
+
+  function renderCatalogueTab() {
+    const items = state.catItems || [];
+    const maxPage = Math.max(1, Math.ceil((state.catTotal || 0) / state.catPageSize));
+    return `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center;font-size:12px;">
+        <span class="text-muted">Base articles (catalogue). Détail complet au clic sur une ligne.</span>
+        <span class="badge" style="background:var(--color-bg-tertiary,#eef2ff);color:var(--color-text-primary,#3730a3);">${state.catTotal || 0} article(s)</span>
+      </div>
+
+      ${state.catError ? `<div class="alert alert-danger">${escapeHtml(state.catError)}</div>` : ''}
+      ${state.catLoading ? '<div class="empty-state">Chargement du catalogue...</div>' : ''}
+      ${(!state.catLoading && !items.length) ? '<div class="empty-state">Aucun article catalogue. Importez le fichier “Catalogue d’articles” via “Importer / Actualiser”.</div>' : ''}
+
+      ${items.length ? `
+      <div class="table-wrapper">
+        <table class="users-table" style="min-width:1500px;">
+          <thead>
+            <tr>
+              <th style="min-width:110px;">Code STD</th>
+              <th style="min-width:90px;">Code HuB</th>
+              <th style="min-width:120px;">Catégorie</th>
+              <th style="min-width:260px;">Désignation</th>
+              <th style="min-width:140px;">Fabricant</th>
+              <th style="min-width:160px;">Fournisseur</th>
+              <th style="min-width:70px;">Unité</th>
+              <th style="min-width:100px;text-align:right;">Prix base</th>
+              <th style="min-width:90px;">Territoire</th>
+              <th style="min-width:110px;text-align:right;">Dernier prix</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map(it => renderCatalogueRow(it)).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pagination-bar" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div class="text-muted" style="font-size:12px;">Page ${state.catPage} / ${maxPage} — ${state.catTotal || 0} article(s)</div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-secondary btn-sm" id="stdcat-prev" ${state.catPage <= 1 ? 'disabled' : ''}>Précédent</button>
+          <button class="btn btn-secondary btn-sm" id="stdcat-next" ${state.catPage >= maxPage ? 'disabled' : ''}>Suivant</button>
+        </div>
+      </div>` : ''}
+    `;
+  }
+
   function renderReferentielsTab() {
     const sel = state.stdSelected;
     const cmp = state.stdCompare;
@@ -475,18 +767,25 @@ export function createChiffrageStandardsPage() {
   function render() {
     if (!container) return;
     const categories = state.categories || [];
+    const catCategories = state.catCategories || [];
+    const catTerritories = state.catTerritories || [];
+    const catSuppliers = state.catSuppliers || [];
+    const countLabel = state.activeTab === 'articles'
+      ? `${state.total || 0} article(s)`
+      : (state.activeTab === 'catalogue' ? `${state.catTotal || 0} article(s)` : `${(state.stdItems||[]).length} standard(s)`);
     container.innerHTML = `
       <div class="page-header">
         <div class="page-header-left">
           <h1>Standards</h1>
         </div>
         <div class="page-header-right">
-          <span class="page-info">${state.activeTab === 'articles' ? `${state.total || 0} article(s)` : `${(state.stdItems||[]).length} standard(s)`}</span>
+          <span class="page-info">${countLabel}</span>
         </div>
       </div>
 
       <div class="admin-tabs" role="tablist" aria-label="Navigation standards">
         <button role="tab" class="admin-tab" data-tab="articles" aria-selected="${state.activeTab === 'articles'}">Article Cost</button>
+        <button role="tab" class="admin-tab" data-tab="catalogue" aria-selected="${state.activeTab === 'catalogue'}">Catalogue article</button>
         <button role="tab" class="admin-tab" data-tab="referentiels" aria-selected="${state.activeTab === 'referentiels'}">Référentiels</button>
       </div>
 
@@ -503,6 +802,27 @@ export function createChiffrageStandardsPage() {
           <button class="btn btn-primary" id="stdac-open-import">Importer / Actualiser</button>
         </div>
       </div>
+      ` : state.activeTab === 'catalogue' ? `
+      <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
+        <label class="sr-only" for="stdcat-q">Rechercher</label>
+        <input id="stdcat-q" type="search" class="form-input" placeholder="Rechercher (code, désignation, fournisseur...)" value="${escapeHtml(state.catQ || '')}" style="width:220px;min-width:160px;flex:0 1 220px;">
+        <select id="stdcat-category" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
+          <option value="">Toutes les catégories</option>
+          ${catCategories.map(c => `<option value="${escapeHtml(c)}" ${state.catCategory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+        </select>
+        <select id="stdcat-territory" class="form-input" style="width:150px;min-width:120px;flex:0 0 150px;">
+          <option value="">Tous les territoires</option>
+          ${catTerritories.map(c => `<option value="${escapeHtml(c)}" ${state.catTerritory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+        </select>
+        <select id="stdcat-supplier" class="form-input" style="width:180px;min-width:140px;flex:0 0 180px;">
+          <option value="">Tous les fournisseurs</option>
+          ${catSuppliers.map(c => `<option value="${escapeHtml(c)}" ${state.catSupplier === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+        </select>
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
+          <button class="btn btn-secondary" id="stdcat-refresh" ${state.catLoading ? 'disabled' : ''}>${state.catLoading ? 'Chargement...' : 'Actualiser'}</button>
+          <button class="btn btn-primary" id="stdcat-open-import">Importer / Actualiser</button>
+        </div>
+      </div>
       ` : `
       <div class="users-toolbar" style="flex-wrap:nowrap;gap:8px;overflow-x:auto;align-items:center;margin-bottom:16px;">
         <div class="text-muted" style="font-size:12px;">Référentiels de standards (comparaison version / standard).</div>
@@ -512,9 +832,10 @@ export function createChiffrageStandardsPage() {
       </div>
       `}
 
-      ${state.activeTab === 'articles' ? renderArticlesTab() : renderReferentielsTab()}
+      ${state.activeTab === 'articles' ? renderArticlesTab() : (state.activeTab === 'catalogue' ? renderCatalogueTab() : renderReferentielsTab())}
 
       ${renderImportModal()}
+      ${renderCatImportModal()}
     `;
     bind();
   }

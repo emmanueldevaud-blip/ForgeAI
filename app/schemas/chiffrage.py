@@ -542,3 +542,59 @@ class StandardArticleCostImportPreviewResponse(BaseModel):
     categories: list[str] = []
     territories: list[str] = []
     sample_rows: list[dict] = []
+
+
+# --- Catalogue articles (base article) ---
+
+
+class CatalogueArticleResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    category: str | None = None
+    code_std: str | None = None
+    code_hub: str | None = None
+    image_name: str | None = None
+    title: str | None = None
+    manufacturer: str | None = None
+    product_ref: str | None = None
+    supplier: str | None = None
+    supplier_ref: str | None = None
+    supplier_description: str | None = None
+    base_unit: str | None = None
+    base_unit_price: Decimal | None = None
+    base_unit_conversion: Decimal | None = None
+    purchase_unit: str | None = None
+    purchase_unit_price: Decimal | None = None
+    last_invoice_date: datetime | None = None
+    updated_date: datetime | None = None
+    remark: str | None = None
+    quoting_tool: str | None = None
+    territory: str | None = None
+    last_purchase_price: Decimal | None = None
+    item_type: str | None = None
+    path: str | None = None
+    source_file: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CatalogueArticleListResponse(BaseModel):
+    items: list[CatalogueArticleResponse]
+    total: int
+    page: int
+    page_size: int
+
+
+class CatalogueArticleImportPreviewResponse(BaseModel):
+    source_file: str
+    sheet_name: str | None = None
+    total_rows: int = 0
+    importable_rows: int = 0
+    existing_rows: int = 0
+    new_rows: int = 0
+    skipped_rows: int = 0
+    categories: list[str] = []
+    territories: list[str] = []
+    suppliers: list[str] = []
+    sample_rows: list[dict] = []

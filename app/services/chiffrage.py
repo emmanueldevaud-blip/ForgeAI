@@ -1738,21 +1738,25 @@ STD_ARTICLE_TERRITORIES = [
 ]
 
 
-def _std_num(v):
+def _std_num(v, decimals: int | None = None):
     if v is None:
         return None
     if isinstance(v, (int, float, Decimal)):
         if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
             return None
-        return float(v)
-    txt = str(v).strip().replace("\xa0", "").replace(" ", "")
-    if not txt:
-        return None
-    txt = txt.replace(",", ".")
-    try:
-        return float(txt)
-    except Exception:
-        return None
+        n = float(v)
+    else:
+        txt = str(v).strip().replace("\xa0", "").replace(" ", "")
+        if not txt:
+            return None
+        txt = txt.replace(",", ".")
+        try:
+            n = float(txt)
+        except Exception:
+            return None
+    if decimals is not None:
+        n = round(n, decimals)
+    return n
 
 
 def _std_date(v):
@@ -1885,8 +1889,8 @@ def _parse_standard_article_costs_workbook(file_bytes: bytes, source_file: str) 
         item_name_en = _std_text(get(col_item))
         category = _std_text(get(col_cat))
         unit = _std_text(get(col_unit))
-        pu_fra = _std_num(get(col_pu_fra))
-        eff_fra = _std_num(get(col_eff_fra))
+        pu_fra = _std_num(get(col_pu_fra), 4)
+        eff_fra = _std_num(get(col_eff_fra), 4)
         remark = _std_text(get(col_remark))
 
         # skip empty rows
@@ -1908,8 +1912,8 @@ def _parse_standard_article_costs_workbook(file_bytes: bytes, source_file: str) 
         }
         for t, _cur in STD_ARTICLE_TERRITORIES:
             tc = terr_cols[t]
-            pu = _std_num(get(tc["pu"]))
-            eff = _std_num(get(tc["eff"]))
+            pu = _std_num(get(tc["pu"]), 4)
+            eff = _std_num(get(tc["eff"]), 4)
             if t == "FRA":
                 # FRA is the reference: keep pu_fra/eff_fra only (no local date/var columns in model)
                 if pu is not None:
@@ -1918,7 +1922,7 @@ def _parse_standard_article_costs_workbook(file_bytes: bytes, source_file: str) 
             else:
                 data[f"pu_{t.lower()}"] = pu
                 data[f"pu_{t.lower()}_date"] = _std_date(get(tc["date"]))
-                data[f"pu_{t.lower()}_var"] = _std_num(get(tc["var"]))
+                data[f"pu_{t.lower()}_var"] = _std_num(get(tc["var"]), 6)
                 data[f"eff_{t.lower()}"] = eff
 
         # if effective missing but PU exists, fallback
@@ -2022,7 +2026,8 @@ async def apply_import_standard_article_costs(db: AsyncSession, *, file_bytes: b
     if to_create:
         await db.flush()
 
-    result = {
+    await db.commit()
+    return {
         "source_file": source_file,
         "sheet_name": meta.get("sheet_name"),
         "total_rows": len(rows),
@@ -2030,6 +2035,3 @@ async def apply_import_standard_article_costs(db: AsyncSession, *, file_bytes: b
         "skipped_existing_rows": len(rows) - len(to_create),
         "categories": meta.get("categories", []),
     }
-    await _audit(db, actor_user_id=actor_user_id, action="import_standard_article_costs", entity_type="chiffrage_standard_article_costs", entity_id=0, details_json=_json_dumps(result))
-    await db.commit()
-    return result

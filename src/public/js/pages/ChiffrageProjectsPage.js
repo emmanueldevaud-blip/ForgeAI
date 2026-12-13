@@ -510,7 +510,7 @@ export function createChiffrageProjectsPage() {
       <div class="users-pagination">
         <div class="pagination-info">Affichage <strong>${rows.length}</strong> sur <strong>${state.total || rows.length}</strong> (page ${state.page || 1}/${totalPages})</div>
         <div class="pagination-controls">
-          <button class="btn btn-sm btn-secondary" id="projects-page-prev" ${(state.page || 1) <= 1 ? 'disabled' : ''}>Pr?c?dent</button>
+          <button class="btn btn-sm btn-secondary" id="projects-page-prev" ${(state.page || 1) <= 1 ? 'disabled' : ''}>Précédent</button>
           <button class="btn btn-sm btn-secondary" id="projects-page-next" ${(state.page || 1) >= totalPages ? 'disabled' : ''}>Suivant</button>
         </div>
       </div>

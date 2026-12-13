@@ -128,11 +128,17 @@ export function createChiffrageStandardsPage() {
   function catGroupKey(it) {
     return (it.code_std || '').trim() || ((it.code_hub || '').trim() ? `HUB:${(it.code_hub||'').trim()}` : '') || `${(it.title||'').trim()}__${(it.manufacturer||'').trim()}`;
   }
-  function normalizeTerritory(t) {
+  function normalizeTerritories(t) {
     const v = (t || '').trim();
-    if (!v) return '';
-    if (v.toLowerCase().includes('france') && v.toLowerCase().includes('guadeloupe')) return 'France/Guadeloupe';
-    return v;
+    if (!v) return [];
+    const low = v.toLowerCase();
+    if (low.includes('france') && low.includes('guadeloupe')) return ['France', 'Guadeloupe'];
+    // split common separators just in case
+    if (v.includes(';') || v.includes('|') || v.includes('/')) {
+      const parts = v.split(/[;|/]/).map(x => x.replace(/[#]/g, '').trim()).filter(Boolean);
+      if (parts.length > 1) return parts;
+    }
+    return [v];
   }
   function groupCatalogueItems(items) {
     const map = new Map();
@@ -157,12 +163,13 @@ export function createChiffrageStandardsPage() {
         });
       }
       const g = map.get(key);
-      const terr = normalizeTerritory(it.territory);
-      if (terr) {
-        if (!g.byTerritory[terr]) g.territories.push(terr);
-        g.byTerritory[terr] = it;
+      const terrs = normalizeTerritories(it.territory);
+      if (terrs.length) {
+        for (const terr of terrs) {
+          if (!g.byTerritory[terr]) g.territories.push(terr);
+          g.byTerritory[terr] = it; // same source row copied into both territories
+        }
       } else {
-        // no territory: keep as _rep
         g._rep = it;
       }
       // fill missing representative fields
@@ -181,11 +188,13 @@ export function createChiffrageStandardsPage() {
       let page = 1;
       const pageSize = 500;
       let total = 0;
+      const territoryFilter = state.catTerritory || undefined;
       while (true) {
         const res = await chiffrageApi.listCatalogueArticles({
           q: state.catQ || undefined,
           category: state.catCategory || undefined,
-          territory: state.catTerritory || undefined,
+          // territory filtered client-side to handle combined values like "France;#Guadeloupe"
+          territory: undefined,
           supplier: state.catSupplier || undefined,
           page,
           page_size: pageSize,
@@ -201,12 +210,15 @@ export function createChiffrageStandardsPage() {
       const terrs = new Set(state.catTerritories || []);
       const supps = new Set(state.catSuppliers || []);
       all.forEach(it => {
-        const terr = normalizeTerritory(it.territory);
+        const terrList = normalizeTerritories(it.territory);
         if ((it.category||'').trim()) cats.add(it.category.trim());
-        if (terr) terrs.add(terr);
+        terrList.forEach(t => terrs.add(t));
         if ((it.supplier||'').trim()) supps.add(it.supplier.trim());
       });
-      const grouped = groupCatalogueItems(all);
+      const filtered = territoryFilter
+        ? all.filter(it => normalizeTerritories(it.territory).includes(territoryFilter))
+        : all;
+      const grouped = groupCatalogueItems(filtered);
       setState({
         catLoading: false,
         catItems: grouped,

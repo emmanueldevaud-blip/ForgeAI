@@ -33,6 +33,8 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
     total: 0,
     page: 1,
     pageSize: 100,
+    sortBy: 'project_number',
+    sortOrder: 'asc',
     filters: {
       q: '',
       project_number: '',
@@ -45,6 +47,58 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
   };
 
   function setState(p) { state = { ...state, ...p }; render(); }
+
+  const COLUMNS = [
+    { key: 'project_number', label: 'Project Number' },
+    { key: 'proj_dim_code', label: 'Proj. Dim. Code', render: (r) => `<code>${escapeHtml(r.proj_dim_code || '-')}</code>` },
+    { key: 'source_corp_code', label: 'Source Corp. Code' },
+    { key: 'item_code', label: 'Item Code' },
+    { key: 'transaction_description', label: 'Transaction Description' },
+    { key: 'item_description', label: 'Item Description' },
+    { key: 'item_name', label: 'Item' },
+    { key: 'quantity', label: 'Quantity', num: true, render: (r) => fmtNum(r.quantity) },
+    { key: 'unit_cost', label: 'Unit Cost', num: true, render: (r) => fmtNum(r.unit_cost) },
+    { key: 'extended_cost', label: 'Extended Cost', num: true, render: (r) => fmtNum(r.extended_cost) },
+    { key: 'document_date', label: 'Document Date', date: true, render: (r) => fmtDate(r.document_date) },
+    { key: 'posting_date', label: 'Posting Date', date: true, render: (r) => fmtDate(r.posting_date) },
+    { key: 'cost_type', label: 'Cost Type' },
+    { key: 'source_trans_no', label: 'Source Trans. No.' },
+    { key: 'transaction_type', label: 'Transaction Type' },
+    { key: 'trans_no', label: 'Trans. No.' },
+    { key: 'tag_sequence_number', label: 'Tag Sequence Number' },
+    { key: 'project_code', label: 'Project Code' },
+  ];
+
+  function sortRows(rows) {
+    const key = state.sortBy || COLUMNS[0].key;
+    const dir = state.sortOrder === 'desc' ? -1 : 1;
+    const col = COLUMNS.find(c => c.key === key);
+    return [...(rows || [])].sort((a,b) => {
+      let av = a?.[key], bv = b?.[key];
+      if (col?.num) {
+        av = (av === null || av === undefined || av === '') ? Number.NEGATIVE_INFINITY : Number(av);
+        bv = (bv === null || bv === undefined || bv === '') ? Number.NEGATIVE_INFINITY : Number(bv);
+        if (Number.isNaN(av)) av = Number.NEGATIVE_INFINITY;
+        if (Number.isNaN(bv)) bv = Number.NEGATIVE_INFINITY;
+        return (av - bv) * dir;
+      }
+      if (col?.date) {
+        av = av ? new Date(av).getTime() : Number.NEGATIVE_INFINITY;
+        bv = bv ? new Date(bv).getTime() : Number.NEGATIVE_INFINITY;
+        if (Number.isNaN(av)) av = Number.NEGATIVE_INFINITY;
+        if (Number.isNaN(bv)) bv = Number.NEGATIVE_INFINITY;
+        return (av - bv) * dir;
+      }
+      av = String(av ?? '').toLowerCase();
+      bv = String(bv ?? '').toLowerCase();
+      return av.localeCompare(bv, 'fr', { numeric: true, sensitivity: 'base' }) * dir;
+    });
+  }
+
+  function sortIcon(key) {
+    if (state.sortBy !== key) return '<span class="sort-indicator muted">↕</span>';
+    return `<span class="sort-indicator">${state.sortOrder === 'asc' ? '↑' : '↓'}</span>`;
+  }
 
   async function load() {
     setState({ loading: true, error: null });
@@ -155,62 +209,27 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
   }
 
   function renderTable() {
-    const rows = state.items || [];
-    if (state.loading) return '<div class="empty-state">Chargement du co\u00fbt r\u00e9el...</div>';
+    const rows = sortRows(state.items || []);
+    if (state.loading) return '<div class="empty-state">Chargement...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
-    if (!rows.length) return '<div class="empty-state">Aucune ligne affich\u00e9e. Utilisez \u00ab Actualiser \u00bb pour importer le fichier Excel ou r\u00e9initialisez les filtres.</div>';
+    if (!rows.length) return '<div class="empty-state">Aucune ligne affichée. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
     return `
       <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
         <table class="users-table">
           <thead>
             <tr>
-              <th>Project Number</th>
-              <th>Proj. Dim. Code</th>
-              <th>Source Corp. Code</th>
-              <th>Item Code</th>
-              <th>Transaction Description</th>
-              <th>Item Description</th>
-              <th>Item</th>
-              <th>Quantity</th>
-              <th>Unit Cost</th>
-              <th>Extended Cost</th>
-              <th>Document Date</th>
-              <th>Posting Date</th>
-              <th>Cost Type</th>
-              <th>Source Trans. No.</th>
-              <th>Transaction Type</th>
-              <th>Trans. No.</th>
-              <th>Tag Sequence Number</th>
-              <th>Project Code</th>
+              ${COLUMNS.map(c => `<th data-sort-key="${c.key}" style="cursor:pointer;user-select:none;white-space:nowrap;">${escapeHtml(c.label)} ${sortIcon(c.key)}</th>`).join('')}
             </tr>
           </thead>
           <tbody>
             ${rows.map(r => `
               <tr>
-                <td>${escapeHtml(r.project_number || '-')}</td>
-                <td><code>${escapeHtml(r.proj_dim_code || '-')}</code></td>
-                <td>${escapeHtml(r.source_corp_code || '-')}</td>
-                <td>${escapeHtml(r.item_code || '-')}</td>
-                <td>${escapeHtml(r.transaction_description || '-')}</td>
-                <td>${escapeHtml(r.item_description || '-')}</td>
-                <td>${escapeHtml(r.item_name || '-')}</td>
-                <td>${fmtNum(r.quantity)}</td>
-                <td>${fmtNum(r.unit_cost)}</td>
-                <td>${fmtNum(r.extended_cost)}</td>
-                <td>${fmtDate(r.document_date)}</td>
-                <td>${fmtDate(r.posting_date)}</td>
-                <td>${escapeHtml(r.cost_type || '-')}</td>
-                <td>${escapeHtml(r.source_trans_no || '-')}</td>
-                <td>${escapeHtml(r.transaction_type || '-')}</td>
-                <td>${escapeHtml(r.trans_no || '-')}</td>
-                <td>${escapeHtml(r.tag_sequence_number || '-')}</td>
-                <td>${escapeHtml(r.project_code || '-')}</td>
+                ${COLUMNS.map(c => `<td>${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
               </tr>`).join('')}
           </tbody>
         </table>
       </div>`;
   }
-
   function render() {
     if (!container) return;
     const rows = state.items || [];
@@ -272,6 +291,14 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
   }
 
   function bind() {
+    container.querySelectorAll('th[data-sort-key]').forEach(th => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sortKey;
+        if (state.sortBy === key) state.sortOrder = state.sortOrder === 'asc' ? 'desc' : 'asc';
+        else { state.sortBy = key; state.sortOrder = 'asc'; }
+        render();
+      });
+    });
     const searchEl = container.querySelector('#cost-filter-q');
     searchEl?.addEventListener('input', (e) => {
       state.filters = { ...state.filters, q: e.target.value };

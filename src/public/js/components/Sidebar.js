@@ -214,7 +214,50 @@ export class Sidebar {
       this.onNavigate(action.route);
     } else if (action.type === 'toggle') {
       this._render();
+      this._scrollToNavItem(action.item?.code, action.item?.route, action.expanded);
     }
+  }
+
+  _scrollToNavItem(code, route, expanded) {
+    if (!expanded) return;
+    const selector = code ? `.nav-item[data-nav-code="${CSS.escape(code)}"]` : (route ? `.nav-item[data-nav-route="${CSS.escape(route)}"]` : null);
+    if (!selector) return;
+
+    const reveal = (container, navSelector) => {
+      const item = container?.querySelector(selector);
+      if (!item) return false;
+      const nav = container.querySelector(navSelector) || container;
+      const link = item.querySelector(':scope > .nav-link');
+      const sublist = item.querySelector(':scope > .nav-sublist');
+      const target = link || item;
+
+      // Keep the clicked item visible, then scroll down to reveal submenu.
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (sublist) {
+        const navRect = nav.getBoundingClientRect();
+        const subRect = sublist.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        if (subRect.bottom > navRect.bottom) {
+          const maxScroll = Math.max(0, targetRect.top - navRect.top - 8);
+          nav.scrollTop += Math.min(subRect.bottom - navRect.bottom + 8, maxScroll);
+        }
+        // If submenu is taller than viewport, at least keep clicked item at top.
+        const targetRect2 = target.getBoundingClientRect();
+        if (targetRect2.top < nav.getBoundingClientRect().top) {
+          target.scrollIntoView({ block: 'start', inline: 'nearest' });
+        }
+      }
+
+      if (link instanceof HTMLElement) {
+        link.focus({ preventScroll: true });
+      }
+      return true;
+    };
+
+    // Desktop sidebar
+    reveal(this.element, '.sidebar-nav');
+    // Mobile drawer
+    if (this.mobileOverlay) reveal(this.mobileOverlay, '.mobile-sidebar-nav');
   }
 
   _updateActiveStates() {

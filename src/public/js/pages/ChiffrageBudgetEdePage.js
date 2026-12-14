@@ -26,6 +26,8 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     total: 0,
     page: 1,
     pageSize: 100,
+    sortBy: 'project_no',
+    sortOrder: 'asc',
     filters: { project_no: '', project_name: '', project_dim_code: '', q: '' },
     importLoading: false,
     preview: null,
@@ -39,6 +41,49 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
   };
 
   function setState(p) { state = { ...state, ...p }; render(); }
+
+  const COLUMNS = [
+    { key: 'project_no', label: 'Project No.' },
+    { key: 'project_name', label: 'Project Name' },
+    { key: 'project_dim_code', label: 'Project Dim. Code', render: (r) => `<code>${escapeHtml(r.project_dim_code || '-')}</code>` },
+    { key: 'project_dimension_name', label: 'Project Dimension Name' },
+    { key: 'item_description', label: 'Item Description' },
+    { key: 'quantity', label: 'Quantity', num: true, render: (r) => fmtNum(r.quantity) },
+    { key: 'base_uom_code', label: 'UOM' },
+    { key: 'unit_price', label: 'Unit Price', num: true, render: (r) => fmtNum(r.unit_price) },
+    { key: 'material_total', label: 'Material Total', num: true, render: (r) => fmtNum(r.material_total) },
+  ];
+
+  function sortRows(rows) {
+    const key = state.sortBy || COLUMNS[0].key;
+    const dir = state.sortOrder === 'desc' ? -1 : 1;
+    const col = COLUMNS.find(c => c.key === key);
+    return [...(rows || [])].sort((a,b) => {
+      let av = a?.[key], bv = b?.[key];
+      if (col?.num) {
+        av = (av === null || av === undefined || av === '') ? Number.NEGATIVE_INFINITY : Number(av);
+        bv = (bv === null || bv === undefined || bv === '') ? Number.NEGATIVE_INFINITY : Number(bv);
+        if (Number.isNaN(av)) av = Number.NEGATIVE_INFINITY;
+        if (Number.isNaN(bv)) bv = Number.NEGATIVE_INFINITY;
+        return (av - bv) * dir;
+      }
+      if (col?.date) {
+        av = av ? new Date(av).getTime() : Number.NEGATIVE_INFINITY;
+        bv = bv ? new Date(bv).getTime() : Number.NEGATIVE_INFINITY;
+        if (Number.isNaN(av)) av = Number.NEGATIVE_INFINITY;
+        if (Number.isNaN(bv)) bv = Number.NEGATIVE_INFINITY;
+        return (av - bv) * dir;
+      }
+      av = String(av ?? '').toLowerCase();
+      bv = String(bv ?? '').toLowerCase();
+      return av.localeCompare(bv, 'fr', { numeric: true, sensitivity: 'base' }) * dir;
+    });
+  }
+
+  function sortIcon(key) {
+    if (state.sortBy !== key) return '<span class="sort-indicator muted">↕</span>';
+    return `<span class="sort-indicator">${state.sortOrder === 'asc' ? '↑' : '↓'}</span>`;
+  }
 
   async function load() {
     setState({ loading: true, error: null });
@@ -228,44 +273,27 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
   }
 
   function renderTable() {
-    const rows = state.items || [];
-    if (state.loading) return '<div class="empty-state">Chargement du budget EDE...</div>';
+    const rows = sortRows(state.items || []);
+    if (state.loading) return '<div class="empty-state">Chargement...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
-    if (!rows.length) return '<div class="empty-state">Aucune ligne affichée. Utilisez « Actualiser » pour importer un fichier EDE (lignes avec quantité) ou réinitialisez les filtres.</div>';
+    if (!rows.length) return '<div class="empty-state">Aucune ligne affichée. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
     return `
       <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
         <table class="users-table">
           <thead>
             <tr>
-              <th>Project No.</th>
-              <th>Project Name</th>
-              <th>Project Dim. Code</th>
-              <th>Project Dimension Name</th>
-              <th>Item Description</th>
-              <th>Quantity</th>
-              <th>UOM</th>
-              <th>Unit Price</th>
-              <th>Material Total</th>
+              ${COLUMNS.map(c => `<th data-sort-key="${c.key}" style="cursor:pointer;user-select:none;white-space:nowrap;">${escapeHtml(c.label)} ${sortIcon(c.key)}</th>`).join('')}
             </tr>
           </thead>
           <tbody>
             ${rows.map(r => `
               <tr>
-                <td>${escapeHtml(r.project_no || '-')}</td>
-                <td>${escapeHtml(r.project_name || '-')}</td>
-                <td><code>${escapeHtml(r.project_dim_code || '-')}</code></td>
-                <td>${escapeHtml(r.project_dimension_name || '-')}</td>
-                <td>${escapeHtml(r.item_description || '-')}</td>
-                <td>${fmtNum(r.quantity)}</td>
-                <td>${escapeHtml(r.base_uom_code || '-')}</td>
-                <td>${fmtNum(r.unit_price)}</td>
-                <td>${fmtNum(r.material_total)}</td>
+                ${COLUMNS.map(c => `<td>${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
               </tr>`).join('')}
           </tbody>
         </table>
       </div>`;
   }
-
   function render() {
     if (!container) return;
     const rows = state.items || [];
@@ -317,6 +345,14 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
   }
 
   function bind() {
+    container.querySelectorAll('th[data-sort-key]').forEach(th => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sortKey;
+        if (state.sortBy === key) state.sortOrder = state.sortOrder === 'asc' ? 'desc' : 'asc';
+        else { state.sortBy = key; state.sortOrder = 'asc'; }
+        render();
+      });
+    });
     const searchEl = container.querySelector('#ede-filter-q');
     searchEl?.addEventListener('input', (e) => {
       state.filters = { ...state.filters, q: e.target.value };

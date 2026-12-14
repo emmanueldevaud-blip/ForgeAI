@@ -138,7 +138,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
   }
 
   function renderTable() {
-    const rows = state.items || [];
+    const rows = sortRows(state.items || []);
     if (state.loading) return '<div class="empty-state">Chargement du budget...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
     if (!rows.length) return '<div class="empty-state">Aucune ligne budget affichée. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
@@ -147,35 +147,18 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
         <table class="users-table">
           <thead>
             <tr>
-              <th>Project No.</th>
-              <th>Project Name</th>
-              <th>Project Dim. Code</th>
-              <th>Project Dimension Name</th>
-              <th>Item Description</th>
-              <th>Quantity</th>
-              <th>UOM</th>
-              <th>Unit Price</th>
-              <th>Material Total</th>
+              ${COLUMNS.map(c => `<th data-sort-key="${c.key}" style="cursor:pointer;user-select:none;white-space:nowrap;">${escapeHtml(c.label)} ${sortIcon(c.key)}</th>`).join('')}
             </tr>
           </thead>
           <tbody>
             ${rows.map(r => `
               <tr>
-                <td>${escapeHtml(r.project_no || '-')}</td>
-                <td>${escapeHtml(r.project_name || '-')}</td>
-                <td><code>${escapeHtml(r.project_dim_code || '-')}</code></td>
-                <td>${escapeHtml(r.project_dimension_name || '-')}</td>
-                <td>${escapeHtml(r.item_description || '-')}</td>
-                <td>${fmtNum(r.quantity)}</td>
-                <td>${escapeHtml(r.base_uom_code || '-')}</td>
-                <td>${fmtNum(r.unit_price)}</td>
-                <td>${fmtNum(r.material_total)}</td>
+                ${COLUMNS.map(c => `<td>${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
               </tr>`).join('')}
           </tbody>
         </table>
       </div>`;
   }
-
   function getProjectNoOptions() {
     const set = new Set();
     (state.items || []).forEach(r => { const v = (r.project_no || '').toString().trim(); if (v) set.add(v); });

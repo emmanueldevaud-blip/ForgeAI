@@ -988,8 +988,8 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
         try:
             qty_raw = _get(row, "Quantité", "Quantite", "Quantity")
             quantity = _to_decimal(qty_raw)
-            # keep only rows with a quantity
-            if quantity is None:
+            # keep only rows with a non-zero quantity
+            if quantity is None or quantity == 0:
                 continue
             data = {
                 "project_no": _norm_str(project_no),

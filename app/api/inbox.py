@@ -85,6 +85,7 @@ async def list_rules(
 
 
 @router.post("/rules")
+@router.post("/rules/")
 async def create_rule(
     payload: InboxRuleCreate,
     _: object = Depends(require_permission("chiffrage.edit")),
@@ -118,6 +119,7 @@ async def update_rule(
 
 
 @router.delete("/rules/{rule_id}")
+@router.delete("/rules/{rule_id}/")
 async def delete_rule(
     rule_id: int,
     _: object = Depends(require_permission("chiffrage.edit")),
@@ -143,6 +145,7 @@ async def list_runs(
 
 
 @router.post("/scan")
+@router.post("/scan/")
 async def trigger_scan(
     rule_id: int | None = None,
     _: object = Depends(require_permission("chiffrage.import")),
@@ -155,6 +158,7 @@ async def trigger_scan(
 
 
 @router.post("/seed-defaults")
+@router.post("/seed-defaults/")
 async def seed_defaults(
     _: object = Depends(require_permission("chiffrage.edit")),
     db: AsyncSession = Depends(get_db),

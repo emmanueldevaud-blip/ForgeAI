@@ -236,6 +236,10 @@ async function initializeApp() {
     .addRoute('/administration/ai', async (route) => {
       await showAdministrationPage(route);
     }, { requiresAuth: true, permissions: ['settings_view'] })
+
+    .addRoute('/administration/inbox', async (route) => {
+      await showAdministrationPage(route);
+    }, { requiresAuth: true, permissions: ['settings_view'] })
     .addRoute('/administration/programs', async (route) => {
       await showAdministrativeProgramsPage(route);
     }, { requiresAuth: true, permissions: ['administration.programs.view'], module: 'administratif' })

@@ -21,6 +21,7 @@ from app.api import (
     domotique,
     equipment,
     housing,
+    inbox,
     intendance,
     it_asset,
     maintenance,
@@ -74,6 +75,7 @@ meta_sync_task = None
 cm_publish_task = None
 surveillance_motion_task = None
 monitoring_task = None
+inbox_task = None
 
 # Register modules immediately at import time to ensure they are available
 # regardless of lifespan/startup handler execution
@@ -82,7 +84,7 @@ register_all_modules()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global garmin_sync_task, ad_sync_task, domotique_task, sport_analysis_task, photo_job_task, meta_sync_task, surveillance_motion_task, monitoring_task, cm_publish_task
+    global garmin_sync_task, ad_sync_task, domotique_task, sport_analysis_task, photo_job_task, meta_sync_task, surveillance_motion_task, monitoring_task, cm_publish_task, inbox_task
     await init_db()
     # register_all_modules() called at import time above
     register_dashboard_widgets()
@@ -104,10 +106,12 @@ async def lifespan(app: FastAPI):
         photo_job_task = asyncio.create_task(_photo_job_loop())
     cm_publish_task = asyncio.create_task(_cm_publish_loop())
     monitoring_task = asyncio.create_task(_monitoring_loop())
+    inbox_task = asyncio.create_task(_inbox_loop())
     yield
     for task in (
         photo_job_task,
         cm_publish_task,
+        inbox_task,
         domotique_task,
         sport_analysis_task,
         meta_sync_task,
@@ -180,6 +184,7 @@ app.include_router(photos.router)
 app.include_router(ai.router)
 app.include_router(intendance.router)
 app.include_router(chiffrage.router)
+app.include_router(inbox.router)
 app.include_router(community_manager.router)
 app.include_router(community_manager.sport_router)
 app.include_router(meta_analytics.router)

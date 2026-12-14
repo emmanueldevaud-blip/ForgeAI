@@ -20,6 +20,7 @@ export class AdministrationPage {
       { id: 'active-directory', label: 'Active Directory', permission: 'ad_config', component: null },
       { id: 'smtp', label: 'E-mail / SMTP', permission: 'settings_view', component: null },
       { id: 'ai', label: 'Assistant IA', permission: 'settings_view', component: null },
+      { id: 'inbox', label: 'Inbox imports', permission: 'settings_view', component: null },
     ];
     this.usersPage = null;
     this.groupsPage = null;
@@ -30,6 +31,7 @@ export class AdministrationPage {
     this.adPage = null;
     this.smtpPage = null;
     this.aiPage = null;
+    this.inboxPage = null;
     this._authUnsubscribe = null;
   }
 
@@ -84,6 +86,11 @@ export class AdministrationPage {
     this.aiPage = createAiSettingsPage();
     if (authStore.hasPermission('settings_view')) await this.aiPage.initialize();
     this.tabs[8].component = this.aiPage;
+
+    const { createAdminInboxPage } = await import('./AdminInboxPage.js?v=1');
+    this.inboxPage = createAdminInboxPage();
+    if (authStore.hasPermission('settings_view')) await this.inboxPage.initialize();
+    this.tabs[9].component = this.inboxPage;
 
     this.currentTab = this._getTabFromPath();
 

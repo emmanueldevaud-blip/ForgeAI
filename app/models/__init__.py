@@ -92,6 +92,7 @@ from app.models.sport import (SportActivity, SportActivityAnalysis, SportAgentEx
                                CommunityManagerStrategy, EditorialCalendarEntry, MediaPublishToken)
 from app.models.development import DevelopmentAgentExecution, DevelopmentTask, DevelopmentTaskStatus
 from app.models.administrative import AdministrativeAssignment, AdministrativeCapability, AdministrativeMonthlySession, AdministrativeProgramType, AdministrativeRoleType, VolunteerCapability, VolunteerUnavailability
+from app.models.inbox import ImportInboxRule, ImportInboxRun
 from app.models.chiffrage import (
     ChiffrageArticleReference,
     ChiffrageImportCorrectionAudit,

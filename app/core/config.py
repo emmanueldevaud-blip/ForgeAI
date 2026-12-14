@@ -212,6 +212,14 @@ class Settings(BaseSettings):
     STUDIO_RENDER_TEMP_MAX_AGE_SECONDS: int = 7200
     # Surveillance : capture explicitement démarrée par l'utilisateur.
     SURVEILLANCE_STORAGE_PATH: str = "data/surveillance"
+
+    # Inbox g?n?rique (d?p?t de fichiers serveur -> imports automatiques)
+    INBOX_ENABLED: bool = True
+    INBOX_ROOT_PATH: str = "data/inbox"
+    INBOX_POLL_SECONDS: int = 120
+    INBOX_ARCHIVE_PROCESSED: bool = True
+    INBOX_MAX_FILE_SIZE_MB: int = 50
+
     SURVEILLANCE_FFMPEG_BIN: str = "ffmpeg"
     SURVEILLANCE_SEGMENT_SECONDS: int = 2
     SURVEILLANCE_PLAYLIST_SIZE: int = 6

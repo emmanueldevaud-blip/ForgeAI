@@ -356,3 +356,30 @@ async def cancel_task(task):
         await task
     except asyncio.CancelledError:
         pass
+
+
+async def _inbox_loop() -> None:
+    """Scan p?riodique du dossier inbox g?n?rique (imports automatiques)."""
+    from app.db.session import get_db
+    from app.services.inbox import scan_and_process_inbox, ensure_inbox_dirs, ensure_default_rules
+
+    ensure_inbox_dirs()
+    # seed default rules once (best-effort)
+    try:
+        async for db in get_db():
+            await ensure_default_rules(db)
+            break
+    except Exception:
+        logger.exception("[INBOX] Seed r?gles par d?faut impossible")
+
+    while True:
+        try:
+            if settings.INBOX_ENABLED:
+                async for db in get_db():
+                    await scan_and_process_inbox(db)
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("[INBOX] Boucle en ?chec")
+        await asyncio.sleep(max(15, int(settings.INBOX_POLL_SECONDS)))

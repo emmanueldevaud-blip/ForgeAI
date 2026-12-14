@@ -202,7 +202,7 @@ async def _handle_intendance_expenses(db: AsyncSession, path: Path, options: dic
         expense_duplicate_key({"expense_date": r[0], "account_label": r[1], "item_description": r[2], "amount": r[3]})
         for r in (await db.execute(select(IntendanceExpense.expense_date, IntendanceExpense.account_label, IntendanceExpense.item_description, IntendanceExpense.amount))).all()
     }
-    for account_code in {row.account_code for row in rows if row.account_code and row.account_code not in codes}:
+    for account_code in {row.account_code for row in staged_rows if row.account_code and row.account_code not in codes}:
         code = IntendanceAccountCode(code=account_code, category="Non affecté")
         db.add(code)
         codes[account_code] = code

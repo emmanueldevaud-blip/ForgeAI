@@ -51,15 +51,15 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
   function setState(p) { state = { ...state, ...p }; render(); }
 
   const COLUMNS = [
-    { key: 'project_no', label: 'Project No.' },
-    { key: 'project_name', label: 'Project Name' },
-    { key: 'project_dim_code', label: 'Project Dim. Code', render: (r) => `<code>${escapeHtml(r.project_dim_code || '-')}</code>` },
-    { key: 'project_dimension_name', label: 'Project Dimension Name' },
-    { key: 'item_description', label: 'Item Description' },
-    { key: 'quantity', label: 'Quantity', num: true, render: (r) => fmtNum(r.quantity) },
-    { key: 'base_uom_code', label: 'UOM' },
-    { key: 'unit_price', label: 'Unit Price', num: true, render: (r) => fmtNum(r.unit_price) },
-    { key: 'material_total', label: 'Material Total', num: true, render: (r) => fmtNum(r.material_total) },
+    { key: 'project_no', label: 'N° de Projet' },
+    { key: 'project_name', label: 'Nom du Projet' },
+    { key: 'project_dim_code', label: 'Code', render: (r) => `<code>${escapeHtml(r.project_dim_code || '-')}</code>` },
+    { key: 'project_dimension_name', label: 'Dimensions' },
+    { key: 'item_description', label: 'Description' },
+    { key: 'quantity', label: 'Quantité', num: true, render: (r) => fmtNum(r.quantity) },
+    { key: 'base_uom_code', label: 'Unité' },
+    { key: 'unit_price', label: 'Prix Unitaire', num: true, render: (r) => fmtNum(r.unit_price) },
+    { key: 'material_total', label: 'Prix Total', num: true, render: (r) => fmtNum(r.material_total) },
   ];
 
   function sortRows(rows) {
@@ -338,7 +338,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
                 <div class="table-responsive">
                   <table class="table">
                     <thead><tr>
-                      <th>Project No.</th><th>Project Name</th><th>Dim. Code</th><th>Item Description</th><th>Qty</th><th>UOM</th><th>Unit Price</th><th>Total</th>
+                      <th>N° de Projet</th><th>Nom du Projet</th><th>Code</th><th>Description</th><th>Quantité</th><th>Unité</th><th>Prix Unitaire</th><th>Prix Total</th>
                     </tr></thead>
                     <tbody>
                       ${sample.map(r => `
@@ -457,11 +457,11 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
         <label class="sr-only" for="filter-q">Rechercher</label>
         <input id="filter-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q)}" style="width:180px;min-width:140px;flex:0 1 180px;">
         <select id="filter-project_no" class="form-input" style="width:150px;min-width:120px;flex:0 0 150px;">
-          <option value="">Tous les Project No.</option>
+          <option value="">Tous les N° de Projet</option>
           ${projectNoOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_no === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
         <select id="filter-project_dim_code" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
-          <option value="">Tous les Dim. Code</option>
+          <option value="">Tous les Codes</option>
           ${dimCodeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_dim_code === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">

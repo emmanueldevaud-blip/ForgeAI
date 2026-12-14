@@ -57,14 +57,14 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
   function setState(p) { state = { ...state, ...p }; render(); }
 
   const COLUMNS = [
-    { key: 'project_number', label: 'Project Number' },
-    { key: 'proj_dim_code', label: 'Proj. Dim. Code', render: (r) => `<code>${escapeHtml(r.proj_dim_code || '-')}</code>` },
+    { key: 'project_number', label: 'N° de Projet' },
+    { key: 'proj_dim_code', label: 'Code', render: (r) => `<code>${escapeHtml(r.proj_dim_code || '-')}</code>` },
     { key: 'source_corp_code', label: 'Source Corp. Code' },
     { key: 'item_code', label: 'Item Code' },
     { key: 'transaction_description', label: 'Transaction Description' },
     { key: 'item_description', label: 'Item Description' },
     { key: 'item_name', label: 'Item' },
-    { key: 'quantity', label: 'Quantity', num: true, render: (r) => fmtNum(r.quantity) },
+    { key: 'quantity', label: 'Quantité', num: true, render: (r) => fmtNum(r.quantity) },
     { key: 'unit_cost', label: 'Unit Cost', num: true, render: (r) => fmtNum(r.unit_cost) },
     { key: 'extended_cost', label: 'Extended Cost', num: true, render: (r) => fmtNum(r.extended_cost) },
     { key: 'document_date', label: 'Document Date', date: true, render: (r) => fmtDate(r.document_date) },
@@ -359,7 +359,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
                 <div class="table-responsive">
                   <table class="table">
                     <thead><tr>
-                      <th>Project Number</th><th>Proj. Dim. Code</th><th>Item Code</th><th>Description</th><th>Item</th><th>Qty</th><th>Unit Cost</th><th>Extended Cost</th><th>Posting Date</th>
+                      <th>N° de Projet</th><th>Code</th><th>Item Code</th><th>Description</th><th>Item</th><th>Quantité</th><th>Unit Cost</th><th>Extended Cost</th><th>Posting Date</th>
                     </tr></thead>
                     <tbody>
                       ${sample.map(r => `
@@ -468,11 +468,11 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
         <label class="sr-only" for="cost-filter-q">Rechercher</label>
         <input id="cost-filter-q" type="search" class="form-input" placeholder="Rechercher..." value="${escapeHtml(state.filters.q)}" style="width:180px;min-width:140px;flex:0 1 180px;">
         <select id="cost-filter-project_number" class="form-input" style="width:150px;min-width:120px;flex:0 0 150px;">
-          <option value="">Tous les Project No.</option>
+          <option value="">Tous les N° de Projet</option>
           ${projectNoOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.project_number === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
         <select id="cost-filter-proj_dim_code" class="form-input" style="width:160px;min-width:130px;flex:0 0 160px;">
-          <option value="">Tous les Dim. Code</option>
+          <option value="">Tous les Codes</option>
           ${dimCodeOptions.map(v => `<option value="${escapeHtml(v)}" ${state.filters.proj_dim_code === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
         </select>
         <select id="cost-filter-cost_type" class="form-input" style="width:150px;min-width:120px;flex:0 0 150px;">

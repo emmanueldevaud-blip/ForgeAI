@@ -1,4 +1,6 @@
-import { api } from '../services/api.js';
+import { ApiClient } from '../services/api.js';
+
+const api = new ApiClient('');
 
 export function createAdminInboxPage() {
   let container = null;

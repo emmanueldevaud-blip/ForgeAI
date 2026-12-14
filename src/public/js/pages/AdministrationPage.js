@@ -87,7 +87,7 @@ export class AdministrationPage {
     if (authStore.hasPermission('settings_view')) await this.aiPage.initialize();
     this.tabs[8].component = this.aiPage;
 
-    const { createAdminInboxPage } = await import('./AdminInboxPage.js?v=2');
+    const { createAdminInboxPage } = await import('./AdminInboxPage.js?v=3');
     this.inboxPage = createAdminInboxPage();
     if (authStore.hasPermission('settings_view')) await this.inboxPage.initialize();
     this.tabs[9].component = this.inboxPage;

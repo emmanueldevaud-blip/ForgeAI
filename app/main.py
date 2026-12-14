@@ -36,6 +36,7 @@ from app.api import (
 from app.core.background_tasks import (
     _ad_sync_loop,
     _cm_publish_loop,
+    _inbox_loop,
     _garmin_sync_loop,
     _meta_sync_loop,
     _monitoring_loop,

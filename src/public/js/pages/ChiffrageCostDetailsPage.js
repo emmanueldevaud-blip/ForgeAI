@@ -202,7 +202,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
         const byCode = new Map();
         for (const r of serie.rows) {
           const cKey = groupKeyCode(r);
-          if (!byCode.has(cKey)) byCode.set(cKey, { key: cKey, code: r.proj_dim_code || '(sans code)', rows: [] });
+          if (!byCode.has(cKey)) byCode.set(cKey, { key: cKey, code: r.proj_dim_code || '(sans code)', name: r.project_dimension_name || r.transaction_description || '', rows: [] });
           byCode.get(cKey).rows.push(r);
         }
         for (const code of byCode.values()) {
@@ -214,6 +214,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
                 <span style="display:inline-flex;align-items:center;gap:8px;">
                   <span aria-hidden="true">${cOpen ? '▾' : '▸'}</span>
                   <code>${escapeHtml(code.code)}</code>
+                  <span>${escapeHtml(code.name || '')}</span>
                   <span class="text-muted" style="font-weight:500;">(${code.rows.length} ligne(s))</span>
                 </span>
               </td>

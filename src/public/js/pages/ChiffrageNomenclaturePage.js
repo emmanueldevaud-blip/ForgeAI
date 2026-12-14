@@ -25,9 +25,11 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
     items: [],
     total: 0,
     page: 1,
-    pageSize: 100,
+    pageSize: 10,
     sortBy: 'project_no',
     sortOrder: 'asc',
+    grouped: true,
+    expanded: {},
     filtersOpen: false,
     filters: {
       project_no: '',
@@ -81,6 +83,99 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
     return `<svg class="sort-icon sort-icon--active" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;"><polyline points="${points}"></polyline></svg>`;
   }
 
+  function groupKeyProject(r) { return `p::${r.project_no || '(sans projet)'}`; }
+  function groupKeySerie(r) { const code = String(r.project_dim_code || '').trim(); const serie = code.match(/^(\d{2})/)?.[1] || code.slice(0,2) || '(sans série)'; return `${groupKeyProject(r)}::s::${serie}`; }
+  function groupKeyCode(r) { return `${groupKeySerie(r)}::c::${r.project_dim_code || '(sans code)'}`; }
+  function isExpanded(key) { return !!state.expanded[key]; }
+  function toggleExpanded(key) { state.expanded = { ...state.expanded, [key]: !state.expanded[key] }; }
+
+  function getProjectGroups(rows) {
+    const byProject = new Map();
+    for (const r of rows) {
+      const pKey = groupKeyProject(r);
+      if (!byProject.has(pKey)) byProject.set(pKey, { key: pKey, project_no: r.project_no || '(sans projet)', project_name: r.project_name || '', rows: [] });
+      byProject.get(pKey).rows.push(r);
+    }
+    return Array.from(byProject.values());
+  }
+
+  function renderGroupedRows(rows) {
+    const projects = getProjectGroups(rows);
+    const out = [];
+    for (const proj of projects) {
+      const pOpen = isExpanded(proj.key);
+      out.push(`
+        <tr class="group-row group-row-project" data-toggle-key="${escapeHtml(proj.key)}" style="cursor:pointer;background:var(--color-bg-secondary,#f8fafc);font-weight:700;">
+          <td colspan="9">
+            <span style="display:inline-flex;align-items:center;gap:8px;">
+              <span aria-hidden="true">${pOpen ? '▾' : '▸'}</span>
+              <span>${escapeHtml(proj.project_no || '(sans projet)')}${proj.project_name ? ` — ${escapeHtml(proj.project_name)}` : ''}</span>
+              <span class="text-muted" style="font-weight:500;">(${proj.rows.length} ligne(s))</span>
+            </span>
+          </td>
+        </tr>`);
+      if (!pOpen) continue;
+      const bySerie = new Map();
+      for (const r of proj.rows) {
+        const sKey = groupKeySerie(r);
+        const code = String(r.project_dim_code || '').trim();
+        const serie = code.match(/^(\d{2})/)?.[1] || code.slice(0,2) || '(sans série)';
+        if (!bySerie.has(sKey)) bySerie.set(sKey, { key: sKey, serie, rows: [] });
+        bySerie.get(sKey).rows.push(r);
+      }
+      for (const serie of bySerie.values()) {
+        const sOpen = isExpanded(serie.key);
+        out.push(`
+          <tr class="group-row group-row-serie" data-toggle-key="${escapeHtml(serie.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f3f4f6);font-weight:600;">
+            <td colspan="9" style="padding-left:28px;">
+              <span style="display:inline-flex;align-items:center;gap:8px;">
+                <span aria-hidden="true">${sOpen ? '▾' : '▸'}</span>
+                <span>Série ${escapeHtml(serie.serie)}</span>
+                <span class="text-muted" style="font-weight:500;">(${serie.rows.length} ligne(s))</span>
+              </span>
+            </td>
+          </tr>`);
+        if (!sOpen) continue;
+        const byCode = new Map();
+        for (const r of serie.rows) {
+          const cKey = groupKeyCode(r);
+          if (!byCode.has(cKey)) byCode.set(cKey, { key: cKey, code: r.project_dim_code || '(sans code)', name: r.project_dimension_name || '', rows: [] });
+          byCode.get(cKey).rows.push(r);
+        }
+        for (const code of byCode.values()) {
+          const cOpen = isExpanded(code.key);
+          out.push(`
+            <tr class="group-row group-row-code" data-toggle-key="${escapeHtml(code.key)}" style="cursor:pointer;font-weight:600;">
+              <td colspan="9" style="padding-left:48px;">
+                <span style="display:inline-flex;align-items:center;gap:8px;">
+                  <span aria-hidden="true">${cOpen ? '▾' : '▸'}</span>
+                  <code>${escapeHtml(code.code)}</code>
+                  <span>${escapeHtml(code.name || '')}</span>
+                  <span class="text-muted" style="font-weight:500;">(${code.rows.length} ligne(s))</span>
+                </span>
+              </td>
+            </tr>`);
+          if (!cOpen) continue;
+          for (const r of code.rows) {
+            out.push(`
+              <tr class="group-row-detail">
+                <td style="padding-left:68px;">${escapeHtml(r.project_no || '-')}</td>
+                <td>${escapeHtml(r.project_name || '-')}</td>
+                <td><code>${escapeHtml(r.project_dim_code || '-')}</code></td>
+                <td>${escapeHtml(r.project_dimension_name || '-')}</td>
+                <td>${escapeHtml(r.item_description || '-')}</td>
+                <td>${fmtNum(r.quantity)}</td>
+                <td>${escapeHtml(r.base_uom_code || '-')}</td>
+                <td>${fmtNum(r.unit_price)}</td>
+                <td>${fmtNum(r.material_total)}</td>
+              </tr>`);
+          }
+        }
+      }
+    }
+    return out.join('');
+  }
+
   function activeFiltersCount() {
     return Object.values(state.filters || {}).filter(v => String(v || '').trim() !== '').length;
   }
@@ -88,18 +183,33 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
   async function load() {
     setState({ loading: true, error: null });
     try {
-      const params = {
-        page: state.page,
-        page_size: state.pageSize,
+      const common = {
         q: ((getCommonFilters && getCommonFilters().q) || state.filters.q) || undefined,
         project_no: ((getCommonFilters && getCommonFilters().project_no) || state.filters.project_no) || undefined,
         project_name: state.filters.project_name || undefined,
         project_dim_code: state.filters.project_dim_code || undefined,
       };
-      const res = await chiffrageApi.listBudgetDetails(params);
-      const items = Array.isArray(res?.items) ? res.items : [];
-      const total = typeof res?.total === 'number' ? res.total : items.length;
-      setState({ loading: false, items, total });
+      if (!state.grouped) {
+        const res = await chiffrageApi.listBudgetDetails({ page: state.page, page_size: state.pageSize, ...common });
+        const items = Array.isArray(res?.items) ? res.items : [];
+        const total = typeof res?.total === 'number' ? res.total : items.length;
+        setState({ loading: false, items, total });
+      } else {
+        let page = 1;
+        const pageSize = 500;
+        let all = [];
+        let total = 0;
+        while (true) {
+          const res = await chiffrageApi.listBudgetDetails({ page, page_size: pageSize, ...common });
+          const items = Array.isArray(res?.items) ? res.items : [];
+          total = typeof res?.total === 'number' ? res.total : total;
+          all = all.concat(items);
+          if (!items.length || all.length >= total || items.length < pageSize) break;
+          page += 1;
+          if (page > 200) break;
+        }
+        setState({ loading: false, items: all, total: total || all.length });
+      }
     } catch (e) {
       setState({ loading: false, error: e?.message || 'Erreur de chargement du budget' });
     }
@@ -183,7 +293,17 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
     if (state.loading) return '<div class="empty-state">Chargement du budget...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
     if (!rows.length) return '<div class="empty-state">Aucune ligne budget affichée. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
+    const allProjects = state.grouped ? getProjectGroups(rows) : [];
+    const body = state.grouped ? renderGroupedRows(rows) : rows.map(r => `
+              <tr>
+                ${COLUMNS.map(c => `<td>${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
+              </tr>`).join('');
     return `
+      <div style="display:flex;gap:8px;align-items:center;margin:0 0 8px 0;flex-wrap:wrap;">
+        <span class="text-muted" style="font-size:12px;">Affichage :</span>
+        <button type="button" class="btn btn-sm ${state.grouped ? 'btn-primary' : 'btn-secondary'}" id="budget-group-toggle">${state.grouped ? 'Groupé par projet' : 'Liste plate'}</button>
+        ${state.grouped ? `<span class="text-muted" style="font-size:12px;">${allProjects.length} projet(s) — cliquer pour déployer projet / série / code analytique.</span>` : ''}
+      </div>
       <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
         <table class="users-table">
           <thead>
@@ -192,10 +312,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
             </tr>
           </thead>
           <tbody>
-            ${rows.map(r => `
-              <tr>
-                ${COLUMNS.map(c => `<td>${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
-              </tr>`).join('')}
+            ${body}
           </tbody>
         </table>
       </div>`;
@@ -253,14 +370,13 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
 
       ${renderTable()}
 
-      <div class="users-pagination">
+      ${state.grouped ? '' : `<div class="users-pagination">
         <div class="pagination-info">Page <strong>${state.page}</strong> sur <strong>${totalPages}</strong> (${state.total} total) — <strong>${rows.length}</strong> affichée(s)</div>
         <div class="pagination-controls">
-          <button class="btn btn-sm btn-secondary" id="budget-prev" ${state.page <= 1 ? 'disabled' : ''}>← Précédent</button>
-          <button class="btn btn-sm btn-secondary" id="budget-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant →</button>
+          <button class="btn btn-sm btn-secondary" id="budget-prev" ${state.page <= 1 ? 'disabled' : ''}>Précédent</button>
+          <button class="btn btn-sm btn-secondary" id="budget-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant</button>
         </div>
-      </div>
-
+      </div>`}
       ${renderPreviewModal()}
     `;
 
@@ -268,6 +384,17 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
   }
 
   function bind() {
+    container.querySelector('#budget-group-toggle')?.addEventListener('click', async () => {
+      state.grouped = !state.grouped;
+      state.page = 1;
+      await load();
+    });
+    container.querySelectorAll('[data-toggle-key]').forEach(row => {
+      row.addEventListener('click', () => {
+        toggleExpanded(row.getAttribute('data-toggle-key'));
+        render();
+      });
+    });
     container.querySelectorAll('th[data-sort-key]').forEach(th => {
       th.addEventListener('click', () => {
         const key = th.dataset.sortKey;

@@ -354,7 +354,7 @@ async def list_budget_detail_projects(
     project_dim_code: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=200),
-    current_user: User = Depends(get_current_active_user),
+    current_user=Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
     await require_any_chiffrage_permission(current_user, "view")
@@ -444,7 +444,7 @@ async def list_budget_ede_detail_projects(
     project_dim_code: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=200),
-    current_user: User = Depends(get_current_active_user),
+    current_user=Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
     await require_any_chiffrage_permission(current_user, "view")
@@ -666,7 +666,7 @@ async def list_cost_detail_projects(
     cost_type: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=200),
-    current_user: User = Depends(get_current_active_user),
+    current_user=Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
     await require_any_chiffrage_permission(current_user, "view")
@@ -1381,3 +1381,4 @@ async def apply_import_catalogue_articles(
     if not content:
         raise HTTPException(status_code=400, detail="Fichier vide")
     return await svc.apply_import_catalogue_articles(db, file_bytes=content, source_file=file.filename or "catalogue.xlsx", actor_user_id=current_user.id)
+

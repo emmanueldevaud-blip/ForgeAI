@@ -1670,6 +1670,7 @@ def _parse_cost_details_xlsx(file_path: Path):
                 "quantity": _to_decimal(_get(row, "Quantity")),
                 "unit_cost": _to_decimal(_get(row, "Unit Cost")),
                 "extended_cost": _to_decimal(_get(row, "Extended Cost")),
+                "base_uom": _norm_str(_get(row, "Base UOM")),
                 "document_date": _to_datetime(_get(row, "Document Date")),
                 "posting_date": _to_datetime(_get(row, "Posting Date")),
                 "cost_type": _norm_str(_get(row, "Cost Type")),
@@ -1677,7 +1678,7 @@ def _parse_cost_details_xlsx(file_path: Path):
                 "transaction_type": _norm_str(_get(row, "Transaction Type")),
                 "trans_no": _norm_str(_get(row, "Trans. No.")),
                 "tag_sequence_number": _norm_str(_get(row, "Tag Sequence Number")),
-                "project_code": _norm_str(_get(row, "Project Code")),
+                "project_code": _norm_str(_get(row, "Project Code")) or _norm_str(_get(row, "Project Name")),
                 "item_description": _norm_str(_get(row, "Item Description")),
                 "item_name": _norm_str(_get(row, "Item")),
             }
@@ -1805,7 +1806,7 @@ async def apply_cost_details_import(db: AsyncSession, *, file: UploadFile, user_
         rh = r["row_hash"]
         if rh in existing_hashes:
             data = r["data"]
-            if data.get("item_code") or data.get("item_description") or data.get("item_name") or data.get("quantity") is not None or data.get("unit_cost") is not None:
+            if data.get("item_code") or data.get("item_description") or data.get("item_name") or data.get("base_uom") or data.get("project_code") or data.get("quantity") is not None or data.get("unit_cost") is not None:
                 existing_rows_to_update.append(r)
             else:
                 skipped += 1
@@ -1821,6 +1822,7 @@ async def apply_cost_details_import(db: AsyncSession, *, file: UploadFile, user_
                 quantity=_to_decimal(data.get("quantity")),
                 unit_cost=_to_decimal(data.get("unit_cost")),
                 extended_cost=_to_decimal(data.get("extended_cost")),
+                base_uom=_norm_str(data.get("base_uom")),
                 document_date=data.get("document_date"),
                 posting_date=data.get("posting_date"),
                 cost_type=_norm_str(data.get("cost_type")),
@@ -1854,7 +1856,7 @@ async def apply_cost_details_import(db: AsyncSession, *, file: UploadFile, user_
             skipped += 1
             continue
         changed = False
-        for attr in ("item_code", "item_description", "item_name"):
+        for attr in ("item_code", "item_description", "item_name", "base_uom", "project_code"):
             val = _norm_str(data.get(attr))
             if val and not getattr(obj, attr):
                 setattr(obj, attr, val)

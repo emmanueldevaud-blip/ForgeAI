@@ -446,6 +446,7 @@ class CostDetailResponse(BaseModel):
     quantity: Decimal | None = None
     unit_cost: Decimal | None = None
     extended_cost: Decimal | None = None
+    base_uom: str | None = None
     document_date: datetime | None = None
     posting_date: datetime | None = None
     cost_type: str | None = None

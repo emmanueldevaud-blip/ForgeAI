@@ -469,6 +469,7 @@ class ChiffrageCostDetail(Base):
     quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
     unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
     extended_cost: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
+    base_uom: Mapped[str | None] = mapped_column(String(50), nullable=True)
     document_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     posting_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cost_type: Mapped[str | None] = mapped_column(String(50), nullable=True)

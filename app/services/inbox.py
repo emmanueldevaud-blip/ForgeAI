@@ -139,11 +139,11 @@ async def ensure_default_rules(db: AsyncSession) -> list[ImportInboxRule]:
     if existing:
         return []
     defaults = [
-        ImportInboxRule(name="Chiffrage - Coût réel PMC", module="chiffrage", path_pattern="chiffrage/PT - Cost details.xlsx", handler_key="chiffrage.cost_details", priority=10),
-        ImportInboxRule(name="Chiffrage - Budget PMC", module="chiffrage", path_pattern="chiffrage/PT - Budget details.xlsx", handler_key="chiffrage.budget_details", priority=20),
-        ImportInboxRule(name="Chiffrage - Projets", module="chiffrage", path_pattern="chiffrage/PT - Liste des projets.xlsx", handler_key="chiffrage.projects", priority=30),
-        ImportInboxRule(name="Chiffrage - Catalogue articles", module="chiffrage", path_pattern="chiffrage/Catalogue d'articles.xlsx", handler_key="chiffrage.catalogue_articles", priority=40),
-        ImportInboxRule(name="Chiffrage - Article costs", module="chiffrage", path_pattern="chiffrage/outil-chiffrage-cost-plan-*.xlsx", handler_key="chiffrage.standard_article_costs", priority=50),
+        ImportInboxRule(name="Chiffrage - Coût réel PMC", module="chiffrage", path_pattern="fichiers/PT - Cost details.xlsx", handler_key="chiffrage.cost_details", priority=10),
+        ImportInboxRule(name="Chiffrage - Budget PMC", module="chiffrage", path_pattern="fichiers/PT - Budget details.xlsx", handler_key="chiffrage.budget_details", priority=20),
+        ImportInboxRule(name="Chiffrage - Projets", module="chiffrage", path_pattern="fichiers/PT - Liste des projets.xlsx", handler_key="chiffrage.projects", priority=30),
+        ImportInboxRule(name="Chiffrage - Catalogue articles", module="chiffrage", path_pattern="fichiers/Catalogue d'articles.xlsx", handler_key="chiffrage.catalogue_articles", priority=40),
+        ImportInboxRule(name="Chiffrage - Article costs", module="chiffrage", path_pattern="fichiers/outil-chiffrage-cost-plan-*.xlsx", handler_key="chiffrage.standard_article_costs", priority=50),
     ]
     db.add_all(defaults)
     await db.commit()

@@ -59,22 +59,11 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
   const COLUMNS = [
     { key: 'project_number', label: 'N° de Projet' },
     { key: 'proj_dim_code', label: 'Code', render: (r) => `<code>${escapeHtml(r.proj_dim_code || '-')}</code>` },
-    { key: 'source_corp_code', label: 'Source Corp. Code' },
-    { key: 'item_code', label: 'Item Code' },
-    { key: 'transaction_description', label: 'Transaction Description' },
-    { key: 'item_description', label: 'Item Description' },
-    { key: 'item_name', label: 'Item' },
+    { key: 'item_code', label: 'Code Hub' },
+    { key: 'transaction_description', label: 'Description' },
     { key: 'quantity', label: 'Quantité', num: true, render: (r) => fmtNum(r.quantity) },
-    { key: 'unit_cost', label: 'Unit Cost', num: true, render: (r) => fmtNum(r.unit_cost) },
-    { key: 'extended_cost', label: 'Extended Cost', num: true, render: (r) => fmtNum(r.extended_cost) },
-    { key: 'document_date', label: 'Document Date', date: true, render: (r) => fmtDate(r.document_date) },
-    { key: 'posting_date', label: 'Posting Date', date: true, render: (r) => fmtDate(r.posting_date) },
-    { key: 'cost_type', label: 'Cost Type' },
-    { key: 'source_trans_no', label: 'Source Trans. No.' },
-    { key: 'transaction_type', label: 'Transaction Type' },
-    { key: 'trans_no', label: 'Trans. No.' },
-    { key: 'tag_sequence_number', label: 'Tag Sequence Number' },
-    { key: 'project_code', label: 'Project Code' },
+    { key: 'unit_cost', label: 'Unité', num: true, render: (r) => fmtNum(r.unit_cost) },
+    { key: 'extended_cost', label: 'Coût total', num: true, render: (r) => fmtNum(r.extended_cost) },
   ];
 
   function sortRows(rows) {
@@ -359,7 +348,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
                 <div class="table-responsive">
                   <table class="table">
                     <thead><tr>
-                      <th>N° de Projet</th><th>Code</th><th>Item Code</th><th>Description</th><th>Item</th><th>Quantité</th><th>Unit Cost</th><th>Extended Cost</th><th>Posting Date</th>
+                      <th>N° de Projet</th><th>Code</th><th>Code Hub</th><th>Description</th><th>Quantité</th><th>Unité</th><th>Coût total</th>
                     </tr></thead>
                     <tbody>
                       ${sample.map(r => `
@@ -368,11 +357,9 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
                           <td>${escapeHtml(r.proj_dim_code || '-')}</td>
                           <td>${escapeHtml(r.item_code || '-')}</td>
                           <td>${escapeHtml(r.transaction_description || '-')}</td>
-                          <td>${escapeHtml(r.item_name || '-')}</td>
                           <td>${fmtNum(r.quantity)}</td>
                           <td>${fmtNum(r.unit_cost)}</td>
                           <td>${fmtNum(r.extended_cost)}</td>
-                          <td>${fmtDate(r.posting_date)}</td>
                         </tr>`).join('')}
                     </tbody>
                   </table>

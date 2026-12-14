@@ -416,11 +416,11 @@ export function createChiffrageStandardsPage() {
 
     if (state.anaLoading) return '<div class="empty-state">Chargement analyse articles...</div>';
     if (state.anaError) return `<div class="alert alert-danger">${escapeHtml(state.anaError)}</div>`;
-    if (!rows.length) return '<div class="empty-state">Aucune donn?e charg?e. Cliquez sur <strong>Actualiser</strong> pour lancer l\'analyse (comparaison par code article / r?f?rence).</div>';
+    if (!rows.length) return '<div class="empty-state">Aucune donnée chargée. Cliquez sur <strong>Actualiser</strong> pour lancer l\'analyse (comparaison par code article / référence).</div>';
 
     return `
       <div class="alert alert-info" style="margin-bottom:12px;">
-        Comparaison par article (colonnes territoire conserv?es). Le co?t r?el affich? est une <strong>moyenne</strong> des lignes co?t r?el PMC correspondantes (territoire projet). Les lignes sous le seuil de fiabilit? sont masqu?es.
+        Comparaison par article (colonnes territoire conservées). Le coût réel affiché est une <strong>moyenne</strong> des lignes coût réel PMC correspondantes (territoire projet). Les lignes sous le seuil de fiabilité sont masquées.
       </div>
       <div class="table-wrapper">
         <table class="users-table">
@@ -428,12 +428,12 @@ export function createChiffrageStandardsPage() {
             <tr>
               <th>Code STD</th>
               <th>Code HuB</th>
-              <th>D?signation</th>
-              <th>Cat?gorie</th>
-              ${showTerritories.map(t => `<th>${escapeHtml(t)} catalogue</th><th>${escapeHtml(t)} article cost</th><th>${escapeHtml(t)} co?t r?el moy.</th><th>${escapeHtml(t)} ?cart</th>`).join('')}
+              <th>Désignation</th>
+              <th>Catégorie</th>
+              ${showTerritories.map(t => `<th>${escapeHtml(t)} catalogue</th><th>${escapeHtml(t)} article cost</th><th>${escapeHtml(t)} coût réel moy.</th><th>${escapeHtml(t)} Écart</th>`).join('')}
               <th>Fiabilit?</th>
-              <th>Nb co?ts r?els</th>
-              <th>D?tail</th>
+              <th>Nb coûts réels</th>
+              <th>Détail</th>
             </tr>
           </thead>
           <tbody>
@@ -465,10 +465,10 @@ export function createChiffrageStandardsPage() {
                   <td colspan="${5 + (showTerritories.length * 4) + 3}">
                     <div style="padding:8px 4px;">
                       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
-                        <div><strong>R?f?rence utilis?e:</strong> ${escapeHtml(state.anaReference === 'article_cost' ? 'Article Cost' : 'Catalogue')}</div>
+                        <div><strong>Référence utilisée:</strong> ${escapeHtml(state.anaReference === 'article_cost' ? 'Article Cost' : 'Catalogue')}</div>
                         <div><strong>Match Article Cost:</strong> ${r.article_cost_match ? `${escapeHtml(r.article_cost_match.code || '')} - ${escapeHtml(r.article_cost_match.designation || '')} (${r.article_cost_match.score || 0}% ${escapeHtml(r.article_cost_match.reason || '')})` : '-'}</div>
                       </div>
-                      <div style="margin-bottom:6px;"><strong>Lignes co?t r?el rapproch?es (?chantillon)</strong></div>
+                      <div style="margin-bottom:6px;"><strong>Lignes coût réel rapprochées (échantillon)</strong></div>
                       ${(r.matched_costs_sample || []).length ? `
                         <div class="table-responsive"><table class="table"><thead><tr>
                           <th>Score</th><th>Motif</th><th>Projet</th><th>Territoire projet</th><th>Item code</th><th>Item</th><th>Description</th><th>Montant</th><th>Date</th>
@@ -486,7 +486,7 @@ export function createChiffrageStandardsPage() {
                               <td>${escapeHtml((m.document_date || '').slice(0,10) || '-')}</td>
                             </tr>`).join('')}
                         </tbody></table></div>
-                      ` : '<div class="text-muted">Aucune ligne co?t r?el rapproch?e.</div>'}
+                      ` : '<div class="text-muted">Aucune ligne coût réel rapprochée.</div>'}
                     </div>
                   </td>
                 </tr>`;
@@ -523,7 +523,7 @@ export function createChiffrageStandardsPage() {
     try {
       const payload = { ...state.stdForm, lines: state.stdLines.map(l => ({...l, amount: Number(l.amount)})) };
       await chiffrageApi.createStandard(payload);
-      toast.show('Standard cr??.', 'success');
+      toast.show('Standard créé.', 'success');
       state.stdLines = [];
       state.stdForm = { ...state.stdForm, name:'', notes:'', version_label:'' };
       await loadStandards();
@@ -1094,9 +1094,9 @@ export function createChiffrageStandardsPage() {
       ` : state.activeTab === 'catalogue' ? `
       <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
         <label class="sr-only" for="stdcat-q">Rechercher</label>
-        <input id="stdcat-q" type="search" class="form-input" placeholder="Rechercher (code, d?signation, fournisseur...)" value="${escapeHtml(state.catQ || '')}" style="width:220px;min-width:160px;flex:0 1 220px;">
+        <input id="stdcat-q" type="search" class="form-input" placeholder="Rechercher (code, désignation, fournisseur...)" value="${escapeHtml(state.catQ || '')}" style="width:220px;min-width:160px;flex:0 1 220px;">
         <select id="stdcat-category" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
-          <option value="">Toutes les cat?gories</option>
+          <option value="">Toutes les catégories</option>
           ${catCategories.map(c => `<option value="${escapeHtml(c)}" ${state.catCategory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
         </select>
         <select id="stdcat-territory" class="form-input" style="width:150px;min-width:120px;flex:0 0 150px;">
@@ -1114,9 +1114,9 @@ export function createChiffrageStandardsPage() {
       </div>
       ` : state.activeTab === 'analyse' ? `
       <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
-        <input id="stdana-q" type="search" class="form-input" placeholder="Rechercher (code, d?signation...)" value="${escapeHtml(state.anaQ || '')}" style="width:220px;min-width:160px;flex:0 1 220px;">
+        <input id="stdana-q" type="search" class="form-input" placeholder="Rechercher (code, désignation...)" value="${escapeHtml(state.anaQ || '')}" style="width:220px;min-width:160px;flex:0 1 220px;">
         <select id="stdana-category" class="form-input" style="width:170px;min-width:140px;flex:0 0 170px;">
-          <option value="">Toutes les cat?gories</option>
+          <option value="">Toutes les catégories</option>
           ${(state.catCategories||[]).map(c => `<option value="${escapeHtml(c)}" ${state.anaCategory === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
         </select>
         <select id="stdana-territory" class="form-input" style="width:150px;min-width:120px;flex:0 0 150px;">
@@ -1131,8 +1131,8 @@ export function createChiffrageStandardsPage() {
           <input id="stdana-minscore" type="number" min="0" max="100" class="form-input" value="${Number(state.anaMinScore ?? 50)}" style="width:78px;margin-left:4px;">
         </label>
         <select id="stdana-reference" class="form-input" style="width:150px;min-width:130px;flex:0 0 150px;">
-          <option value="catalogue" ${state.anaReference === 'catalogue' ? 'selected' : ''}>R?f: Catalogue</option>
-          <option value="article_cost" ${state.anaReference === 'article_cost' ? 'selected' : ''}>R?f: Article Cost</option>
+          <option value="catalogue" ${state.anaReference === 'catalogue' ? 'selected' : ''}>Réf: Catalogue</option>
+          <option value="article_cost" ${state.anaReference === 'article_cost' ? 'selected' : ''}>Réf: Article Cost</option>
         </select>
         <label style="font-size:12px;white-space:nowrap;display:flex;align-items:center;gap:4px;">
           <input id="stdana-unmatched" type="checkbox" ${state.anaIncludeUnmatched ? 'checked' : ''}> Inclure sans match
@@ -1143,7 +1143,7 @@ export function createChiffrageStandardsPage() {
       </div>
       ` : `
       <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
-        <div class="text-muted" style="font-size:12px;">R?f?rentiels de standards (comparaison version / standard).</div>
+        <div class="text-muted" style="font-size:12px;">Référentiels de standards (comparaison version / standard).</div>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;flex:0 0 auto;">
           <button class="btn btn-secondary" id="std-refresh">Actualiser</button>
         </div>

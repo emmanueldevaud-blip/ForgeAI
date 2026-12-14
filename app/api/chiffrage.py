@@ -354,10 +354,10 @@ async def list_budget_detail_projects(
     project_dim_code: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=200),
-    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
     db: AsyncSession = Depends(get_db),
 ):
-    await require_any_chiffrage_permission(current_user, "view")
     items, total = await svc.list_budget_detail_projects(
         db, q=q, project_no=project_no, project_name=project_name,
         project_dim_code=project_dim_code, page=page, page_size=page_size,
@@ -444,10 +444,10 @@ async def list_budget_ede_detail_projects(
     project_dim_code: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=200),
-    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
     db: AsyncSession = Depends(get_db),
 ):
-    await require_any_chiffrage_permission(current_user, "view")
     items, total = await svc.list_budget_ede_detail_projects(
         db, q=q, project_no=project_no, project_name=project_name,
         project_dim_code=project_dim_code, page=page, page_size=page_size,
@@ -666,10 +666,10 @@ async def list_cost_detail_projects(
     cost_type: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=200),
-    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
     db: AsyncSession = Depends(get_db),
 ):
-    await require_any_chiffrage_permission(current_user, "view")
     items, total = await svc.list_cost_detail_projects(
         db, q=q, project_number=project_number, proj_dim_code=proj_dim_code,
         cost_type=cost_type, page=page, page_size=page_size,

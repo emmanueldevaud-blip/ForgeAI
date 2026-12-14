@@ -118,6 +118,133 @@ async def _handle_chiffrage_standard_article_costs(db: AsyncSession, path: Path,
     res = await apply_import_standard_article_costs(db, file_bytes=path.read_bytes(), source_file=path.name, actor_user_id=None)
     return InboxHandlerResult(True, "Import article costs terminé", res)
 
+async def _handle_intendance_expenses(db: AsyncSession, path: Path, options: dict[str, Any]) -> InboxHandlerResult:
+    """Import dépenses intendance (même logique que /intendance/expenses/imports + validate)."""
+    import uuid
+    from openpyxl import load_workbook
+    from sqlalchemy import func, select
+    from app.models import (
+        IntendanceAccountCode, IntendanceCardAlias, IntendanceExpense,
+        IntendanceImportBatch, IntendanceImportStagedRow,
+    )
+    from app.services.intendance_expense import expense_duplicate_key, expense_fingerprint, normalize_date, normalize_text, parse_excel_row
+
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    sheet = workbook.active
+    headers = [cell.value for cell in next(sheet.iter_rows(max_row=1))]
+    header_aliases = {
+        "Req Number": "A", "Detail Required Date": "B", "Bank Card Description": "C",
+        "Item Description": "D", "Quantity": "E", "UOM Code": "F",
+        "DetailExpectedPrice": "G", "Corporation": "H", "Cost Center Code": "I",
+        "Cost Center": "I", "Detail Account Description": "J", "Prepared By Name": "K",
+    }
+    normalized_headers = {normalize_text(header).lower(): index for index, header in enumerate(headers) if header is not None}
+    required_headers = ["Req Number", "Detail Required Date", "Item Description", "Quantity", "UOM Code", "DetailExpectedPrice", "Corporation", "Detail Account Description", "Prepared By Name"]
+    missing_headers = [header for header in required_headers if header.lower() not in normalized_headers]
+    if missing_headers or not ("cost center code" in normalized_headers or "cost center" in normalized_headers):
+        raise ValueError("En-têtes Excel inattendus pour import dépenses intendance")
+
+    column_indexes = {letter: normalized_headers.get(header.lower()) for header, letter in header_aliases.items() if header.lower() in normalized_headers}
+    batch = IntendanceImportBatch(reference=uuid.uuid4().hex, file_name=path.name, uploaded_by=None)
+    db.add(batch)
+    await db.flush()
+
+    rows = list(sheet.iter_rows(min_row=2, values_only=True))
+    previous_date = None
+    mapped_rows = []
+    for values in rows:
+        mapped_values = {letter: (values[index] if index is not None and index < len(values) else None) for letter, index in column_indexes.items()}
+        mapped_values.setdefault("C", None)
+        mapped_rows.append(mapped_values)
+
+    seen = set()
+    for offset, mapped_values in enumerate(mapped_rows):
+        number = offset + 2
+        current_date = normalize_date(mapped_values.get("B"))
+        if current_date is None and previous_date is not None:
+            mapped_values["B"] = previous_date
+        elif current_date is None:
+            for next_values in mapped_rows[offset + 1:]:
+                next_date = normalize_date(next_values.get("B"))
+                if next_date is not None:
+                    mapped_values["B"] = next_date
+                    break
+        elif current_date is not None:
+            previous_date = current_date
+        parsed = parse_excel_row(mapped_values, number)
+        fp = expense_fingerprint(parsed)
+        parsed["fingerprint"] = fp
+        parsed["is_duplicate_in_file"] = fp in seen
+        seen.add(fp)
+        db.add(IntendanceImportStagedRow(batch_id=batch.id, **{k: v for k, v in parsed.items() if k in {"line_number","fingerprint","req_number","expense_date","bank_card","item_description","quantity","uom","amount","corporation","cost_center","account_code","account_label","prepared_by","invalid_reason","is_duplicate_in_file"}}))
+
+    existing_rows = (await db.execute(select(IntendanceExpense.expense_date, IntendanceExpense.account_label, IntendanceExpense.item_description, IntendanceExpense.amount))).all()
+    existing = {
+        expense_duplicate_key({"expense_date": expense_date, "account_label": account_label, "item_description": item_description, "amount": amount})
+        for expense_date, account_label, item_description, amount in existing_rows
+    }
+    existing_fingerprints = {r[0] for r in (await db.execute(select(IntendanceExpense.fingerprint))).all()}
+    await db.flush()
+    staged = (await db.execute(select(IntendanceImportStagedRow).where(IntendanceImportStagedRow.batch_id == batch.id))).scalars().all()
+    for row in staged:
+        row.is_duplicate_existing = expense_duplicate_key(row) in existing or row.fingerprint in existing_fingerprints
+    batch.rows_total = len(staged)
+    batch.rows_new = sum(not r.invalid_reason and not r.is_duplicate_existing and not r.is_duplicate_in_file for r in staged)
+    batch.rows_duplicate_existing = sum(r.is_duplicate_existing for r in staged)
+    batch.rows_duplicate_in_file = sum(r.is_duplicate_in_file for r in staged)
+    batch.rows_invalid = sum(bool(r.invalid_reason) for r in staged)
+
+    # Auto-validate (même logique que endpoint validate)
+    aliases = {x.alias: x.user_name for x in (await db.execute(select(IntendanceCardAlias))).scalars().all()}
+    codes = {x.code: x for x in (await db.execute(select(IntendanceAccountCode))).scalars().all()}
+    existing_fps = {r[0] for r in (await db.execute(select(IntendanceExpense.fingerprint))).all()}
+    existing_keys = {
+        expense_duplicate_key({"expense_date": r[0], "account_label": r[1], "item_description": r[2], "amount": r[3]})
+        for r in (await db.execute(select(IntendanceExpense.expense_date, IntendanceExpense.account_label, IntendanceExpense.item_description, IntendanceExpense.amount))).all()
+    }
+    for account_code in {row.account_code for row in rows if row.account_code and row.account_code not in codes}:
+        code = IntendanceAccountCode(code=account_code, category="Non affecté")
+        db.add(code)
+        codes[account_code] = code
+    created = 0
+    for row in staged:
+        if row.invalid_reason or row.is_duplicate_existing or row.is_duplicate_in_file:
+            continue
+        if row.fingerprint in existing_fps:
+            continue
+        if expense_duplicate_key(row) in existing_keys:
+            continue
+        code = codes.get(row.account_code or "")
+        db.add(IntendanceExpense(
+            fingerprint=row.fingerprint, req_number=row.req_number, expense_date=row.expense_date,
+            bank_card=row.bank_card, item_description=row.item_description, quantity=row.quantity, uom=row.uom,
+            amount=row.amount, corporation=row.corporation, cost_center=row.cost_center,
+            account_code=row.account_code, account_label=row.account_label, prepared_by=row.prepared_by,
+            category=code.category if code else None, user_name=aliases.get(row.bank_card),
+            import_batch_id=batch.id, created_by=None,
+        ))
+        created += 1
+        existing_keys.add(expense_duplicate_key(row))
+        existing_fps.add(row.fingerprint)
+
+    batch.status = "validated"
+    batch.validated_at = datetime.utcnow()
+    batch.created_count = created
+    await db.commit()
+
+    return InboxHandlerResult(True, "Import dépenses intendance terminé", {
+        "batch_id": batch.id,
+        "reference": batch.reference,
+        "file_name": path.name,
+        "rows_total": batch.rows_total,
+        "rows_new": batch.rows_new,
+        "created": created,
+        "duplicates_existing": batch.rows_duplicate_existing,
+        "duplicates_in_file": batch.rows_duplicate_in_file,
+        "invalid": batch.rows_invalid,
+    })
+
+
 
 HANDLERS: dict[str, HandlerFn] = {
     "chiffrage.cost_details": _handle_chiffrage_cost_details,
@@ -126,6 +253,7 @@ HANDLERS: dict[str, HandlerFn] = {
     "chiffrage.projects": _handle_chiffrage_projects,
     "chiffrage.catalogue_articles": _handle_chiffrage_catalogue_articles,
     "chiffrage.standard_article_costs": _handle_chiffrage_standard_article_costs,
+    "intendance.expenses": _handle_intendance_expenses,
 }
 
 
@@ -134,22 +262,30 @@ def list_handlers() -> list[str]:
 
 
 async def ensure_default_rules(db: AsyncSession) -> list[ImportInboxRule]:
-    """Create default chiffrage rules if none exist (additive, no overwrite)."""
-    existing = (await db.execute(select(ImportInboxRule.id).limit(1))).first()
-    if existing:
-        return []
-    defaults = [
-        ImportInboxRule(name="Chiffrage - Coût réel PMC", module="chiffrage", path_pattern="fichiers/PT - Cost details.xlsx", handler_key="chiffrage.cost_details", priority=10),
-        ImportInboxRule(name="Chiffrage - Budget PMC", module="chiffrage", path_pattern="fichiers/PT - Budget details.xlsx", handler_key="chiffrage.budget_details", priority=20),
-        ImportInboxRule(name="Chiffrage - Projets", module="chiffrage", path_pattern="fichiers/PT - Liste des projets.xlsx", handler_key="chiffrage.projects", priority=30),
-        ImportInboxRule(name="Chiffrage - Catalogue articles", module="chiffrage", path_pattern="fichiers/Catalogue d'articles.xlsx", handler_key="chiffrage.catalogue_articles", priority=40),
-        ImportInboxRule(name="Chiffrage - Article costs", module="chiffrage", path_pattern="fichiers/outil-chiffrage-cost-plan-*.xlsx", handler_key="chiffrage.standard_article_costs", priority=50),
+    """Create default rules when missing (additive, no overwrite)."""
+    wanted = [
+        dict(name="Chiffrage - Coût réel PMC", module="chiffrage", path_pattern="fichiers/PT - Cost details.xlsx", handler_key="chiffrage.cost_details", priority=10),
+        dict(name="Chiffrage - Budget PMC", module="chiffrage", path_pattern="fichiers/PT - Budget details.xlsx", handler_key="chiffrage.budget_details", priority=20),
+        dict(name="Chiffrage - Projets", module="chiffrage", path_pattern="fichiers/PT - Liste des projets.xlsx", handler_key="chiffrage.projects", priority=30),
+        dict(name="Chiffrage - Catalogue articles", module="chiffrage", path_pattern="fichiers/Catalogue d'articles.xlsx", handler_key="chiffrage.catalogue_articles", priority=40),
+        dict(name="Chiffrage - Article costs", module="chiffrage", path_pattern="fichiers/outil-chiffrage-cost-plan-*.xlsx", handler_key="chiffrage.standard_article_costs", priority=50),
+        dict(name="Intendance - Dépenses (COST)", module="intendance", path_pattern="fichiers/COST - *.xlsx", handler_key="intendance.expenses", priority=60),
     ]
-    db.add_all(defaults)
+    existing = list((await db.execute(select(ImportInboxRule))).scalars().all())
+    existing_keys = {(r.handler_key, r.path_pattern) for r in existing}
+    created = []
+    for item in wanted:
+        key = (item["handler_key"], item["path_pattern"])
+        if key in existing_keys:
+            continue
+        created.append(ImportInboxRule(**item))
+    if not created:
+        return []
+    db.add_all(created)
     await db.commit()
-    for r in defaults:
+    for r in created:
         await db.refresh(r)
-    return defaults
+    return created
 
 
 def _archive_path(path: Path, status: str) -> Path:

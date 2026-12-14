@@ -5,7 +5,7 @@ import { AppShell } from './components/AppShell.js?v=11';
 import { createModulePlaceholderPage } from './pages/ModulePlaceholder.js?v=3';
 import { createLoginPage } from './pages/LoginPage.js?v=1';
 import { createRegisterPage } from './pages/RegisterPage.js';
-import { createAdministrationPage } from './pages/AdministrationPage.js?v=7';
+import { createAdministrationPage } from './pages/AdministrationPage.js?v=8';
 import { createBuildingsPage } from './pages/BuildingsPage.js?v=5';
 import { createIntendanceExpensesPage } from './pages/IntendanceExpensesPage.js?v=8';
 import { createIntendanceDashboardPage } from './pages/IntendanceDashboardPage.js?v=1';

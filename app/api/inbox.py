@@ -144,8 +144,8 @@ async def list_runs(
     return {"items": [_run_to_dict(r) for r in rows]}
 
 
-@router.post("/scan")
-@router.post("/scan/")
+@router.api_route("/scan", methods=["POST", "GET"])
+@router.api_route("/scan/", methods=["POST", "GET"])
 async def trigger_scan(
     rule_id: int | None = None,
     _: object = Depends(require_permission("chiffrage.import")),

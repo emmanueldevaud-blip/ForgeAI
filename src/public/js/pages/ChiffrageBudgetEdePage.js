@@ -81,8 +81,11 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
   }
 
   function sortIcon(key) {
-    if (state.sortBy !== key) return '<span class="sort-indicator muted">↕</span>';
-    return `<span class="sort-indicator">${state.sortOrder === 'asc' ? '↑' : '↓'}</span>`;
+    if (state.sortBy !== key) {
+      return '<svg class="sort-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;opacity:.45;"><polyline points="7 15 12 20 17 15"></polyline><polyline points="7 9 12 4 17 9"></polyline></svg>';
+    }
+    const points = state.sortOrder === 'asc' ? '18 15 12 9 6 15' : '6 9 12 15 18 9';
+    return `<svg class="sort-icon sort-icon--active" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;"><polyline points="${points}"></polyline></svg>`;
   }
 
   async function load() {

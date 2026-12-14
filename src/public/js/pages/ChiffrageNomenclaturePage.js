@@ -26,6 +26,8 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
     total: 0,
     page: 1,
     pageSize: 100,
+    sortBy: 'project_no',
+    sortOrder: 'asc',
     filtersOpen: false,
     filters: {
       project_no: '',
@@ -39,6 +41,45 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
   };
 
   function setState(p) { state = { ...state, ...p }; render(); }
+
+  const COLUMNS = [
+    { key: 'project_no', label: 'Project No.' },
+    { key: 'project_name', label: 'Project Name' },
+    { key: 'project_dim_code', label: 'Project Dim. Code', render: (r) => `<code>${escapeHtml(r.project_dim_code || '-')}</code>` },
+    { key: 'project_dimension_name', label: 'Project Dimension Name' },
+    { key: 'item_description', label: 'Item Description' },
+    { key: 'quantity', label: 'Quantity', num: true, render: (r) => fmtNum(r.quantity) },
+    { key: 'base_uom_code', label: 'UOM' },
+    { key: 'unit_price', label: 'Unit Price', num: true, render: (r) => fmtNum(r.unit_price) },
+    { key: 'material_total', label: 'Material Total', num: true, render: (r) => fmtNum(r.material_total) },
+  ];
+
+  function sortRows(rows) {
+    const key = state.sortBy || 'project_no';
+    const dir = state.sortOrder === 'desc' ? -1 : 1;
+    const col = COLUMNS.find(c => c.key === key);
+    return [...(rows || [])].sort((a,b) => {
+      let av = a?.[key], bv = b?.[key];
+      if (col?.num) {
+        av = (av === null || av === undefined || av === '') ? Number.NEGATIVE_INFINITY : Number(av);
+        bv = (bv === null || bv === undefined || bv === '') ? Number.NEGATIVE_INFINITY : Number(bv);
+        if (Number.isNaN(av)) av = Number.NEGATIVE_INFINITY;
+        if (Number.isNaN(bv)) bv = Number.NEGATIVE_INFINITY;
+        return (av - bv) * dir;
+      }
+      av = String(av ?? '').toLowerCase();
+      bv = String(bv ?? '').toLowerCase();
+      return av.localeCompare(bv, 'fr', { numeric: true, sensitivity: 'base' }) * dir;
+    });
+  }
+
+  function sortIcon(key) {
+    if (state.sortBy !== key) {
+      return '<svg class="sort-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;opacity:.45;"><polyline points="7 15 12 20 17 15"></polyline><polyline points="7 9 12 4 17 9"></polyline></svg>';
+    }
+    const points = state.sortOrder === 'asc' ? '18 15 12 9 6 15' : '6 9 12 15 18 9';
+    return `<svg class="sort-icon sort-icon--active" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;"><polyline points="${points}"></polyline></svg>`;
+  }
 
   function activeFiltersCount() {
     return Object.values(state.filters || {}).filter(v => String(v || '').trim() !== '').length;
@@ -227,6 +268,14 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
   }
 
   function bind() {
+    container.querySelectorAll('th[data-sort-key]').forEach(th => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sortKey;
+        if (state.sortBy === key) state.sortOrder = state.sortOrder === 'asc' ? 'desc' : 'asc';
+        else { state.sortBy = key; state.sortOrder = 'asc'; }
+        render();
+      });
+    });
     const searchEl = container.querySelector('#filter-q');
     searchEl?.addEventListener('input', (e) => {
       state.filters = { ...state.filters, q: e.target.value };

@@ -26,6 +26,8 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     total: 0,
     page: 1,
     pageSize: 100,
+    projectPage: 1,
+    projectPageSize: 20,
     sortBy: 'project_no',
     sortOrder: 'asc',
     grouped: true,
@@ -104,16 +106,26 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     return n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
-  function renderGroupedRows(rows) {
+  function getProjectGroups(rows) {
     const byProject = new Map();
     for (const r of rows) {
       const pKey = groupKeyProject(r);
       if (!byProject.has(pKey)) byProject.set(pKey, { key: pKey, project_no: r.project_no || '(sans projet)', project_name: r.project_name || '', rows: [] });
       byProject.get(pKey).rows.push(r);
     }
+    return Array.from(byProject.values());
+  }
+
+  function renderGroupedRows(rows) {
+    const allProjects = getProjectGroups(rows);
+    const totalProjectPages = Math.max(1, Math.ceil(allProjects.length / state.projectPageSize));
+    if (state.projectPage > totalProjectPages) state.projectPage = totalProjectPages;
+    if (state.projectPage < 1) state.projectPage = 1;
+    const start = (state.projectPage - 1) * state.projectPageSize;
+    const projects = allProjects.slice(start, start + state.projectPageSize);
 
     const out = [];
-    for (const proj of byProject.values()) {
+    for (const proj of projects) {
       const pOpen = isExpanded(proj.key);
       const pQty = sumRows(proj.rows, 'quantity');
       const pTotal = sumRows(proj.rows, 'material_total');
@@ -208,18 +220,35 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
   async function load() {
     setState({ loading: true, error: null });
     try {
-      const params = {
-        page: state.page,
-        page_size: state.pageSize,
+      const grouped = !!state.grouped;
+      const common = {
         q: ((getCommonFilters && getCommonFilters().q) || state.filters.q) || undefined,
         project_no: ((getCommonFilters && getCommonFilters().project_no) || state.filters.project_no) || undefined,
         project_name: state.filters.project_name || undefined,
         project_dim_code: state.filters.project_dim_code || undefined,
       };
-      const res = await chiffrageApi.listBudgetEdeDetails(params);
-      const items = Array.isArray(res?.items) ? res.items : [];
-      const total = typeof res?.total === 'number' ? res.total : items.length;
-      setState({ loading: false, items, total });
+      if (!grouped) {
+        const res = await chiffrageApi.listBudgetEdeDetails({ page: state.page, page_size: state.pageSize, ...common });
+        const items = Array.isArray(res?.items) ? res.items : [];
+        const total = typeof res?.total === 'number' ? res.total : items.length;
+        setState({ loading: false, items, total });
+      } else {
+        // Mode groupé: charger toutes les lignes (paginées API) pour regrouper par projet.
+        let page = 1;
+        const pageSize = 500;
+        let all = [];
+        let total = 0;
+        while (true) {
+          const res = await chiffrageApi.listBudgetEdeDetails({ page, page_size: pageSize, ...common });
+          const items = Array.isArray(res?.items) ? res.items : [];
+          total = typeof res?.total === 'number' ? res.total : total;
+          all = all.concat(items);
+          if (!items.length || all.length >= total || items.length < pageSize) break;
+          page += 1;
+          if (page > 200) break; // garde-fou
+        }
+        setState({ loading: false, items: all, total: total || all.length });
+      }
     } catch (e) {
       setState({ loading: false, error: e?.message || 'Erreur de chargement du budget EDE' });
     }
@@ -397,15 +426,33 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     if (state.loading) return '<div class="empty-state">Chargement...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
     if (!rows.length) return '<div class="empty-state">Aucune ligne affichée. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
+
+    const allProjects = state.grouped ? getProjectGroups(rows) : [];
+    const totalProjectPages = Math.max(1, Math.ceil(allProjects.length / state.projectPageSize));
+    if (state.grouped) {
+      if (state.projectPage > totalProjectPages) state.projectPage = totalProjectPages;
+      if (state.projectPage < 1) state.projectPage = 1;
+    }
+
     const body = state.grouped ? renderGroupedRows(rows) : rows.map(r => `
               <tr>
                 ${COLUMNS.map(c => `<td>${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
               </tr>`).join('');
+
+    const projectPager = state.grouped ? `
+      <div class="users-pagination" style="margin-top:8px;">
+        <div class="pagination-info">Projets <strong>${Math.min(allProjects.length, (state.projectPage - 1) * state.projectPageSize + 1)}-${Math.min(state.projectPage * state.projectPageSize, allProjects.length)}</strong> sur <strong>${allProjects.length}</strong> (page ${state.projectPage}/${totalProjectPages})</div>
+        <div class="pagination-controls">
+          <button class="btn btn-sm btn-secondary" id="ede-project-prev" ${state.projectPage <= 1 ? 'disabled' : ''}>Précédent</button>
+          <button class="btn btn-sm btn-secondary" id="ede-project-next" ${state.projectPage >= totalProjectPages ? 'disabled' : ''}>Suivant</button>
+        </div>
+      </div>` : '';
+
     return `
       <div style="display:flex;gap:8px;align-items:center;margin:0 0 8px 0;flex-wrap:wrap;">
         <span class="text-muted" style="font-size:12px;">Affichage :</span>
         <button type="button" class="btn btn-sm ${state.grouped ? 'btn-primary' : 'btn-secondary'}" id="ede-group-toggle">${state.grouped ? 'Groupé par projet' : 'Liste plate'}</button>
-        ${state.grouped ? '<span class="text-muted" style="font-size:12px;">Cliquer sur un projet / une série / un code analytique pour déployer.</span>' : ''}
+        ${state.grouped ? `<span class="text-muted" style="font-size:12px;">${allProjects.length} projet(s) — cliquer pour déployer projet / série / code analytique.</span>` : ''}
       </div>
       <div class="table-wrapper" style="max-height:calc(100vh - 340px);overflow:auto;">
         <table class="users-table">
@@ -418,7 +465,8 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
             ${body}
           </tbody>
         </table>
-      </div>`;
+      </div>
+      ${projectPager}`;
   }
   function render() {
     if (!container) return;
@@ -455,13 +503,13 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
 
       ${renderTable()}
 
-      <div class="users-pagination">
+      ${state.grouped ? '' : `<div class="users-pagination">
         <div class="pagination-info">Page <strong>${state.page}</strong> sur <strong>${totalPages}</strong> (${state.total} total) — <strong>${rows.length}</strong> affichée(s)</div>
         <div class="pagination-controls">
-          <button class="btn btn-sm btn-secondary" id="ede-prev" ${state.page <= 1 ? 'disabled' : ''}>?← Précédent</button>
-          <button class="btn btn-sm btn-secondary" id="ede-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant →?</button>
+          <button class="btn btn-sm btn-secondary" id="ede-prev" ${state.page <= 1 ? 'disabled' : ''}>Précédent</button>
+          <button class="btn btn-sm btn-secondary" id="ede-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant</button>
         </div>
-      </div>
+      </div>`}</div>
 
       ${renderProjectPickerModal()}
       ${renderPreviewModal()}
@@ -471,8 +519,22 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
   }
 
   function bind() {
-    container.querySelector('#ede-group-toggle')?.addEventListener('click', () => {
+    container.querySelector('#ede-group-toggle')?.addEventListener('click', async () => {
       state.grouped = !state.grouped;
+      state.projectPage = 1;
+      state.page = 1;
+      await load();
+    });
+    container.querySelector('#ede-project-prev')?.addEventListener('click', () => {
+      if (state.projectPage <= 1) return;
+      state.projectPage -= 1;
+      render();
+    });
+    container.querySelector('#ede-project-next')?.addEventListener('click', () => {
+      const allProjects = getProjectGroups(sortRows(state.items || []));
+      const totalProjectPages = Math.max(1, Math.ceil(allProjects.length / state.projectPageSize));
+      if (state.projectPage >= totalProjectPages) return;
+      state.projectPage += 1;
       render();
     });
     container.querySelectorAll('[data-toggle-key]').forEach(row => {

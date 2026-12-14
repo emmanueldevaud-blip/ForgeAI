@@ -261,7 +261,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
           all = all.concat(items);
           if (!items.length || all.length >= total || items.length < pageSize) break;
           page += 1;
-          if (page > 200) break; // garde-fou
+          if (page > 10) break; // garde-fou perf
         }
         setState({ loading: false, items: all, total: total || all.length });
       }

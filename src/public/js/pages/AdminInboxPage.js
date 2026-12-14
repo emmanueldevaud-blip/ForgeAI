@@ -207,11 +207,11 @@ export function createAdminInboxPage() {
 
   return {
     async initialize() {},
-    async render() {
+    render() {
       container = document.createElement('div');
       container.className = 'admin-inbox-page';
       render();
-      await load();
+      load();
       return container;
     },
     destroy() { container = null; },

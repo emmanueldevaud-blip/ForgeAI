@@ -258,6 +258,12 @@ export class AdministrationPage {
       aiPanel.appendChild(this.aiPage.render());
     }
 
+    const inboxPanel = this.element.querySelector('[data-tab-panel="inbox"]');
+    if (inboxPanel && this.inboxPage) {
+      inboxPanel.innerHTML = '';
+      inboxPanel.appendChild(this.inboxPage.render());
+    }
+
     return this.element;
   }
 
@@ -279,6 +285,7 @@ export class AdministrationPage {
     this.adPage?.destroy?.();
     this.smtpPage?.destroy?.();
     this.aiPage?.destroy?.();
+    this.inboxPage?.destroy?.();
   }
 }
 

@@ -346,6 +346,25 @@ async def list_nomenclature(
     return NomenclatureListResponse(items=[NomenclatureNodeResponse.model_validate(x) for x in items], total=len(items))
 
 
+@router.get("/budget-details/projects")
+async def list_budget_detail_projects(
+    q: str | None = Query(default=None),
+    project_no: str | None = Query(default=None),
+    project_name: str | None = Query(default=None),
+    project_dim_code: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=200),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_any_chiffrage_permission(current_user, "view")
+    items, total = await svc.list_budget_detail_projects(
+        db, q=q, project_no=project_no, project_name=project_name,
+        project_dim_code=project_dim_code, page=page, page_size=page_size,
+    )
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
 @router.get("/budget-details", response_model=BudgetDetailListResponse)
 async def list_budget_details(
     q: str | None = None,
@@ -415,6 +434,25 @@ async def import_budget_details(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+
+
+@router.get("/budget-ede-details/projects")
+async def list_budget_ede_detail_projects(
+    q: str | None = Query(default=None),
+    project_no: str | None = Query(default=None),
+    project_name: str | None = Query(default=None),
+    project_dim_code: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=200),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_any_chiffrage_permission(current_user, "view")
+    items, total = await svc.list_budget_ede_detail_projects(
+        db, q=q, project_no=project_no, project_name=project_name,
+        project_dim_code=project_dim_code, page=page, page_size=page_size,
+    )
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/budget-ede-details", response_model=BudgetEdeDetailListResponse)
@@ -618,6 +656,25 @@ async def export_budget_ede_vs_pmc_analysis(
     bio.seek(0)
     headers = {"Content-Disposition": 'attachment; filename="analyse_ede_pmc.xlsx"'}
     return StreamingResponse(bio, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers=headers)
+
+
+@router.get("/cost-details/projects")
+async def list_cost_detail_projects(
+    q: str | None = Query(default=None),
+    project_number: str | None = Query(default=None),
+    proj_dim_code: str | None = Query(default=None),
+    cost_type: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=200),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await require_any_chiffrage_permission(current_user, "view")
+    items, total = await svc.list_cost_detail_projects(
+        db, q=q, project_number=project_number, proj_dim_code=proj_dim_code,
+        cost_type=cost_type, page=page, page_size=page_size,
+    )
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/cost-details", response_model=CostDetailListResponse)

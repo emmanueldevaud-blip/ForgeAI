@@ -866,6 +866,55 @@ async def list_budget_details(
     items = (await db.execute(stmt)).scalars().all()
     return items, int(total)
 
+async def list_budget_detail_projects(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    project_no: str | None = None,
+    project_name: str | None = None,
+    project_dim_code: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+):
+    filters = []
+    if q:
+        like = f"%{q.strip()}%"
+        filters.append(or_(
+            ChiffrageBudgetDetail.project_no.ilike(like),
+            ChiffrageBudgetDetail.project_name.ilike(like),
+            ChiffrageBudgetDetail.project_dim_code.ilike(like),
+            ChiffrageBudgetDetail.project_dimension_name.ilike(like),
+            ChiffrageBudgetDetail.item_description.ilike(like),
+        ))
+    if project_no:
+        filters.append(ChiffrageBudgetDetail.project_no.ilike(f"%{project_no.strip()}%"))
+    if project_name:
+        filters.append(ChiffrageBudgetDetail.project_name.ilike(f"%{project_name.strip()}%"))
+    if project_dim_code:
+        filters.append(ChiffrageBudgetDetail.project_dim_code.ilike(f"%{project_dim_code.strip()}%"))
+
+    base = select(
+        ChiffrageBudgetDetail.project_no.label("project_no"),
+        func.max(ChiffrageBudgetDetail.project_name).label("project_name"),
+        func.count(ChiffrageBudgetDetail.id).label("lines_count"),
+        func.coalesce(func.sum(ChiffrageBudgetDetail.material_total), 0).label("material_total"),
+    ).group_by(ChiffrageBudgetDetail.project_no)
+    if filters:
+        base = base.where(and_(*filters))
+    total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
+    stmt = base.order_by(ChiffrageBudgetDetail.project_no.asc()).offset((page - 1) * page_size).limit(page_size)
+    rows = (await db.execute(stmt)).all()
+    items = [
+        {
+            "project_no": r.project_no,
+            "project_name": r.project_name,
+            "lines_count": int(r.lines_count or 0),
+            "material_total": float(r.material_total or 0),
+        }
+        for r in rows
+    ]
+    return items, int(total)
+
 
 async def import_budget_details_from_excel(db: AsyncSession, *, file: UploadFile, user_id: int | None = None):
     return await apply_budget_details_import(db, file=file, user_id=user_id)
@@ -1226,6 +1275,46 @@ async def list_budget_ede_details(
     stmt = stmt.order_by(ChiffrageBudgetEdeDetail.project_no.asc(), ChiffrageBudgetEdeDetail.project_dim_code.asc(), ChiffrageBudgetEdeDetail.id.asc())
     stmt = stmt.offset((page - 1) * page_size).limit(page_size)
     items = (await db.execute(stmt)).scalars().all()
+    return items, int(total)
+
+async def list_budget_ede_detail_projects(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    project_no: str | None = None,
+    project_name: str | None = None,
+    project_dim_code: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+):
+    filters = []
+    if q:
+        like = f"%{q.strip()}%"
+        filters.append(or_(
+            ChiffrageBudgetEdeDetail.project_no.ilike(like),
+            ChiffrageBudgetEdeDetail.project_name.ilike(like),
+            ChiffrageBudgetEdeDetail.project_dim_code.ilike(like),
+            ChiffrageBudgetEdeDetail.project_dimension_name.ilike(like),
+            ChiffrageBudgetEdeDetail.item_description.ilike(like),
+        ))
+    if project_no:
+        filters.append(ChiffrageBudgetEdeDetail.project_no.ilike(f"%{project_no.strip()}%"))
+    if project_name:
+        filters.append(ChiffrageBudgetEdeDetail.project_name.ilike(f"%{project_name.strip()}%"))
+    if project_dim_code:
+        filters.append(ChiffrageBudgetEdeDetail.project_dim_code.ilike(f"%{project_dim_code.strip()}%"))
+    base = select(
+        ChiffrageBudgetEdeDetail.project_no.label("project_no"),
+        func.max(ChiffrageBudgetEdeDetail.project_name).label("project_name"),
+        func.count(ChiffrageBudgetEdeDetail.id).label("lines_count"),
+        func.coalesce(func.sum(ChiffrageBudgetEdeDetail.material_total), 0).label("material_total"),
+    ).group_by(ChiffrageBudgetEdeDetail.project_no)
+    if filters:
+        base = base.where(and_(*filters))
+    total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
+    stmt = base.order_by(ChiffrageBudgetEdeDetail.project_no.asc()).offset((page - 1) * page_size).limit(page_size)
+    rows = (await db.execute(stmt)).all()
+    items = [{"project_no": r.project_no, "project_name": r.project_name, "lines_count": int(r.lines_count or 0), "material_total": float(r.material_total or 0)} for r in rows]
     return items, int(total)
 
 
@@ -1821,6 +1910,48 @@ async def list_cost_details(
     items = (await db.execute(stmt)).scalars().all()
     return items, int(total)
 
+
+
+async def list_cost_detail_projects(
+    db: AsyncSession,
+    *,
+    q: str | None = None,
+    project_number: str | None = None,
+    proj_dim_code: str | None = None,
+    cost_type: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+):
+    filters = []
+    if q:
+        like = f"%{q.strip()}%"
+        filters.append(or_(
+            ChiffrageCostDetail.project_number.ilike(like),
+            ChiffrageCostDetail.project_code.ilike(like),
+            ChiffrageCostDetail.proj_dim_code.ilike(like),
+            ChiffrageCostDetail.item_description.ilike(like),
+            ChiffrageCostDetail.transaction_description.ilike(like),
+            ChiffrageCostDetail.source_trans_no.ilike(like),
+        ))
+    if project_number:
+        filters.append(ChiffrageCostDetail.project_number.ilike(f"%{project_number.strip()}%"))
+    if proj_dim_code:
+        filters.append(ChiffrageCostDetail.proj_dim_code.ilike(f"%{proj_dim_code.strip()}%"))
+    if cost_type:
+        filters.append(ChiffrageCostDetail.cost_type.ilike(f"%{cost_type.strip()}%"))
+    base = select(
+        ChiffrageCostDetail.project_number.label("project_no"),
+        func.max(ChiffrageCostDetail.project_code).label("project_name"),
+        func.count(ChiffrageCostDetail.id).label("lines_count"),
+        func.coalesce(func.sum(ChiffrageCostDetail.extended_cost), 0).label("material_total"),
+    ).group_by(ChiffrageCostDetail.project_number)
+    if filters:
+        base = base.where(and_(*filters))
+    total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
+    stmt = base.order_by(ChiffrageCostDetail.project_number.asc()).offset((page - 1) * page_size).limit(page_size)
+    rows = (await db.execute(stmt)).all()
+    items = [{"project_no": r.project_no, "project_name": r.project_name, "lines_count": int(r.lines_count or 0), "material_total": float(r.material_total or 0)} for r in rows]
+    return items, int(total)
 
 async def import_cost_details_from_excel(db: AsyncSession, *, file: UploadFile, user_id: int | None = None):
     return await apply_cost_details_import(db, file=file, user_id=user_id)

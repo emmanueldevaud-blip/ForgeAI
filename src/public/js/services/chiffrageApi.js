@@ -130,6 +130,10 @@ export const chiffrageApi = {
     return request('GET', '/chiffrage/nomenclature', null, params);
   },
 
+  listBudgetDetailProjects(params = {}) {
+    return this.request('/budget-details/projects?' + buildQuery(params));
+  },
+
   listBudgetDetails(params = {}) {
     return request('GET', '/chiffrage/budget-details', null, params);
   },
@@ -162,6 +166,10 @@ export const chiffrageApi = {
     return `/chiffrage/analysis/ede-vs-pmc/export${qs ? `?${qs}` : ''}`;
   },
 
+  listBudgetEdeDetailProjects(params = {}) {
+    return this.request('/budget-ede-details/projects?' + buildQuery(params));
+  },
+
   listBudgetEdeDetails(params = {}) {
     return request('GET', '/chiffrage/budget-ede-details', null, params);
   },
@@ -176,6 +184,10 @@ export const chiffrageApi = {
     fd.append('file', file);
     fd.append('project_id', String(projectId));
     return request('POST', '/chiffrage/budget-ede-details/import/apply', fd);
+  },
+
+  listCostDetailProjects(params = {}) {
+    return this.request('/cost-details/projects?' + buildQuery(params));
   },
 
   listCostDetails(params = {}) {

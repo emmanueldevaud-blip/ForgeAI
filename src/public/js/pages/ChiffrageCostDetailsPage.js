@@ -33,6 +33,12 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
     total: 0,
     page: 1,
     pageSize: 10,
+    projectPage: 1,
+    projectPageSize: 20,
+    projectItems: [],
+    projectTotal: 0,
+    projectLines: {},
+    projectLinesLoading: {},
     sortBy: 'project_number',
     sortOrder: 'asc',
     grouped: true,
@@ -151,25 +157,35 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
     return Array.from(byProject.values());
   }
 
-  function renderGroupedRows(rows) {
-    const projects = getProjectGroups(rows);
+  function renderGroupedRowsFromProjects() {
+    const projects = Array.isArray(state.projectItems) ? state.projectItems : [];
     const out = [];
     const colCount = COLUMNS.length;
     for (const proj of projects) {
-      const pOpen = isExpanded(proj.key);
+      const key = `p::${proj.project_no || '(sans projet)'}`;
+      const pOpen = isExpanded(key);
+      const lines = state.projectLines[String(proj.project_no || '')] || null;
+      const loadingLines = !!state.projectLinesLoading[String(proj.project_no || '')];
       out.push(`
-        <tr class="group-row group-row-project" data-toggle-key="${escapeHtml(proj.key)}" style="cursor:pointer;background:var(--color-bg-secondary,#f8fafc);font-weight:700;">
-          <td colspan="${colCount}">
+        <tr class="group-row group-row-project" data-toggle-key="${escapeHtml(key)}" data-project-no="${escapeHtml(proj.project_no || '')}" style="cursor:pointer;background:var(--color-bg-secondary,#f8fafc);font-weight:700;">
+          <td colspan="${colCount - 1}">
             <span style="display:inline-flex;align-items:center;gap:8px;">
               <span aria-hidden="true">${pOpen ? '▾' : '▸'}</span>
-              <span>${escapeHtml(proj.project_number || '(sans projet)')}${proj.project_name ? ` — ${escapeHtml(proj.project_name)}` : ''}</span>
-              <span class="text-muted" style="font-weight:500;">(${proj.rows.length} ligne(s))</span>
+              <span>${escapeHtml(proj.project_no || '(sans projet)')}${proj.project_name ? ` — ${escapeHtml(proj.project_name)}` : ''}</span>
+              <span class="text-muted" style="font-weight:500;">(${Number(proj.lines_count || 0)} ligne(s))</span>
+              ${loadingLines ? '<span class="text-muted" style="font-weight:400;">Chargement...</span>' : ''}
             </span>
           </td>
+          <td style="white-space:nowrap;text-align:right;">${fmtNum(proj.material_total || 0)}</td>
         </tr>`);
       if (!pOpen) continue;
+      if (!lines) {
+        if (!loadingLines) setTimeout(() => loadProjectLines(proj.project_no), 0);
+        out.push(`<tr><td colspan="${colCount}" class="text-muted" style="padding-left:28px;">Chargement des lignes...</td></tr>`);
+        continue;
+      }
       const bySerie = new Map();
-      for (const r of proj.rows) {
+      for (const r of lines) {
         const sKey = groupKeySerie(r);
         const code = String(r.proj_dim_code || '').trim();
         const serie = code.match(/^(\d{2})/)?.[1] || code.slice(0,2) || '(sans série)';
@@ -178,15 +194,17 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
       }
       for (const serie of bySerie.values()) {
         const sOpen = isExpanded(serie.key);
+        const serieTotal = serie.rows.reduce((a,r)=>a+(Number(r.extended_cost)||0),0);
         out.push(`
           <tr class="group-row group-row-serie" data-toggle-key="${escapeHtml(serie.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f3f4f6);font-weight:600;">
-            <td colspan="${colCount}" style="padding-left:28px;">
+            <td colspan="${colCount - 1}" style="padding-left:28px;">
               <span style="display:inline-flex;align-items:center;gap:8px;">
                 <span aria-hidden="true">${sOpen ? '▾' : '▸'}</span>
                 <span>${escapeHtml(serieLabel(serie.serie, serie.rows))}</span>
                 <span class="text-muted" style="font-weight:500;">(${serie.rows.length} ligne(s))</span>
               </span>
             </td>
+            <td style="white-space:nowrap;text-align:right;">${fmtNum(serieTotal)}</td>
           </tr>`);
         if (!sOpen) continue;
         const byCode = new Map();
@@ -197,15 +215,17 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
         }
         for (const code of byCode.values()) {
           const cOpen = isExpanded(code.key);
+          const codeTotal = code.rows.reduce((a,r)=>a+(Number(r.extended_cost)||0),0);
           out.push(`
             <tr class="group-row group-row-code" data-toggle-key="${escapeHtml(code.key)}" style="cursor:pointer;font-weight:600;">
-              <td colspan="${colCount}" style="padding-left:48px;">
+              <td colspan="${colCount - 1}" style="padding-left:48px;">
                 <span style="display:inline-flex;align-items:center;gap:8px;">
                   <span aria-hidden="true">${cOpen ? '▾' : '▸'}</span>
                   <code>${escapeHtml(code.code)}</code>
                   <span class="text-muted" style="font-weight:500;">(${code.rows.length} ligne(s))</span>
                 </span>
               </td>
+              <td style="white-space:nowrap;text-align:right;">${fmtNum(codeTotal)}</td>
             </tr>`);
           if (!cOpen) continue;
           for (const r of code.rows) {
@@ -235,23 +255,47 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
         const total = typeof res?.total === 'number' ? res.total : items.length;
         setState({ loading: false, items, total });
       } else {
-        let page = 1;
-        const pageSize = 500;
-        let all = [];
-        let total = 0;
-        while (true) {
-          const res = await chiffrageApi.listCostDetails({ page, page_size: pageSize, ...common });
-          const items = Array.isArray(res?.items) ? res.items : [];
-          total = typeof res?.total === 'number' ? res.total : total;
-          all = all.concat(items);
-          if (!items.length || all.length >= total || items.length < pageSize) break;
-          page += 1;
-          if (page > 10) break; // garde-fou perf
-        }
-        setState({ loading: false, items: all, total: total || all.length });
+        const res = await chiffrageApi.listCostDetailProjects({ page: state.projectPage, page_size: state.projectPageSize, ...common });
+        const projectItems = Array.isArray(res?.items) ? res.items : [];
+        const projectTotal = typeof res?.total === 'number' ? res.total : projectItems.length;
+        setState({ loading: false, projectItems, projectTotal, items: [], total: projectTotal });
       }
     } catch (e) {
       setState({ loading: false, error: e?.message || 'Erreur de chargement du coût réel' });
+    }
+  }
+
+  async function loadProjectLines(projectNo) {
+    const key = String(projectNo || '');
+    if (!key || state.projectLines[key] || state.projectLinesLoading[key]) return;
+    state.projectLinesLoading = { ...state.projectLinesLoading, [key]: true };
+    render();
+    try {
+      const common = {
+        q: ((getCommonFilters && getCommonFilters().q) || state.filters.q) || undefined,
+        project_number: key,
+        proj_dim_code: state.filters.proj_dim_code || undefined,
+        cost_type: state.filters.cost_type || undefined,
+      };
+      let page = 1;
+      const pageSize = 500;
+      let all = [];
+      let total = 0;
+      while (true) {
+        const res = await chiffrageApi.listCostDetails({ page, page_size: pageSize, ...common });
+        const items = Array.isArray(res?.items) ? res.items : [];
+        total = typeof res?.total === 'number' ? res.total : total;
+        all = all.concat(items);
+        if (!items.length || all.length >= total || items.length < pageSize) break;
+        page += 1;
+        if (page > 50) break;
+      }
+      state.projectLines = { ...state.projectLines, [key]: all };
+    } catch (e) {
+      toast.error(e?.message || 'Erreur de chargement du projet');
+    } finally {
+      state.projectLinesLoading = { ...state.projectLinesLoading, [key]: false };
+      render();
     }
   }
 
@@ -344,20 +388,43 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
   }
 
   function renderTable() {
-    const rows = sortRows(state.items || []);
     if (state.loading) return '<div class="empty-state">Chargement...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
+
+    if (state.grouped) {
+      const projects = Array.isArray(state.projectItems) ? state.projectItems : [];
+      if (!projects.length) return '<div class="empty-state">Aucun projet à afficher. Utilisez « Actualiser » ou réinitialisez les filtres.</div>';
+      const body = renderGroupedRowsFromProjects();
+      return `
+        <div style="display:flex;gap:8px;align-items:center;margin:0 0 8px 0;flex-wrap:wrap;">
+          <span class="text-muted" style="font-size:12px;">Affichage :</span>
+          <button type="button" class="btn btn-sm btn-primary" id="cost-group-toggle">Groupé par projet</button>
+          <span class="text-muted" style="font-size:12px;">${state.projectTotal} projet(s)</span>
+        </div>
+        <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
+          <table class="users-table">
+            <thead>
+              <tr>
+                ${COLUMNS.map(c => `<th style="white-space:nowrap;">${escapeHtml(c.label)}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${body}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    const rows = sortRows(state.items || []);
     if (!rows.length) return '<div class="empty-state">Aucune ligne affichée. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
-    const allProjects = state.grouped ? getProjectGroups(rows) : [];
-    const body = state.grouped ? renderGroupedRows(rows) : rows.map(r => `
+    const body = rows.map(r => `
               <tr>
                 ${COLUMNS.map(c => `<td>${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
               </tr>`).join('');
     return `
       <div style="display:flex;gap:8px;align-items:center;margin:0 0 8px 0;flex-wrap:wrap;">
         <span class="text-muted" style="font-size:12px;">Affichage :</span>
-        <button type="button" class="btn btn-sm ${state.grouped ? 'btn-primary' : 'btn-secondary'}" id="cost-group-toggle">${state.grouped ? 'Groupé par projet' : 'Liste plate'}</button>
-        ${state.grouped ? `<span class="text-muted" style="font-size:12px;">${allProjects.length} projet(s) — cliquer pour déployer projet / série / code analytique.</span>` : ''}
+        <button type="button" class="btn btn-sm btn-secondary" id="cost-group-toggle">Liste plate</button>
       </div>
       <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
         <table class="users-table">
@@ -417,7 +484,14 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
 
       ${renderTable()}
 
-${state.grouped ? '' : `<div class="users-pagination">
+${state.grouped ? (() => { const tp = Math.max(1, Math.ceil((state.projectTotal || 0) / state.projectPageSize)); return `
+      <div class="users-pagination">
+        <div class="pagination-info">Projets page <strong>${state.projectPage}</strong> sur <strong>${tp}</strong> (${state.projectTotal} projet(s))</div>
+        <div class="pagination-controls">
+          <button class="btn btn-sm btn-secondary" id="cost-project-prev" ${state.projectPage <= 1 ? 'disabled' : ''}>Précédent</button>
+          <button class="btn btn-sm btn-secondary" id="cost-project-next" ${state.projectPage >= tp ? 'disabled' : ''}>Suivant</button>
+        </div>
+      </div>`; })() : `<div class="users-pagination">
         <div class="pagination-info">Page <strong>${state.page}</strong> sur <strong>${totalPages}</strong> (${state.total} total) — <strong>${rows.length}</strong> affichée(s)</div>
         <div class="pagination-controls">
           <button class="btn btn-sm btn-secondary" id="cost-prev" ${state.page <= 1 ? 'disabled' : ''}>Précédent</button>
@@ -434,13 +508,27 @@ ${state.grouped ? '' : `<div class="users-pagination">
     container.querySelector('#cost-group-toggle')?.addEventListener('click', async () => {
       state.grouped = !state.grouped;
       state.page = 1;
+      state.projectPage = 1;
+      state.expanded = {};
+      state.projectLines = {};
+      state.projectLinesLoading = {};
       await load();
     });
     container.querySelectorAll('[data-toggle-key]').forEach(row => {
       row.addEventListener('click', () => {
-        toggleExpanded(row.getAttribute('data-toggle-key'));
+        const key = row.getAttribute('data-toggle-key');
+        toggleExpanded(key);
+        const projectNo = row.getAttribute('data-project-no');
+        if (projectNo && isExpanded(key)) loadProjectLines(projectNo);
         render();
       });
+    });
+    container.querySelector('#cost-project-prev')?.addEventListener('click', async () => {
+      if (state.projectPage <= 1) return; state.projectPage -= 1; state.expanded = {}; await load();
+    });
+    container.querySelector('#cost-project-next')?.addEventListener('click', async () => {
+      const tp = Math.max(1, Math.ceil((state.projectTotal || 0) / state.projectPageSize));
+      if (state.projectPage >= tp) return; state.projectPage += 1; state.expanded = {}; await load();
     });
     container.querySelectorAll('th[data-sort-key]').forEach(th => {
       th.addEventListener('click', () => {

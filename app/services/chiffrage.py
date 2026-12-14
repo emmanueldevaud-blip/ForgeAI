@@ -1,11 +1,11 @@
-from pathlib import Path
+﻿from pathlib import Path
 import hashlib
 import math
 from decimal import Decimal
 from datetime import datetime, date
 from fastapi import UploadFile
 from openpyxl import load_workbook
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -30,7 +30,7 @@ ACTIVE_TYPOLOGIES = {"LOGEMENT", "SALLE_DE_CULTE"}
 def _normalize_typology(value: str) -> str:
     v = (value or "").strip().upper()
     if v not in ACTIVE_TYPOLOGIES:
-        raise ValueError("Typologie non supportée. Typologies actives: LOGEMENT, SALLE_DE_CULTE.")
+        raise ValueError("Typologie non supportÃ©e. Typologies actives: LOGEMENT, SALLE_DE_CULTE.")
     return v
 
 
@@ -69,7 +69,7 @@ def _sync_typology_detail(project: ChiffrageProject, housing_detail: dict | None
                 setattr(detail, k, payload[k])
         project.worship_detail = detail
     else:
-        raise ValueError("Typologie non supportée.")
+        raise ValueError("Typologie non supportÃ©e.")
 
 
 async def _ensure_unique_reference(db: AsyncSession, reference: str | None, exclude_id: int | None = None) -> None:
@@ -80,7 +80,7 @@ async def _ensure_unique_reference(db: AsyncSession, reference: str | None, excl
         q = q.where(ChiffrageProject.id != exclude_id)
     res = await db.execute(q)
     if res.scalar_one_or_none() is not None:
-        raise ValueError("La référence projet existe déjà.")
+        raise ValueError("La rÃ©fÃ©rence projet existe dÃ©jÃ .")
 
 
 async def project_has_budget_or_version(db: AsyncSession, project_id: int) -> bool:
@@ -177,7 +177,7 @@ async def update_project(db: AsyncSession, project: ChiffrageProject, payload: P
         new_typology = _normalize_typology(new_typology)
         if new_typology != project.typology:
             if await project_has_budget_or_version(db, project.id):
-                raise ValueError("Le changement de typologie est interdit dès qu'un budget ou une version existe.")
+                raise ValueError("Le changement de typologie est interdit dÃ¨s qu'un budget ou une version existe.")
             project.typology = new_typology
         data["typology"] = new_typology
 
@@ -320,9 +320,9 @@ def _to_decimal(v):
 
 def _map_project_status(v):
     s = str(v or "").strip().lower()
-    if s in {"active", "actif", "en cours", "open", "ouvert", "unapproved", "non approuvé", "non approuve"}:
+    if s in {"active", "actif", "en cours", "open", "ouvert", "unapproved", "non approuvÃ©", "non approuve"}:
         return "active"
-    if s in {"closed", "cancelled", "canceled", "annulé", "annule", "archived", "archivé"}:
+    if s in {"closed", "cancelled", "canceled", "annulÃ©", "annule", "archived", "archivÃ©"}:
         return "archived"
     return "active" if not s else "archived"
 
@@ -376,7 +376,7 @@ def _parse_projects_excel_content(content: bytes):
                 headers[v] = idx
             break
     if not header_row:
-        raise ValueError("En-tête introuvable (attendu: Project No., Project, ...).")
+        raise ValueError("En-tÃªte introuvable (attendu: Project No., Project, ...).")
 
     def gv(row, *names):
         for name in names:
@@ -564,7 +564,7 @@ async def apply_projects_import(db: AsyncSession, *, payload: dict, user_id: int
             await db.flush()
             created += 1
         except Exception as e:
-            errors.append(f"Création {reference or name}: {e}")
+            errors.append(f"CrÃ©ation {reference or name}: {e}")
 
     for item in updates:
         item = item or {}
@@ -576,7 +576,7 @@ async def apply_projects_import(db: AsyncSession, *, payload: dict, user_id: int
         try:
             project = (await db.execute(select(ChiffrageProject).where(ChiffrageProject.id == int(project_id)))).scalar_one_or_none()
             if not project:
-                errors.append(f"Mise à jour id={project_id}: projet introuvable")
+                errors.append(f"Mise Ã  jour id={project_id}: projet introuvable")
                 continue
             allowed = {"reference","name","location_country","location_number","project_category","building_area_m2","land_area_m2","seats_count","status"}
             clean = {}
@@ -598,7 +598,7 @@ async def apply_projects_import(db: AsyncSession, *, payload: dict, user_id: int
             project.updated_by = user_id
             updated += 1
         except Exception as e:
-            errors.append(f"Mise à jour id={project_id}: {e}")
+            errors.append(f"Mise Ã  jour id={project_id}: {e}")
 
     await db.commit()
     return {"created": created, "updated": updated, "skipped": skipped, "errors": errors[:50], "total_errors": len(errors)}
@@ -662,7 +662,7 @@ def _parse_budget_details_xlsx(file_path: Path):
             header_row_idx = i
             break
     if not headers:
-        raise ValueError("En-têtes budget non trouvés (Project No., Project Dim. Code...)")
+        raise ValueError("En-tÃªtes budget non trouvÃ©s (Project No., Project Dim. Code...)")
 
     def _get(row, name):
         idx = headers.get(_norm_budget_detail_header(name))
@@ -947,7 +947,7 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
         for i, row in enumerate(candidate.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
             values = [_norm_budget_detail_header(v) for v in row]
             has_desc = ("description de l'article" in values) or ("item description" in values)
-            has_qty = ("quantity" in values) or ("quantite" in values) or ("quantité" in values)
+            has_qty = ("quantity" in values) or ("quantite" in values) or ("quantitÃ©" in values)
             if has_desc and has_qty:
                 for idx, v in enumerate(values):
                     if v:
@@ -989,7 +989,7 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
                 if qty_idx is None:
                     qty_idx = hdrs.get("quantite")
                 if qty_idx is None:
-                    for k in ("quantité", "quantitǸ"):
+                    for k in ("quantitÃ©", "quantitÇ¸"):
                         if k in hdrs:
                             qty_idx = hdrs.get(k)
                             break
@@ -1009,7 +1009,7 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
             candidate = wb[name]
             for i, row in enumerate(candidate.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
                 values = [_norm_budget_detail_header(v) for v in row]
-                if any(v in ("quantitǸ", "quantite", "quantité", "quantity") for v in values):
+                if any(v in ("quantitÇ¸", "quantite", "quantitÃ©", "quantity") for v in values):
                     for idx, v in enumerate(values):
                         if v:
                             headers[v] = idx
@@ -1019,7 +1019,7 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
             if headers:
                 break
     if not headers:
-        raise ValueError("En-têtes Budget EDE non trouvés (Description de l'article, Quantité...)")
+        raise ValueError("En-tÃªtes Budget EDE non trouvÃ©s (Description de l'article, QuantitÃ©...)")
 
     def _get(row, *names):
         for name in names:
@@ -1081,7 +1081,7 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
         if row is None or all(v is None or str(v).strip() == "" for v in row):
             continue
         try:
-            qty_raw = _get(row, "Quantité", "Quantite", "Quantity")
+            qty_raw = _get(row, "QuantitÃ©", "Quantite", "Quantity")
             quantity = _to_decimal(qty_raw)
             # keep only rows with a non-zero quantity
             if quantity is None or quantity == 0:
@@ -1094,8 +1094,8 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
                 "item_description": _norm_str(_get(row, "Description de l'article", "Item Description")),
                 "quantity": quantity,
                 "base_uom_code": _norm_str(_get(row, "UdM base", "Base UOM Code", "UOM")),
-                "unit_price": _to_decimal(_get(row, "Coût unitaire", "Cout unitaire", "Unit Price")),
-                "material_total": _to_decimal(_get(row, "Total avec inflation", "Total matériaux (USD)", "Total materiaux (USD)", "Material Total", "Total sans inflation")),
+                "unit_price": _to_decimal(_get(row, "CoÃ»t unitaire", "Cout unitaire", "Unit Price")),
+                "material_total": _to_decimal(_get(row, "Total avec inflation", "Total matÃ©riaux (USD)", "Total materiaux (USD)", "Material Total", "Total sans inflation")),
             }
             if not data["project_dim_code"] and not data["item_description"]:
                 continue
@@ -1646,7 +1646,7 @@ def _parse_cost_details_xlsx(file_path: Path):
             header_row_idx = i
             break
     if not headers:
-        raise ValueError("En-têtes coût réel non trouvés (Project Number, Proj. Dim. Code...)")
+        raise ValueError("En-tÃªtes coÃ»t rÃ©el non trouvÃ©s (Project Number, Proj. Dim. Code...)")
 
     def _get(row, name):
         idx = headers.get(_norm_budget_detail_header(name))
@@ -2411,17 +2411,17 @@ def _parse_catalogue_articles_workbook(file_bytes: bytes, source_file: str) -> t
     col_image = c('Image')
     col_title = c('Title', 'Titre')
     col_manufacturer = c('Fabricant')
-    col_product_ref = c('Reference produit', 'Référence produit')
+    col_product_ref = c('Reference produit', 'RÃ©fÃ©rence produit')
     col_supplier = c('Fournisseur')
-    col_supplier_ref = c('Reference fournisseur', 'Référence fournisseur')
+    col_supplier_ref = c('Reference fournisseur', 'RÃ©fÃ©rence fournisseur')
     col_supplier_desc = c('Description fournisseur')
-    col_base_unit = c('Unite de base', 'Unité de base')
-    col_base_unit_price = c('Prix par unite de base', 'Prix par unité de base')
-    col_base_conv = c('Conversion en unite de base 1', 'Conversion en unité de base 1')
-    col_purchase_unit = c("Unite d'achat", "Unité d'achat")
-    col_purchase_price = c("Prix par unite d'achat", "Prix par unité d'achat")
-    col_last_invoice = c('Date derniere facture', 'Date dernière facture')
-    col_updated = c('Date de mise a jour', 'Date de mise à jour')
+    col_base_unit = c('Unite de base', 'UnitÃ© de base')
+    col_base_unit_price = c('Prix par unite de base', 'Prix par unitÃ© de base')
+    col_base_conv = c('Conversion en unite de base 1', 'Conversion en unitÃ© de base 1')
+    col_purchase_unit = c("Unite d'achat", "UnitÃ© d'achat")
+    col_purchase_price = c("Prix par unite d'achat", "Prix par unitÃ© d'achat")
+    col_last_invoice = c('Date derniere facture', 'Date derniÃ¨re facture')
+    col_updated = c('Date de mise a jour', 'Date de mise Ã  jour')
     col_remark = c('Remarque')
     col_quoting_tool = c('Outil de chiffrage')
     col_territory = c('Territoire')
@@ -2673,7 +2673,7 @@ def _norm_territory_label(v: str | None) -> str:
         'glp': 'Guadeloupe', 'guadeloupe': 'Guadeloupe',
         'guf': 'Guyane', 'guyane': 'Guyane',
         'mtq': 'Martinique', 'martinique': 'Martinique',
-        'reu': 'Reunion', 'réunion': 'Reunion', 'la reunion': 'Reunion',
+        'reu': 'Reunion', 'rÃ©union': 'Reunion', 'la reunion': 'Reunion',
         'mayotte': 'Mayotte', 'myt': 'Mayotte',
     }
     return mapping.get(low, t)
@@ -2685,10 +2685,10 @@ def _extract_qty_from_text(*values: str | None) -> float | None:
     if not txt:
         return None
     # Prefer explicit "VAR PRIX <qty> <unit>"
-    m = re.search(r"\bVAR\s+PRIX\s+(\d+(?:[\.,]\d+)?)\s*([A-Za-zÀ-ÿ]{1,10})\b", txt, flags=re.IGNORECASE)
+    m = re.search(r"\bVAR\s+PRIX\s+(\d+(?:[\.,]\d+)?)\s*([A-Za-zÃ€-Ã¿]{1,10})\b", txt, flags=re.IGNORECASE)
     if not m:
         # fallback: leading quantity + unit
-        m = re.search(r"^\s*(\d+(?:[\.,]\d+)?)\s*([A-Za-zÀ-ÿ]{1,10})\b", txt, flags=re.IGNORECASE)
+        m = re.search(r"^\s*(\d+(?:[\.,]\d+)?)\s*([A-Za-zÃ€-Ã¿]{1,10})\b", txt, flags=re.IGNORECASE)
     if not m:
         return None
     try:
@@ -2702,7 +2702,7 @@ def _extract_qty_from_text(*values: str | None) -> float | None:
     if unit in {'mois', 'month', 'months', 'an', 'ans', 'year', 'years', 'jour', 'jours', 'day', 'days', 'heure', 'heures', 'hr', 'hrs'}:
         return None
     # Accept common item units; if unknown but came from VAR PRIX, still accept
-    allowed = {'pce','pcs','pc','ea','u','un','unit','units','piece','pieces','pièce','pièces','lot','lots','sac','sacs','rlx','rouleau','rouleaux','ml','m','m2','m3','kg','l','paire','paires','boite','boites','boîte','boîtes'}
+    allowed = {'pce','pcs','pc','ea','u','un','unit','units','piece','pieces','piÃ¨ce','piÃ¨ces','lot','lots','sac','sacs','rlx','rouleau','rouleaux','ml','m','m2','m3','kg','l','paire','paires','boite','boites','boÃ®te','boÃ®tes'}
     if unit in allowed or 'var prix' in txt.lower():
         return qty
     return None
@@ -2753,21 +2753,21 @@ def _best_cost_match(cost: dict, cat: dict) -> tuple[int, str]:
 
     # 95 code equals product ref
     if cost_item_code and cat_ref and cost_item_code == cat_ref:
-        return 95, 'Item Code = Référence produit'
+        return 95, 'Item Code = RÃ©fÃ©rence produit'
     if cost_item_code and cat_sup_ref and cost_item_code == cat_sup_ref:
-        return 95, 'Item Code = Référence fournisseur'
+        return 95, 'Item Code = RÃ©fÃ©rence fournisseur'
 
     # 85 code found in text
     if cat_code_hub and cost_hay and _contains_code(cost_hay, cat_code_hub):
-        return 85, 'Code HuB trouvé dans description/item'
+        return 85, 'Code HuB trouvÃ© dans description/item'
     if cat_code_std and cost_hay and _contains_code(cost_hay, cat_code_std):
-        return 85, 'Code STD trouvé dans description/item'
+        return 85, 'Code STD trouvÃ© dans description/item'
 
     # 80 product/supplier ref found in text
     if cat_ref and len(cat_ref) >= 4 and cost_hay and _contains_code(cost_hay, cat_ref):
-        return 80, 'Référence produit trouvée dans description/item'
+        return 80, 'RÃ©fÃ©rence produit trouvÃ©e dans description/item'
     if cat_sup_ref and len(cat_sup_ref) >= 4 and cost_hay and _contains_code(cost_hay, cat_sup_ref):
-        return 80, 'Référence fournisseur trouvée dans description/item'
+        return 80, 'RÃ©fÃ©rence fournisseur trouvÃ©e dans description/item'
 
     # 60-78 designation similarity
     best_text_score = 0.0
@@ -2776,13 +2776,13 @@ def _best_cost_match(cost: dict, cat: dict) -> tuple[int, str]:
         score = _token_score(left, cat_title)
         if score > best_text_score:
             best_text_score = score
-            best_text_reason = f'Similarité désignation ({label})'
+            best_text_reason = f'SimilaritÃ© dÃ©signation ({label})'
         # also compare with supplier description if title weak
         if best_text_score < 0.45 and cat_desc:
             score2 = _token_score(left, cat_desc) * 0.9
             if score2 > best_text_score:
                 best_text_score = score2
-                best_text_reason = f'Similarité description fournisseur ({label})'
+                best_text_reason = f'SimilaritÃ© description fournisseur ({label})'
 
     if best_text_score >= 0.75:
         return 78, best_text_reason
@@ -2987,8 +2987,8 @@ async def get_article_cost_analysis(
 
         _add_code(cat_code_hub, 'Item Code = Code HuB', 100)
         _add_code(cat_code_std, 'Item Code = Code STD', 100)
-        _add_code(cat_ref, 'Item Code = Référence produit', 95)
-        _add_code(cat_sup_ref, 'Item Code = Référence fournisseur', 95)
+        _add_code(cat_ref, 'Item Code = RÃ©fÃ©rence produit', 95)
+        _add_code(cat_sup_ref, 'Item Code = RÃ©fÃ©rence fournisseur', 95)
 
         # territory filter on costs
         if territory_filter:
@@ -3049,7 +3049,7 @@ async def get_article_cost_analysis(
         for c in sorted(matched_rows, key=lambda x: (-x.get('match_score',0), -(abs(x.get('avg') or 0))))[:10]:
             qty = c.get('qty')
             raw = c.get('raw_cost')
-            desc = f"Coût unitaire" + (f" (={raw:g} / {qty:g})" if qty and raw is not None else " (quantité non détectée)")
+            desc = f"CoÃ»t unitaire" + (f" (={raw:g} / {qty:g})" if qty and raw is not None else " (quantitÃ© non dÃ©tectÃ©e)")
             top_matches.append({
                 'match_score': c.get('match_score'),
                 'match_reason': c.get('match_reason'),
@@ -3102,3 +3102,4 @@ async def get_article_cost_analysis(
         'min_score': min_score,
         'reference': reference,
     }
+

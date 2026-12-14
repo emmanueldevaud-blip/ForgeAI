@@ -177,7 +177,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
         if (!bySerie.has(sKey)) bySerie.set(sKey, { key: sKey, serie, rows: [] });
         bySerie.get(sKey).rows.push(r);
       }
-      for (const serie of bySerie.values()) {
+      for (const serie of Array.from(bySerie.values()).sort((a,b)=>String(a.serie||'').localeCompare(String(b.serie||''), 'fr', {numeric:true, sensitivity:'base'}))) {
         const sOpen = isExpanded(serie.key);
         out.push(`
           <tr class="group-row group-row-serie" data-toggle-key="${escapeHtml(serie.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f3f4f6);font-weight:600;">
@@ -197,7 +197,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
           if (!byCode.has(cKey)) byCode.set(cKey, { key: cKey, code: r.project_dim_code || '(sans code)', name: r.project_dimension_name || '', rows: [] });
           byCode.get(cKey).rows.push(r);
         }
-        for (const code of byCode.values()) {
+        for (const code of Array.from(byCode.values()).sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''), 'fr', {numeric:true, sensitivity:'base'}))) {
           const cOpen = isExpanded(code.key);
           out.push(`
             <tr class="group-row group-row-code" data-toggle-key="${escapeHtml(code.key)}" style="cursor:pointer;font-weight:600;">

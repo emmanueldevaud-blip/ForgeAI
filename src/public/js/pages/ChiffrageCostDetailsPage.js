@@ -184,7 +184,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
         if (!bySerie.has(sKey)) bySerie.set(sKey, { key: sKey, serie, rows: [] });
         bySerie.get(sKey).rows.push(r);
       }
-      for (const serie of bySerie.values()) {
+      for (const serie of Array.from(bySerie.values()).sort((a,b)=>String(a.serie||'').localeCompare(String(b.serie||''), 'fr', {numeric:true, sensitivity:'base'}))) {
         const sOpen = isExpanded(serie.key);
         const serieTotal = serie.rows.reduce((a,r)=>a+(Number(r.extended_cost)||0),0);
         out.push(`
@@ -205,7 +205,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
           if (!byCode.has(cKey)) byCode.set(cKey, { key: cKey, code: r.proj_dim_code || '(sans code)', name: r.project_dimension_name || r.transaction_description || '', rows: [] });
           byCode.get(cKey).rows.push(r);
         }
-        for (const code of byCode.values()) {
+        for (const code of Array.from(byCode.values()).sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''), 'fr', {numeric:true, sensitivity:'base'}))) {
           const cOpen = isExpanded(code.key);
           const codeTotal = code.rows.reduce((a,r)=>a+(Number(r.extended_cost)||0),0);
           out.push(`

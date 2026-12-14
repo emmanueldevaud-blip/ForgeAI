@@ -979,6 +979,52 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
                 return row[idx]
         return None
 
+    # Optional dimension name mapping from "Project Dimensions" sheet
+    dim_name_map = {}
+    for name in wb.sheetnames:
+        if _norm_budget_detail_header(name) in ("project dimensions", "dimensions du projet", "dimensions projet"):
+            ws_dim = wb[name]
+            dim_headers = {}
+            dim_header_row = None
+            for i, row in enumerate(ws_dim.iter_rows(min_row=1, max_row=10, values_only=True), start=1):
+                vals = [_norm_budget_detail_header(v) for v in row]
+                if "project dimension code" in vals or "code dimension projet" in vals or "proj. dim. code" in vals:
+                    for idx, v in enumerate(vals):
+                        if v:
+                            dim_headers[v] = idx
+                    dim_header_row = i
+                    break
+            if dim_header_row:
+                code_idx = dim_headers.get("project dimension code")
+                if code_idx is None:
+                    code_idx = dim_headers.get("code dimension projet")
+                if code_idx is None:
+                    code_idx = dim_headers.get("proj. dim. code")
+                name_idx = dim_headers.get("project dimension name")
+                if name_idx is None:
+                    name_idx = dim_headers.get("project dimension local name")
+                if name_idx is None:
+                    name_idx = dim_headers.get("nom dimension projet")
+                sub_idx = dim_headers.get("subelement name")
+                if code_idx is not None and (name_idx is not None or sub_idx is not None):
+                    for row in ws_dim.iter_rows(min_row=dim_header_row + 1, values_only=True):
+                        if row is None:
+                            continue
+                        code = row[code_idx] if code_idx < len(row) else None
+                        code_s = _norm_str(code)
+                        if not code_s:
+                            continue
+                        nm = None
+                        if sub_idx is not None and sub_idx < len(row):
+                            nm = _norm_str(row[sub_idx])
+                        if not nm and name_idx is not None and name_idx < len(row):
+                            raw = _norm_str(row[name_idx])
+                            if raw:
+                                nm = raw.split(chr(92))[-1].strip() or raw
+                        if nm:
+                            dim_name_map[code_s] = nm
+            break
+
     rows = []
     errors = []
     seen_hashes = set()
@@ -995,7 +1041,7 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
                 "project_no": _norm_str(project_no),
                 "project_name": _norm_str(project_name),
                 "project_dim_code": _norm_str(_get(row, "Proj. Dimension", "Project Dim. Code")),
-                "project_dimension_name": _norm_str(_get(row, "Project Dimension Name")),  # usually absent
+                "project_dimension_name": _norm_str(_get(row, "Project Dimension Name")) or dim_name_map.get(_norm_str(_get(row, "Proj. Dimension", "Project Dim. Code")) or ""),
                 "item_description": _norm_str(_get(row, "Description de l'article", "Item Description")),
                 "quantity": quantity,
                 "base_uom_code": _norm_str(_get(row, "UdM base", "Base UOM Code", "UOM")),

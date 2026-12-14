@@ -456,7 +456,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
       <div style="display:flex;gap:8px;align-items:center;margin:0 0 8px 0;flex-wrap:wrap;">
         <span class="text-muted" style="font-size:12px;">Affichage :</span>
         <button type="button" class="btn btn-sm ${state.grouped ? 'btn-primary' : 'btn-secondary'}" id="ede-group-toggle">${state.grouped ? 'Groupé par projet' : 'Liste plate'}</button>
-        ${state.grouped ? `<span class="text-muted" style="font-size:12px;">${allProjects.length} projet(s) — cliquer pour déployer projet / série / code analytique.</span>` : ''}
+
       </div>
       <div class="table-wrapper" style="max-height:calc(100vh - 340px);overflow:auto;">
         <table class="users-table" style="width:100%;table-layout:fixed;min-width:0;">

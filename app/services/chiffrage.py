@@ -897,7 +897,9 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
         hdr_row = None
         for i, row in enumerate(candidate.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
             values = [_norm_budget_detail_header(v) for v in row]
-            if "description de l'article" in values and ("quantité" in values or "quantite" in values):
+            has_desc = ("description de l'article" in values) or ("item description" in values)
+            has_qty = ("quantity" in values) or ("quantite" in values) or ("quantité" in values)
+            if has_desc and has_qty:
                 for idx, v in enumerate(values):
                     if v:
                         hdrs[v] = idx
@@ -934,9 +936,14 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
                 if row is None:
                     continue
                 # quick check quantity column
-                qty_idx = hdrs.get("quantité")
+                qty_idx = hdrs.get("quantity")
                 if qty_idx is None:
                     qty_idx = hdrs.get("quantite")
+                if qty_idx is None:
+                    for k in ("quantité", "quantitǸ"):
+                        if k in hdrs:
+                            qty_idx = hdrs.get(k)
+                            break
                 if qty_idx is not None and qty_idx < len(row):
                     v = row[qty_idx]
                     if v is not None and str(v).strip() != "":
@@ -953,7 +960,7 @@ def _parse_budget_ede_xlsx(file_path: Path, *, project_no: str | None, project_n
             candidate = wb[name]
             for i, row in enumerate(candidate.iter_rows(min_row=1, max_row=15, values_only=True), start=1):
                 values = [_norm_budget_detail_header(v) for v in row]
-                if any(v in ("quantité", "quantite") for v in values):
+                if any(v in ("quantitǸ", "quantite", "quantité", "quantity") for v in values):
                     for idx, v in enumerate(values):
                         if v:
                             headers[v] = idx

@@ -111,6 +111,36 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
   function isExpanded(key) { return !!state.expanded[key]; }
   function toggleExpanded(key) { state.expanded = { ...state.expanded, [key]: !state.expanded[key] }; }
 
+
+  function serieLabel(serie, rows) {
+    const map = {
+      '01': 'Immobilier / Propriété',
+      '10': 'Support projet',
+      '15': 'Support personnel',
+      '19': 'Charges annexes',
+      '20': 'Aménagements extérieurs / VRD',
+      '30': 'Résidence',
+      '31': 'Résidence (logement)',
+      '32': 'Logement – rénovation majeure',
+      '35': 'Résidence / Bâtiment services',
+      '38': 'Logements / Bureaux',
+      '40': 'Bâtiment de bureaux',
+      '43': 'Bâtiment de services',
+      '50': 'Entrepôt',
+      '60': 'Salle du Royaume / Bâtiment',
+      '61': "Salle d'assemblées",
+      '70': 'Autres bâtiments',
+    };
+    for (const r of (rows || [])) {
+      const dn = String(r.project_dimension_name || '').trim();
+      if (dn) {
+        const area = dn.split('\\')[0].trim();
+        if (area) return `${serie} — ${area}`;
+      }
+    }
+    const name = map[String(serie || '').trim()];
+    return name ? `${serie} — ${name}` : `Série ${serie}`;
+  }
   function getProjectGroups(rows) {
     const byProject = new Map();
     for (const r of rows) {
@@ -153,7 +183,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
             <td colspan="${colCount}" style="padding-left:28px;">
               <span style="display:inline-flex;align-items:center;gap:8px;">
                 <span aria-hidden="true">${sOpen ? '▾' : '▸'}</span>
-                <span>Série ${escapeHtml(serie.serie)}</span>
+                <span>${escapeHtml(serieLabel(serie.serie, serie.rows))}</span>
                 <span class="text-muted" style="font-weight:500;">(${serie.rows.length} ligne(s))</span>
               </span>
             </td>

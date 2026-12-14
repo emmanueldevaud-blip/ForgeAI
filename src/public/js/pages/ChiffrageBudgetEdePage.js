@@ -47,15 +47,15 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
   function setState(p) { state = { ...state, ...p }; render(); }
 
   const COLUMNS = [
-    { key: 'project_no', label: 'Project No.' },
-    { key: 'project_name', label: 'Project Name' },
-    { key: 'project_dim_code', label: 'Project Dim. Code', render: (r) => `<code>${escapeHtml(r.project_dim_code || '-')}</code>` },
-    { key: 'project_dimension_name', label: 'Project Dimension Name' },
-    { key: 'item_description', label: 'Item Description' },
-    { key: 'quantity', label: 'Quantity', num: true, render: (r) => fmtNum(r.quantity) },
-    { key: 'base_uom_code', label: 'UOM' },
-    { key: 'unit_price', label: 'Unit Price', num: true, render: (r) => fmtNum(r.unit_price) },
-    { key: 'material_total', label: 'Material Total', num: true, render: (r) => fmtNum(r.material_total) },
+    { key: 'project_no', label: 'Project No.', width: '8%' },
+    { key: 'project_name', label: 'Project Name', width: '14%' },
+    { key: 'project_dim_code', label: 'Dim. Code', width: '9%', render: (r) => `<code>${escapeHtml(r.project_dim_code || '-')}</code>` },
+    { key: 'project_dimension_name', label: 'Dimension', width: '14%' },
+    { key: 'item_description', label: 'Description', width: '27%' },
+    { key: 'quantity', label: 'Qté', num: true, width: '7%', render: (r) => fmtNum(r.quantity) },
+    { key: 'base_uom_code', label: 'UOM', width: '5%' },
+    { key: 'unit_price', label: 'P.U.', num: true, width: '8%', render: (r) => fmtNum(r.unit_price) },
+    { key: 'material_total', label: 'Total', num: true, width: '8%', render: (r) => fmtNum(r.material_total) },
   ];
 
   function sortRows(rows) {
@@ -106,6 +106,36 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     return n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+
+  function serieLabel(serie, rows) {
+    const map = {
+      '01': 'Immobilier / Propriété',
+      '10': 'Support projet',
+      '15': 'Support personnel',
+      '19': 'Charges annexes',
+      '20': 'Aménagements extérieurs / VRD',
+      '30': 'Résidence',
+      '31': 'Résidence (logement)',
+      '32': 'Logement – rénovation majeure',
+      '35': 'Résidence / Bâtiment services',
+      '38': 'Logements / Bureaux',
+      '40': 'Bâtiment de bureaux',
+      '43': 'Bâtiment de services',
+      '50': 'Entrepôt',
+      '60': 'Salle du Royaume / Bâtiment',
+      '61': "Salle d'assemblées",
+      '70': 'Autres bâtiments',
+    };
+    for (const r of (rows || [])) {
+      const dn = String(r.project_dimension_name || '').trim();
+      if (dn) {
+        const area = dn.split('\\')[0].trim();
+        if (area) return `${serie} — ${area}`;
+      }
+    }
+    const name = map[String(serie || '').trim()];
+    return name ? `${serie} — ${name}` : `Série ${serie}`;
+  }
   function getProjectGroups(rows) {
     const byProject = new Map();
     for (const r of rows) {
@@ -126,13 +156,14 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
       const pTotal = sumRows(proj.rows, 'material_total');
       out.push(`
         <tr class="group-row group-row-project" data-toggle-key="${escapeHtml(proj.key)}" style="cursor:pointer;background:var(--color-bg-secondary,#f8fafc);font-weight:700;">
-          <td colspan="9">
+          <td colspan="8">
             <span style="display:inline-flex;align-items:center;gap:8px;">
               <span aria-hidden="true">${pOpen ? '▾' : '▸'}</span>
               <span>${escapeHtml(proj.project_no || '(sans projet)')}${proj.project_name ? ` — ${escapeHtml(proj.project_name)}` : ''}</span>
               <span class="text-muted" style="font-weight:500;">(${proj.rows.length} ligne(s))</span>
             </span>
           </td>
+          <td style="white-space:nowrap;text-align:right;">${fmtGroupMoney(pTotal)}</td>
         </tr>`);
 
       if (!pOpen) continue;
@@ -150,13 +181,14 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
         const sOpen = isExpanded(serie.key);
         out.push(`
           <tr class="group-row group-row-serie" data-toggle-key="${escapeHtml(serie.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f3f4f6);font-weight:600;">
-            <td colspan="9" style="padding-left:28px;">
+            <td colspan="8" style="padding-left:28px;">
               <span style="display:inline-flex;align-items:center;gap:8px;">
                 <span aria-hidden="true">${sOpen ? '▾' : '▸'}</span>
-                <span>Série ${escapeHtml(serie.serie)}</span>
+                <span>${escapeHtml(serieLabel(serie.serie, serie.rows))}</span>
                 <span class="text-muted" style="font-weight:500;">(${serie.rows.length} ligne(s))</span>
               </span>
             </td>
+            <td style="white-space:nowrap;text-align:right;">${fmtGroupMoney(sumRows(serie.rows, 'material_total'))}</td>
           </tr>`);
         if (!sOpen) continue;
 
@@ -170,7 +202,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
           const cOpen = isExpanded(code.key);
           out.push(`
             <tr class="group-row group-row-code" data-toggle-key="${escapeHtml(code.key)}" style="cursor:pointer;font-weight:600;">
-              <td colspan="9" style="padding-left:48px;">
+              <td colspan="8" style="padding-left:48px;">
                 <span style="display:inline-flex;align-items:center;gap:8px;">
                   <span aria-hidden="true">${cOpen ? '▾' : '▸'}</span>
                   <code>${escapeHtml(code.code)}</code>
@@ -178,20 +210,21 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
                   <span class="text-muted" style="font-weight:500;">(${code.rows.length} ligne(s))</span>
                 </span>
               </td>
+              <td style="white-space:nowrap;text-align:right;">${fmtGroupMoney(sumRows(code.rows, 'material_total'))}</td>
             </tr>`);
           if (!cOpen) continue;
           for (const r of code.rows) {
             out.push(`
               <tr class="group-row-detail">
-                <td style="padding-left:68px;">${escapeHtml(r.project_no || '-')}</td>
-                <td>${escapeHtml(r.project_name || '-')}</td>
-                <td><code>${escapeHtml(r.project_dim_code || '-')}</code></td>
-                <td>${escapeHtml(r.project_dimension_name || '-')}</td>
-                <td>${escapeHtml(r.item_description || '-')}</td>
-                <td>${fmtNum(r.quantity)}</td>
-                <td>${escapeHtml(r.base_uom_code || '-')}</td>
-                <td>${fmtNum(r.unit_price)}</td>
-                <td>${fmtNum(r.material_total)}</td>
+                <td style="padding-left:68px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(r.project_no || '')}">${escapeHtml(r.project_no || '-')}</td>
+                <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(r.project_name || '')}">${escapeHtml(r.project_name || '-')}</td>
+                <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><code>${escapeHtml(r.project_dim_code || '-')}</code></td>
+                <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(r.project_dimension_name || '')}">${escapeHtml(r.project_dimension_name || '-')}</td>
+                <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(r.item_description || '')}">${escapeHtml(r.item_description || '-')}</td>
+                <td style="white-space:nowrap;">${fmtNum(r.quantity)}</td>
+                <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(r.base_uom_code || '-')}</td>
+                <td style="white-space:nowrap;">${fmtNum(r.unit_price)}</td>
+                <td style="white-space:nowrap;">${fmtNum(r.material_total)}</td>
               </tr>`);
           }
         }
@@ -414,7 +447,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
 
     const body = state.grouped ? renderGroupedRows(rows) : rows.map(r => `
               <tr>
-                ${COLUMNS.map(c => `<td>${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
+                ${COLUMNS.map(c => `<td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(String(r[c.key] ?? ''))}">${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
               </tr>`).join('');
 
     const projectPager = '';
@@ -426,10 +459,11 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
         ${state.grouped ? `<span class="text-muted" style="font-size:12px;">${allProjects.length} projet(s) — cliquer pour déployer projet / série / code analytique.</span>` : ''}
       </div>
       <div class="table-wrapper" style="max-height:calc(100vh - 340px);overflow:auto;">
-        <table class="users-table">
+        <table class="users-table" style="width:100%;table-layout:fixed;min-width:0;">
+          <colgroup>${COLUMNS.map(c => `<col style="width:${c.width || 'auto'};">`).join('')}</colgroup>
           <thead>
             <tr>
-              ${COLUMNS.map(c => `<th data-sort-key="${c.key}" style="cursor:pointer;user-select:none;white-space:nowrap;">${escapeHtml(c.label)} ${sortIcon(c.key)}</th>`).join('')}
+              ${COLUMNS.map(c => `<th data-sort-key="${c.key}" style="cursor:pointer;user-select:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.label)} ${sortIcon(c.key)}</th>`).join('')}
             </tr>
           </thead>
           <tbody>

@@ -89,6 +89,39 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
   function isExpanded(key) { return !!state.expanded[key]; }
   function toggleExpanded(key) { state.expanded = { ...state.expanded, [key]: !state.expanded[key] }; }
 
+  function sumRows(rows, field) { return rows.reduce((acc, r) => acc + (Number(r?.[field]) || 0), 0); }
+  function fmtGroupMoney(v) { const n = Number(v || 0); return n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+
+  function serieLabel(serie, rows) {
+    const map = {
+      '01': 'Immobilier / Propriété',
+      '10': 'Support projet',
+      '15': 'Support personnel',
+      '19': 'Charges annexes',
+      '20': 'Aménagements extérieurs / VRD',
+      '30': 'Résidence',
+      '31': 'Résidence (logement)',
+      '32': 'Logement – rénovation majeure',
+      '35': 'Résidence / Bâtiment services',
+      '38': 'Logements / Bureaux',
+      '40': 'Bâtiment de bureaux',
+      '43': 'Bâtiment de services',
+      '50': 'Entrepôt',
+      '60': 'Salle du Royaume / Bâtiment',
+      '61': "Salle d'assemblées",
+      '70': 'Autres bâtiments',
+    };
+    for (const r of (rows || [])) {
+      const dn = String(r.project_dimension_name || '').trim();
+      if (dn) {
+        const area = dn.split('\\')[0].trim();
+        if (area) return `${serie} — ${area}`;
+      }
+    }
+    const name = map[String(serie || '').trim()];
+    return name ? `${serie} — ${name}` : `Série ${serie}`;
+  }
   function getProjectGroups(rows) {
     const byProject = new Map();
     for (const r of rows) {
@@ -106,13 +139,14 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
       const pOpen = isExpanded(proj.key);
       out.push(`
         <tr class="group-row group-row-project" data-toggle-key="${escapeHtml(proj.key)}" style="cursor:pointer;background:var(--color-bg-secondary,#f8fafc);font-weight:700;">
-          <td colspan="9">
+          <td colspan="8">
             <span style="display:inline-flex;align-items:center;gap:8px;">
               <span aria-hidden="true">${pOpen ? '▾' : '▸'}</span>
               <span>${escapeHtml(proj.project_no || '(sans projet)')}${proj.project_name ? ` — ${escapeHtml(proj.project_name)}` : ''}</span>
               <span class="text-muted" style="font-weight:500;">(${proj.rows.length} ligne(s))</span>
             </span>
           </td>
+          <td style="white-space:nowrap;text-align:right;">${fmtGroupMoney(sumRows(proj.rows, 'material_total'))}</td>
         </tr>`);
       if (!pOpen) continue;
       const bySerie = new Map();
@@ -127,13 +161,14 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
         const sOpen = isExpanded(serie.key);
         out.push(`
           <tr class="group-row group-row-serie" data-toggle-key="${escapeHtml(serie.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f3f4f6);font-weight:600;">
-            <td colspan="9" style="padding-left:28px;">
+            <td colspan="8" style="padding-left:28px;">
               <span style="display:inline-flex;align-items:center;gap:8px;">
                 <span aria-hidden="true">${sOpen ? '▾' : '▸'}</span>
-                <span>Série ${escapeHtml(serie.serie)}</span>
+                <span>${escapeHtml(serieLabel(serie.serie, serie.rows))}</span>
                 <span class="text-muted" style="font-weight:500;">(${serie.rows.length} ligne(s))</span>
               </span>
             </td>
+            <td style="white-space:nowrap;text-align:right;">${fmtGroupMoney(sumRows(serie.rows, 'material_total'))}</td>
           </tr>`);
         if (!sOpen) continue;
         const byCode = new Map();
@@ -146,7 +181,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
           const cOpen = isExpanded(code.key);
           out.push(`
             <tr class="group-row group-row-code" data-toggle-key="${escapeHtml(code.key)}" style="cursor:pointer;font-weight:600;">
-              <td colspan="9" style="padding-left:48px;">
+              <td colspan="8" style="padding-left:48px;">
                 <span style="display:inline-flex;align-items:center;gap:8px;">
                   <span aria-hidden="true">${cOpen ? '▾' : '▸'}</span>
                   <code>${escapeHtml(code.code)}</code>
@@ -154,6 +189,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
                   <span class="text-muted" style="font-weight:500;">(${code.rows.length} ligne(s))</span>
                 </span>
               </td>
+              <td style="white-space:nowrap;text-align:right;">${fmtGroupMoney(sumRows(code.rows, 'material_total'))}</td>
             </tr>`);
           if (!cOpen) continue;
           for (const r of code.rows) {

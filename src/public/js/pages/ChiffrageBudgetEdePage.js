@@ -28,6 +28,8 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     pageSize: 100,
     sortBy: 'project_no',
     sortOrder: 'asc',
+    grouped: true,
+    expanded: {},
     filters: { project_no: '', project_name: '', project_dim_code: '', q: '' },
     importLoading: false,
     preview: null,
@@ -86,6 +88,121 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     }
     const points = state.sortOrder === 'asc' ? '18 15 12 9 6 15' : '6 9 12 15 18 9';
     return `<svg class="sort-icon sort-icon--active" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;"><polyline points="${points}"></polyline></svg>`;
+  }
+
+  function groupKeyProject(r) { return `p::${r.project_no || '(sans projet)'}`; }
+  function groupKeySerie(r) { const code = String(r.project_dim_code || '').trim(); const serie = code.match(/^(\d{2})/)?.[1] || code.slice(0,2) || '(sans série)'; return `${groupKeyProject(r)}::s::${serie}`; }
+  function groupKeyCode(r) { return `${groupKeySerie(r)}::c::${r.project_dim_code || '(sans code)'}`; }
+  function isExpanded(key) { return !!state.expanded[key]; }
+  function toggleExpanded(key) { state.expanded = { ...state.expanded, [key]: !state.expanded[key] }; }
+
+  function sumRows(rows, field) {
+    return rows.reduce((acc, r) => acc + (Number(r?.[field]) || 0), 0);
+  }
+  function fmtGroupMoney(v) {
+    const n = Number(v || 0);
+    return n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function renderGroupedRows(rows) {
+    const byProject = new Map();
+    for (const r of rows) {
+      const pKey = groupKeyProject(r);
+      if (!byProject.has(pKey)) byProject.set(pKey, { key: pKey, project_no: r.project_no || '(sans projet)', project_name: r.project_name || '', rows: [] });
+      byProject.get(pKey).rows.push(r);
+    }
+
+    const out = [];
+    for (const proj of byProject.values()) {
+      const pOpen = isExpanded(proj.key);
+      const pQty = sumRows(proj.rows, 'quantity');
+      const pTotal = sumRows(proj.rows, 'material_total');
+      out.push(`
+        <tr class="group-row group-row-project" data-toggle-key="${escapeHtml(proj.key)}" style="cursor:pointer;background:var(--color-bg-secondary,#f8fafc);font-weight:700;">
+          <td colspan="5">
+            <span style="display:inline-flex;align-items:center;gap:8px;">
+              <span aria-hidden="true">${pOpen ? '▾' : '▸'}</span>
+              <span>${escapeHtml(proj.project_no || '(sans projet)')}${proj.project_name ? ` — ${escapeHtml(proj.project_name)}` : ''}</span>
+              <span class="text-muted" style="font-weight:500;">(${proj.rows.length} ligne(s))</span>
+            </span>
+          </td>
+          <td>${fmtNum(pQty)}</td>
+          <td></td>
+          <td></td>
+          <td>${fmtGroupMoney(pTotal)}</td>
+        </tr>`);
+
+      if (!pOpen) continue;
+
+      const bySerie = new Map();
+      for (const r of proj.rows) {
+        const sKey = groupKeySerie(r);
+        const code = String(r.project_dim_code || '').trim();
+        const serie = code.match(/^(\d{2})/)?.[1] || code.slice(0,2) || '(sans série)';
+        if (!bySerie.has(sKey)) bySerie.set(sKey, { key: sKey, serie, rows: [] });
+        bySerie.get(sKey).rows.push(r);
+      }
+
+      for (const serie of bySerie.values()) {
+        const sOpen = isExpanded(serie.key);
+        out.push(`
+          <tr class="group-row group-row-serie" data-toggle-key="${escapeHtml(serie.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f3f4f6);font-weight:600;">
+            <td colspan="5" style="padding-left:28px;">
+              <span style="display:inline-flex;align-items:center;gap:8px;">
+                <span aria-hidden="true">${sOpen ? '▾' : '▸'}</span>
+                <span>Série ${escapeHtml(serie.serie)}</span>
+                <span class="text-muted" style="font-weight:500;">(${serie.rows.length} ligne(s))</span>
+              </span>
+            </td>
+            <td>${fmtNum(sumRows(serie.rows, 'quantity'))}</td>
+            <td></td>
+            <td></td>
+            <td>${fmtGroupMoney(sumRows(serie.rows, 'material_total'))}</td>
+          </tr>`);
+        if (!sOpen) continue;
+
+        const byCode = new Map();
+        for (const r of serie.rows) {
+          const cKey = groupKeyCode(r);
+          if (!byCode.has(cKey)) byCode.set(cKey, { key: cKey, code: r.project_dim_code || '(sans code)', name: r.project_dimension_name || '', rows: [] });
+          byCode.get(cKey).rows.push(r);
+        }
+        for (const code of byCode.values()) {
+          const cOpen = isExpanded(code.key);
+          out.push(`
+            <tr class="group-row group-row-code" data-toggle-key="${escapeHtml(code.key)}" style="cursor:pointer;font-weight:600;">
+              <td colspan="5" style="padding-left:48px;">
+                <span style="display:inline-flex;align-items:center;gap:8px;">
+                  <span aria-hidden="true">${cOpen ? '▾' : '▸'}</span>
+                  <code>${escapeHtml(code.code)}</code>
+                  <span>${escapeHtml(code.name || '')}</span>
+                  <span class="text-muted" style="font-weight:500;">(${code.rows.length} ligne(s))</span>
+                </span>
+              </td>
+              <td>${fmtNum(sumRows(code.rows, 'quantity'))}</td>
+              <td></td>
+              <td></td>
+              <td>${fmtGroupMoney(sumRows(code.rows, 'material_total'))}</td>
+            </tr>`);
+          if (!cOpen) continue;
+          for (const r of code.rows) {
+            out.push(`
+              <tr class="group-row-detail">
+                <td style="padding-left:68px;">${escapeHtml(r.project_no || '-')}</td>
+                <td>${escapeHtml(r.project_name || '-')}</td>
+                <td><code>${escapeHtml(r.project_dim_code || '-')}</code></td>
+                <td>${escapeHtml(r.project_dimension_name || '-')}</td>
+                <td>${escapeHtml(r.item_description || '-')}</td>
+                <td>${fmtNum(r.quantity)}</td>
+                <td>${escapeHtml(r.base_uom_code || '-')}</td>
+                <td>${fmtNum(r.unit_price)}</td>
+                <td>${fmtNum(r.material_total)}</td>
+              </tr>`);
+          }
+        }
+      }
+    }
+    return out.join('');
   }
 
   async function load() {
@@ -280,8 +397,17 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
     if (state.loading) return '<div class="empty-state">Chargement...</div>';
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
     if (!rows.length) return '<div class="empty-state">Aucune ligne affichée. Utilisez « Actualiser » pour importer le fichier Excel ou réinitialisez les filtres.</div>';
+    const body = state.grouped ? renderGroupedRows(rows) : rows.map(r => `
+              <tr>
+                ${COLUMNS.map(c => `<td>${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
+              </tr>`).join('');
     return `
-      <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
+      <div style="display:flex;gap:8px;align-items:center;margin:0 0 8px 0;flex-wrap:wrap;">
+        <span class="text-muted" style="font-size:12px;">Affichage :</span>
+        <button type="button" class="btn btn-sm ${state.grouped ? 'btn-primary' : 'btn-secondary'}" id="ede-group-toggle">${state.grouped ? 'Groupé par projet' : 'Liste plate'}</button>
+        ${state.grouped ? '<span class="text-muted" style="font-size:12px;">Cliquer sur un projet / une série / un code analytique pour déployer.</span>' : ''}
+      </div>
+      <div class="table-wrapper" style="max-height:calc(100vh - 340px);overflow:auto;">
         <table class="users-table">
           <thead>
             <tr>
@@ -289,10 +415,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
             </tr>
           </thead>
           <tbody>
-            ${rows.map(r => `
-              <tr>
-                ${COLUMNS.map(c => `<td>${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
-              </tr>`).join('')}
+            ${body}
           </tbody>
         </table>
       </div>`;
@@ -348,6 +471,16 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
   }
 
   function bind() {
+    container.querySelector('#ede-group-toggle')?.addEventListener('click', () => {
+      state.grouped = !state.grouped;
+      render();
+    });
+    container.querySelectorAll('[data-toggle-key]').forEach(row => {
+      row.addEventListener('click', () => {
+        toggleExpanded(row.getAttribute('data-toggle-key'));
+        render();
+      });
+    });
     container.querySelectorAll('th[data-sort-key]').forEach(th => {
       th.addEventListener('click', () => {
         const key = th.dataset.sortKey;

@@ -131,7 +131,7 @@ export const chiffrageApi = {
   },
 
   listBudgetDetailProjects(params = {}) {
-    return this.request('/budget-details/projects?' + buildQuery(params));
+    return request('GET', '/chiffrage/budget-details/projects', null, params);
   },
 
   listBudgetDetails(params = {}) {
@@ -167,7 +167,7 @@ export const chiffrageApi = {
   },
 
   listBudgetEdeDetailProjects(params = {}) {
-    return this.request('/budget-ede-details/projects?' + buildQuery(params));
+    return request('GET', '/chiffrage/budget-ede-details/projects', null, params);
   },
 
   listBudgetEdeDetails(params = {}) {
@@ -187,7 +187,7 @@ export const chiffrageApi = {
   },
 
   listCostDetailProjects(params = {}) {
-    return this.request('/cost-details/projects?' + buildQuery(params));
+    return request('GET', '/chiffrage/cost-details/projects', null, params);
   },
 
   listCostDetails(params = {}) {

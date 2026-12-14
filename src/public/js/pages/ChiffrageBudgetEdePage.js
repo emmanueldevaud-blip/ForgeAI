@@ -129,16 +129,19 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
       '60': 'Salle du Royaume / Bâtiment',
       '61': "Salle d'assemblées",
       '70': 'Autres bâtiments',
+      '99': 'Risques',
     };
+    const s = String(serie || '').trim();
+    // Use full dimension path only when it contains area\...\subelement (real area name)
     for (const r of (rows || [])) {
       const dn = String(r.project_dimension_name || '').trim();
-      if (dn) {
+      if (dn && dn.includes('\\')) {
         const area = dn.split('\\')[0].trim();
-        if (area) return `${serie} — ${area}`;
+        if (area) return `${s} — ${area}`;
       }
     }
-    const name = map[String(serie || '').trim()];
-    return name ? `${serie} — ${name}` : `Série ${serie}`;
+    const name = map[s];
+    return name ? `${s} — ${name}` : `Série ${s}`;
   }
   function getProjectGroups(rows) {
     const byProject = new Map();

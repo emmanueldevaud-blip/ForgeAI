@@ -369,7 +369,28 @@ export function createChiffrageStandardsPage() {
         limit: state.anaLimit || 200,
         offset: state.anaOffset || 0,
       });
-      state.anaItems = res.items || [];
+      const _anaItems = res.items || [];
+      const _anaMaxAbsDelta = (item) => {
+        const comp = item?.comparison || {};
+        let max = null;
+        for (const t of Object.keys(comp)) {
+          const v = comp[t]?.delta_pct;
+          if (v === null || v === undefined || Number.isNaN(Number(v))) continue;
+          const a = Math.abs(Number(v));
+          if (max === null || a > max) max = a;
+        }
+        return max;
+      };
+      _anaItems.sort((a, b) => {
+        const da = _anaMaxAbsDelta(a);
+        const db = _anaMaxAbsDelta(b);
+        if (da === null && db === null) return (Number(b?.matched_costs_count || 0) - Number(a?.matched_costs_count || 0));
+        if (da === null) return 1;
+        if (db === null) return -1;
+        if (db !== da) return db - da;
+        return (Number(b?.matched_costs_count || 0) - Number(a?.matched_costs_count || 0));
+      });
+      state.anaItems = _anaItems;
       state.anaTotal = res.total || 0;
       state.anaTerritories = res.territories || [];
     } catch (err) {
@@ -422,7 +443,7 @@ export function createChiffrageStandardsPage() {
       <div class="alert alert-info" style="margin-bottom:12px;">
         Comparaison par article (colonnes territoire conservées). Le coût réel affiché est une <strong>moyenne</strong> des lignes coût réel PMC correspondantes (territoire projet). Les lignes sous le seuil de fiabilité sont masquées.
       </div>
-      <div class="table-wrapper">
+      <div class="table-wrapper" style="max-height:calc(100vh - 360px);overflow:auto;">
         <table class="users-table">
           <thead>
             <tr>
@@ -750,7 +771,7 @@ export function createChiffrageStandardsPage() {
       ${(!state.loading && !items.length) ? '<div class="empty-state">Aucun article. Importez le fichier de référence (onglet Articles) via “Importer / Actualiser”.</div>' : ''}
 
       ${items.length ? `
-      <div class="table-wrapper">
+      <div class="table-wrapper" style="max-height:calc(100vh - 360px);overflow:auto;">
         <table class="users-table" style="min-width:1700px;">
           <thead>
             <tr>
@@ -979,7 +1000,7 @@ export function createChiffrageStandardsPage() {
       ${(!state.catLoading && !items.length) ? '<div class="empty-state">Aucun article catalogue. Importez le fichier “Catalogue d’articles” via “Importer / Actualiser”.</div>' : ''}
 
       ${items.length ? `
-      <div class="table-wrapper">
+      <div class="table-wrapper" style="max-height:calc(100vh - 360px);overflow:auto;">
         <table class="users-table" style="min-width:1400px;">
           <thead>
             <tr>
@@ -1009,7 +1030,7 @@ export function createChiffrageStandardsPage() {
       <div class="grid grid-2" style="gap:16px;align-items:start;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));">
         <div class="card"><div class="card-body">
           <h2 style="margin-top:0;">Standards</h2>
-          <div class="table-wrapper"><table class="users-table"><thead><tr><th>Nom</th><th>Typologie</th><th>Unit?</th><th>Devise</th><th>Actif</th><th></th></tr></thead>
+          <div class="table-wrapper" style="max-height:calc(100vh - 420px);overflow:auto;"><table class="users-table"><thead><tr><th>Nom</th><th>Typologie</th><th>Unit?</th><th>Devise</th><th>Actif</th><th></th></tr></thead>
           <tbody>${(state.stdItems||[]).map(st => `<tr><td>${escapeHtml(st.name)}</td><td>${escapeHtml(st.typology)}</td><td>${escapeHtml(st.unit_code)}</td><td>${escapeHtml(st.currency_code)}</td><td>${st.is_active?'Oui':'Non'}</td><td><button class="btn btn-sm btn-secondary" data-action="open-std" data-id="${st.id}">Ouvrir</button></td></tr>`).join('') || '<tr><td colspan="6" class="text-muted">Aucun standard.</td></tr>'}</tbody></table></div>
           <hr/>
           <h3>Créer un standard</h3>
@@ -1037,7 +1058,7 @@ export function createChiffrageStandardsPage() {
         <div class="card"><div class="card-body">
           <h2 style="margin-top:0;">Détail / comparaison</h2>
           ${sel ? `<div><strong>${escapeHtml(sel.name)}</strong> ? ${escapeHtml(sel.typology)} ? ${escapeHtml(sel.unit_code)} ? ${escapeHtml(sel.currency_code)}</div>
-          <div class="table-wrapper" style="margin-top:8px;"><table class="users-table"><thead><tr><th>Code</th><th>Libell?</th><th>Montant std</th><th>Unit?</th></tr></thead><tbody>${(sel.lines||[]).map(l=>`<tr><td>${escapeHtml([l.area_code,l.element_code,l.subelement_code].filter(Boolean).join(' / ')||'-')}</td><td>${escapeHtml(l.label||'')}</td><td>${escapeHtml(fmtNum(l.amount))}</td><td>${escapeHtml(l.unit_code||'')}</td></tr>`).join('') || '<tr><td colspan="4" class="text-muted">Aucune ligne.</td></tr>'}</tbody></table></div>
+          <div class="table-wrapper" style="margin-top:8px;max-height:320px;overflow:auto;"><table class="users-table"><thead><tr><th>Code</th><th>Libell?</th><th>Montant std</th><th>Unit?</th></tr></thead><tbody>${(sel.lines||[]).map(l=>`<tr><td>${escapeHtml([l.area_code,l.element_code,l.subelement_code].filter(Boolean).join(' / ')||'-')}</td><td>${escapeHtml(l.label||'')}</td><td>${escapeHtml(fmtNum(l.amount))}</td><td>${escapeHtml(l.unit_code||'')}</td></tr>`).join('') || '<tr><td colspan="4" class="text-muted">Aucune ligne.</td></tr>'}</tbody></table></div>
           <hr/>
           <h3>Comparer ? une version</h3>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;align-items:end;">
@@ -1046,7 +1067,7 @@ export function createChiffrageStandardsPage() {
             <div><button class="btn btn-primary" id="std-compare">Comparer</button></div>
           </div>` : '<div class="empty-state">Sélectionnez un standard.</div>'}
           ${cmp ? `<div style="margin-top:12px;" class="alert ${cmp.is_comparable?'alert-info':'alert-warning'}">${cmp.is_comparable?'Comparaison calculée.':'Comparaison non comparable / partielle.'} ${escapeHtml(cmp.incomparability_reason||'')}</div>
-          <div class="table-wrapper"><table class="users-table"><thead><tr><th>Code</th><th>Libellé</th><th>Std (unité)</th><th>Attendu</th><th>Réel</th><th>Écart €</th><th>Écart %</th><th>Sévérité</th><th>Note</th></tr></thead>
+          <div class="table-wrapper" style="max-height:calc(100vh - 420px);overflow:auto;"><table class="users-table"><thead><tr><th>Code</th><th>Libellé</th><th>Std (unité)</th><th>Attendu</th><th>Réel</th><th>Écart €</th><th>Écart %</th><th>Sévérité</th><th>Note</th></tr></thead>
           <tbody>${(cmp.rows||[]).map(r=>`<tr class="${r.severity==='critical'?'row-danger':(r.severity==='warning'?'row-warning':'')}"><td>${escapeHtml([r.area_code,r.element_code,r.subelement_code].filter(Boolean).join(' / ')||'-')}</td><td>${escapeHtml(r.label||'')}</td><td>${escapeHtml(fmtNum(r.standard_amount_unit))}</td><td>${escapeHtml(fmtNum(r.expected_amount))}</td><td>${escapeHtml(fmtNum(r.actual_amount))}</td><td>${escapeHtml(fmtNum(r.delta_amount))}</td><td>${r.delta_percent==null?'-':escapeHtml(Number(r.delta_percent).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' %')}</td><td>${escapeHtml(r.severity||'N/A')}</td><td>${escapeHtml(r.note||'')}</td></tr>`).join('') || '<tr><td colspan="9" class="text-muted">Aucune ligne.</td></tr>'}</tbody></table></div>` : ''}
         </div></div>
       </div>`;

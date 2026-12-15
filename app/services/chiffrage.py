@@ -2860,12 +2860,13 @@ async def get_article_cost_analysis(
             ChiffrageCostDetail.item_name,
             ChiffrageCostDetail.quantity,
             ChiffrageCostDetail.unit_cost,
+            ChiffrageCostDetail.base_uom,
         ).where(ChiffrageCostDetail.item_code.is_not(None)).where(ChiffrageCostDetail.item_code != '')
     )).all()
 
     # index by normalized item_code -> aggregated values
     code_aggs = {}
-    for item_code, project_number, extended_cost, tx_desc, item_desc, item_name, qty_col, unit_cost_col in cost_rows:
+    for item_code, project_number, extended_cost, tx_desc, item_desc, item_name, qty_col, unit_cost_col, base_uom in cost_rows:
         norm = _norm_match_text(item_code)
         if not norm:
             continue
@@ -2891,6 +2892,7 @@ async def get_article_cost_analysis(
             'max': unit_cost,
             'sum': unit_cost,
             'qty': qty,
+            'base_uom': _norm_str(base_uom),
             'raw_cost': raw,
         }
         code_aggs.setdefault(norm, []).append(entry)
@@ -3001,22 +3003,33 @@ async def get_article_cost_analysis(
         if territory_filter:
             matched_rows = [c for c in matched_rows if (c.get('project_territory') == territory_filter) or (c.get('project_territory') is None)]
 
-        # compute per-territory averages (unit cost when quantity detected)
+        # compute per-territory averages (unit cost based on quantity + unit/base_uom)
+        def _real_stats(rows):
+            rows_qty = [c for c in rows if c.get('avg') is not None and c.get('qty') is not None and float(c.get('qty') or 0) > 0]
+            use = rows_qty if rows_qty else [c for c in rows if c.get('avg') is not None]
+            vals = [c['avg'] for c in use]
+            if not vals:
+                return None
+            units = [str(c.get('base_uom') or '').strip() for c in use if str(c.get('base_uom') or '').strip()]
+            base_uom = max(set(units), key=units.count) if units else None
+            qty_sum = sum(float(c.get('qty') or 0) for c in use if c.get('qty') is not None)
+            return {
+                'avg': sum(vals) / len(vals),
+                'min': min(vals),
+                'max': max(vals),
+                'count': len(vals),
+                'sum': sum(vals),
+                'qty_sum': qty_sum,
+                'base_uom': base_uom,
+            }
+
         real_by_territory = {}
         for terr in territories_set:
-            vals = [c['avg'] for c in matched_rows if c.get('avg') is not None and (c.get('project_territory') == terr or (not c.get('project_territory') and terr in g['by_territory']))]
-            if vals:
-                real_by_territory[terr] = {
-                    'avg': sum(vals) / len(vals),
-                    'min': min(vals),
-                    'max': max(vals),
-                    'count': len(vals),
-                    'sum': sum(vals),
-                }
-        all_vals = [c['avg'] for c in matched_rows if c.get('avg') is not None]
-        real_global = None
-        if all_vals:
-            real_global = {'avg': sum(all_vals)/len(all_vals), 'min': min(all_vals), 'max': max(all_vals), 'count': len(all_vals), 'sum': sum(all_vals)}
+            terr_rows = [c for c in matched_rows if (c.get('project_territory') == terr or (not c.get('project_territory') and terr in g['by_territory']))]
+            st = _real_stats(terr_rows)
+            if st:
+                real_by_territory[terr] = st
+        real_global = _real_stats(matched_rows)
 
         best_match_score = max([c['match_score'] for c in matched_rows], default=0)
         match_status = 'matched' if matched_rows else 'unmatched'

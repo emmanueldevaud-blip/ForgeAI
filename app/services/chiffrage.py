@@ -2881,6 +2881,11 @@ async def get_article_cost_analysis(
             unit_cost = raw / qty
         else:
             unit_cost = raw
+        # Analyse article: exclure les lignes avec montant n?gatif (avoirs/retours)
+        if unit_cost is not None and unit_cost < 0:
+            continue
+        if raw is not None and raw < 0:
+            continue
         entry = {
             'item_code': item_code,
             'project_number': project_number,

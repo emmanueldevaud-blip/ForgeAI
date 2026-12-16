@@ -2812,7 +2812,7 @@ async def get_article_cost_analysis(
     territory: str | None = None,
     supplier: str | None = None,
     min_score: int = 50,
-    reference: str = 'catalogue',  # catalogue | article_cost
+    reference: str = 'article_cost',  # article_cost (priorit?) | catalogue (fallback)
     include_unmatched: bool = False,
     limit: int = 200,
     offset: int = 0,

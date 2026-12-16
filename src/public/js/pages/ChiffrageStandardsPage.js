@@ -72,7 +72,7 @@ export function createChiffrageStandardsPage() {
     anaTerritory: '',
     anaSupplier: '',
     anaMinScore: 50,
-    anaReference: 'catalogue',
+    anaReference: 'article_cost',
     anaIncludeUnmatched: false,
     anaItems: [],
     anaTerritories: [],
@@ -364,7 +364,7 @@ export function createChiffrageStandardsPage() {
         territory: state.anaTerritory || undefined,
         supplier: state.anaSupplier || undefined,
         min_score: Number(state.anaMinScore ?? 50),
-        reference: state.anaReference || 'catalogue',
+        reference: state.anaReference || 'article_cost',
         include_unmatched: !!state.anaIncludeUnmatched,
         limit: state.anaLimit || 200,
         offset: state.anaOffset || 0,
@@ -1152,9 +1152,9 @@ export function createChiffrageStandardsPage() {
           <input id="stdana-minscore" type="number" min="0" max="100" class="form-input" value="${Number(state.anaMinScore ?? 50)}" style="width:78px;margin-left:4px;">
         </label>
         <select id="stdana-reference" class="form-input" style="width:150px;min-width:130px;flex:0 0 150px;">
-          <option value="catalogue" ${state.anaReference === 'catalogue' ? 'selected' : ''}>Réf: Catalogue</option>
-          <option value="article_cost" ${state.anaReference === 'article_cost' ? 'selected' : ''}>Réf: Article Cost</option>
-        </select>
+              <option value="article_cost" ${state.anaReference === 'article_cost' ? 'selected' : ''}>Réf: Article Cost</option>
+              <option value="catalogue" ${state.anaReference === 'catalogue' ? 'selected' : ''}>Réf: Catalogue</option>
+            </select>
         <label style="font-size:12px;white-space:nowrap;display:flex;align-items:center;gap:4px;">
           <input id="stdana-unmatched" type="checkbox" ${state.anaIncludeUnmatched ? 'checked' : ''}> Inclure sans match
         </label>

@@ -544,7 +544,7 @@ async def get_article_cost_analysis(
     territory: str | None = None,
     supplier: str | None = None,
     min_score: int = Query(default=50, ge=0, le=100),
-    reference: str = Query(default="catalogue"),
+    reference: str = Query(default="article_cost"),
     include_unmatched: bool = False,
     limit: int = Query(default=200, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),

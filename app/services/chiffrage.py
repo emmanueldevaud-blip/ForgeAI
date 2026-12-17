@@ -20,6 +20,7 @@ from app.models.chiffrage import (
     ChiffrageBudgetEdeDetail,
     ChiffrageStandardArticleCost,
     ChiffrageCatalogueArticle,
+    ChiffrageArticleUnitConversion,
     ChiffrageCostDetail,
 )
 from app.schemas.chiffrage import BudgetCreate, BudgetUpdate, ProjectCreate, ProjectUpdate
@@ -2805,27 +2806,82 @@ def _best_cost_match(cost: dict, cat: dict) -> tuple[int, str]:
 
 
 
+def _norm_unit_token(unit: str | None) -> str:
+    u = (unit or '').strip().lower()
+    for a, b in [('?','e'),('?','e'),('?','e'),('?','a'),('?','i'),('?','o'),('?','u')]:
+        u = u.replace(a, b)
+    return u
+
+
+def _unit_family(unit: str | None) -> str | None:
+    u = _norm_unit_token(unit)
+    if not u:
+        return None
+    piece = {'u','unite','unit','ea','pc','pcs','piece','pieces','pce','each','unites'}
+    if u in piece:
+        return 'piece'
+    if u in {'centaine','cent.','cent','c100'}:
+        return 'centaine'
+    if u in {'dizaine','diz'}:
+        return 'dizaine'
+    if u in {'m','ml','metre','metres','lm'}:
+        return 'm'
+    if u in {'m2','m?'}:
+        return 'm2'
+    if u in {'m3','m?'}:
+        return 'm3'
+    if u in {'kg','kilogramme','kilogrammes'}:
+        return 'kg'
+    if u in {'l','litre','litres'}:
+        return 'l'
+    if u in {'bx','boite','box','carton','cart','cart.','crt'}:
+        return 'box'
+    if u in {'sac','sachet'}:
+        return 'bag'
+    if u in {'rl','rouleau'}:
+        return 'roll'
+    if u in {'paq','paq.','paquet','pack','pk'}:
+        return 'pack'
+    if u in {'pot'}:
+        return 'pot'
+    if u in {'bidon','can'}:
+        return 'can'
+    if u in {'seau','bkt'}:
+        return 'bucket'
+    if u in {'pann.','panneau','panneaux'}:
+        return 'panel'
+    if u in {'lot','set'}:
+        return 'lot'
+    return u
+
+
 def _unit_pack_factor(unit: str | None, text: str | None = None) -> float | None:
     """Return number of base pieces per unit when safely detectable."""
-    u = (unit or '').strip().lower().replace('?', 'e').replace('?', 'e').replace('?', 'i')
-    piece = {'u', 'unite', 'unit', 'ea', 'pc', 'pcs', 'piece', 'pieces', 'pce', 'each'}
+    u = _norm_unit_token(unit)
+    piece = {'u', 'unite', 'unit', 'ea', 'pc', 'pcs', 'piece', 'pieces', 'pce', 'each', 'unites'}
     if u in piece:
         return 1.0
-    if u in {'centaine', 'cent.', 'cent', 'c100', '100'}:
+    if u in {'centaine', 'cent.', 'cent', 'c100'}:
         return 100.0
-    if u in {'dizaine', 'diz', '10'}:
+    if u in {'dizaine', 'diz'}:
         return 10.0
-    if u in {'mille', '1000'}:
+    if u in {'mille'}:
         return 1000.0
     txt = (text or '')
-    # explicit "boite/sachet/... de 100 [pcs]" / "box of 100"
-    m = re.search(r"(?:boite|box|carton|sachet|paquet|pack|lot|sac|rouleau|rl|paq\.?|pk|bx)\s*(?:de\s+|of\s+)?(\d{1,5})\s*(?:pcs|pc|pieces|piece|u\b|unites|units|dalles|tiles)?", txt, re.IGNORECASE)
+    # explicit "boite/sachet/... de 100 [pcs]" / "box of 100" / "100 pcs/boite"
+    m = re.search(r"(?:boite|box|carton|sachet|paquet|pack|lot|sac|rouleau|rl|paq\.?|pk|bx|seau|pot|bidon|can)\s*(?:de\s+|of\s+)?(\d{1,5})\s*(?:pcs|pc|pieces|piece|u\b|unites|units|dalles|tiles|ml|m2|m3|kg|l)?\b", txt, re.IGNORECASE)
     if m:
         n = int(m.group(1))
         if 1 < n <= 100000:
             return float(n)
+    # "12 dalles/boite" / "12 pcs/box"
+    m1b = re.search(r"(\d{1,5})\s*(?:pcs|pc|pieces|piece|unites|units|dalles|tiles)\s*/\s*(?:boite|box|bx|carton|sachet|paq|pack|rl|rouleau|sac|seau|pot|bidon)", txt, re.IGNORECASE)
+    if m1b:
+        n = int(m1b.group(1))
+        if 1 < n <= 100000:
+            return float(n)
     # "100 PCS" in text when unit is a packaging unit
-    pack_units = {'bx', 'boite', 'box', 'cart', 'cart.', 'carton', 'sachet', 'sac', 'paq', 'paq.', 'paquet', 'pack', 'pk', 'lot', 'set', 'rl', 'rouleau', 'crt', 'bkt', 'pann.'}
+    pack_units = {'bx', 'boite', 'box', 'cart', 'cart.', 'carton', 'sachet', 'sac', 'paq', 'paq.', 'paquet', 'pack', 'pk', 'lot', 'set', 'rl', 'rouleau', 'crt', 'bkt', 'pann.', 'pot', 'bidon', 'can', 'seau'}
     if u in pack_units:
         m2 = re.search(r"(\d{1,5})\s*(?:pcs|pc|pieces|piece|unites|units|dalles|tiles)\b", txt, re.IGNORECASE)
         if m2:
@@ -2833,6 +2889,13 @@ def _unit_pack_factor(unit: str | None, text: str | None = None) -> float | None
             if 1 < n <= 100000:
                 return float(n)
     return None
+
+
+def _units_equivalent(u1: str | None, u2: str | None) -> bool:
+    f1, f2 = _unit_family(u1), _unit_family(u2)
+    if not f1 or not f2:
+        return False
+    return f1 == f2
 
 
 def _unit_display(unit: str | None) -> str | None:
@@ -3007,6 +3070,38 @@ async def get_article_cost_analysis(
         if a.code:
             ac_by_code[_norm_match_text(a.code)] = d
 
+    # Unit conversion mappings (C): manual/auto overrides
+    conv_rows = (await db.execute(select(ChiffrageArticleUnitConversion).where(ChiffrageArticleUnitConversion.is_active == True))).scalars().all()  # noqa: E712
+    conv_by_hub = {}
+    conv_by_std = {}
+    for cr in conv_rows:
+        if cr.code_hub:
+            conv_by_hub.setdefault(_norm_match_text(cr.code_hub), []).append(cr)
+        if cr.code_std:
+            conv_by_std.setdefault(_norm_match_text(cr.code_std), []).append(cr)
+
+    def _find_unit_conversion(code_hub: str | None, code_std: str | None, real_unit: str | None, ref_unit: str | None):
+        candidates = []
+        if code_hub:
+            candidates.extend(conv_by_hub.get(_norm_match_text(code_hub), []))
+        if code_std:
+            candidates.extend(conv_by_std.get(_norm_match_text(code_std), []))
+        if not candidates:
+            return None
+        ru = _norm_unit_token(real_unit)
+        fu = _norm_unit_token(ref_unit)
+        # prefer exact unit match
+        for c in candidates:
+            if _norm_unit_token(c.real_unit) == ru and _norm_unit_token(c.ref_unit) == fu:
+                return c
+        # fallback: code match only (single mapping)
+        if len(candidates) == 1:
+            return candidates[0]
+        for c in candidates:
+            if not c.real_unit and not c.ref_unit:
+                return c
+        return None
+
     result_items = []
     territory_filter = _norm_territory_label(territory) if territory else None
 
@@ -3134,11 +3229,35 @@ async def get_article_cost_analysis(
             avg_cmp = avg
             conversion_applied = False
             conversion_note = None
+            unit_status = 'ok'
             if avg is not None and ref_factor_used is not None and real_factor is not None and real_factor != 0:
-                avg_cmp = avg * (ref_factor_used / real_factor)
-                if abs((ref_factor_used / real_factor) - 1.0) > 0.0001:
+                ratio = ref_factor_used / real_factor
+                avg_cmp = avg * ratio
+                if abs(ratio - 1.0) > 0.0001:
                     conversion_applied = True
-                    conversion_note = f"Conversion unit?: r?el {real_uom or '?'} (x{real_factor:g}/pi?ce) -> r?f {ref_unit_used or '?'} (x{ref_factor_used:g}/pi?ce)"
+                    conversion_note = f"Conversion unit?: r?el {real_uom or '?'} (x{real_factor:g}) -> r?f {ref_unit_used or '?'} (x{ref_factor_used:g})"
+                    unit_status = 'converted'
+                else:
+                    unit_status = 'equivalent'
+            else:
+                if real_uom and ref_unit_used and _units_equivalent(real_uom, ref_unit_used):
+                    unit_status = 'equivalent'
+                elif real_uom and ref_unit_used and not _units_equivalent(real_uom, ref_unit_used):
+                    unit_status = 'mismatch_unknown_factor'
+                elif not real_uom or not ref_unit_used:
+                    unit_status = 'unknown'
+
+            # C: manual/auto mapping override when auto factor not safely detected
+            if avg is not None and unit_status in ('mismatch_unknown_factor', 'unknown'):
+                conv = _find_unit_conversion(g.get('code_hub'), g.get('code_std'), real_uom, ref_unit_used)
+                if conv and conv.factor_real_to_ref is not None:
+                    factor = float(conv.factor_real_to_ref)
+                    if factor > 0:
+                        avg_cmp = avg * factor
+                        conversion_applied = True
+                        conversion_note = f"Conversion mapping ({conv.source}): x{factor:g} ({real_uom or '?' } -> {ref_unit_used or '?'})"
+                        unit_status = 'converted_mapping'
+
             delta = (avg_cmp - ref_price) if (avg_cmp is not None and ref_price is not None) else None
             pct = ((delta / ref_price) * 100) if (delta is not None and ref_price) else None
             comparison[terr] = {
@@ -3154,6 +3273,7 @@ async def get_article_cost_analysis(
                 'real_unit': real_uom,
                 'conversion_applied': conversion_applied,
                 'conversion_note': conversion_note,
+                'unit_status': unit_status,
             }
 
         def _sort_dt(row):
@@ -3229,3 +3349,48 @@ async def get_article_cost_analysis(
         'min_score': min_score,
         'reference': reference,
     }
+
+
+# --- Article unit conversions (C) ---
+
+async def list_article_unit_conversions(db: AsyncSession, *, q: str | None = None, active_only: bool = False) -> list[ChiffrageArticleUnitConversion]:
+    stmt = select(ChiffrageArticleUnitConversion)
+    if active_only:
+        stmt = stmt.where(ChiffrageArticleUnitConversion.is_active == True)  # noqa: E712
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(
+            ChiffrageArticleUnitConversion.code_hub.ilike(like),
+            ChiffrageArticleUnitConversion.code_std.ilike(like),
+            ChiffrageArticleUnitConversion.label.ilike(like),
+            ChiffrageArticleUnitConversion.note.ilike(like),
+        ))
+    stmt = stmt.order_by(ChiffrageArticleUnitConversion.updated_at.desc(), ChiffrageArticleUnitConversion.id.desc()).limit(500)
+    return (await db.execute(stmt)).scalars().all()
+
+
+async def create_article_unit_conversion(db: AsyncSession, *, payload: dict, actor_user_id: int | None = None) -> ChiffrageArticleUnitConversion:
+    row = ChiffrageArticleUnitConversion(
+        code_hub=(payload.get('code_hub') or None),
+        code_std=(payload.get('code_std') or None),
+        label=(payload.get('label') or None),
+        real_unit=(payload.get('real_unit') or None),
+        ref_unit=(payload.get('ref_unit') or None),
+        factor_real_to_ref=payload.get('factor_real_to_ref'),
+        note=(payload.get('note') or None),
+        is_active=bool(payload.get('is_active', True)),
+        source=(payload.get('source') or 'manual'),
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+async def delete_article_unit_conversion(db: AsyncSession, *, conv_id: int) -> bool:
+    row = await db.get(ChiffrageArticleUnitConversion, conv_id)
+    if not row:
+        return False
+    await db.delete(row)
+    await db.commit()
+    return True

@@ -585,3 +585,23 @@ class ChiffrageCatalogueArticle(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
+
+
+class ChiffrageArticleUnitConversion(Base):
+    """Mapping manuel/auto des conversions d'unit?s de vente pour l'analyse article."""
+
+    __tablename__ = "chiffrage_article_unit_conversions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code_hub: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    code_std: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    label: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    real_unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    ref_unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # multiplier: prix_r?el_converti = prix_r?el_unitaire * factor_real_to_ref
+    factor_real_to_ref: Mapped[Decimal] = mapped_column(Numeric(16, 6), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="1")
+    source: Mapped[str] = mapped_column(String(30), nullable=False, default="manual", server_default="manual")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

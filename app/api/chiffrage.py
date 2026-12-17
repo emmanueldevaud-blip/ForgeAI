@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_active_user, require_module_enabled, require_permission
 from app.db.session import get_db
 from app.schemas.chiffrage import (
+    ArticleUnitConversionCreate,
+    ArticleUnitConversionResponse,
     BudgetCreate,
     BudgetListResponse,
     BudgetResponse,
@@ -1382,3 +1384,39 @@ async def apply_import_catalogue_articles(
         raise HTTPException(status_code=400, detail="Fichier vide")
     return await svc.apply_import_catalogue_articles(db, file_bytes=content, source_file=file.filename or "catalogue.xlsx", actor_user_id=current_user.id)
 
+
+
+@router.get("/unit-conversions", response_model=list[ArticleUnitConversionResponse])
+async def list_article_unit_conversions(
+    q: str | None = Query(default=None),
+    active_only: bool = Query(default=False),
+    current_user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    _require_chiffrage_read(current_user)
+    rows = await svc.list_article_unit_conversions(db, q=q, active_only=active_only)
+    return rows
+
+
+@router.post("/unit-conversions", response_model=ArticleUnitConversionResponse)
+async def create_article_unit_conversion(
+    payload: ArticleUnitConversionCreate,
+    current_user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    _require_chiffrage_write(current_user)
+    row = await svc.create_article_unit_conversion(db, payload=payload.model_dump(), actor_user_id=getattr(current_user, 'id', None))
+    return row
+
+
+@router.delete("/unit-conversions/{conv_id}")
+async def delete_article_unit_conversion(
+    conv_id: int,
+    current_user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    _require_chiffrage_write(current_user)
+    ok = await svc.delete_article_unit_conversion(db, conv_id=conv_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Conversion introuvable")
+    return {"ok": True}

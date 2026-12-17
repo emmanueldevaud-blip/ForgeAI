@@ -604,3 +604,32 @@ class CatalogueArticleImportPreviewResponse(BaseModel):
     territories: list[str] = []
     suppliers: list[str] = []
     sample_rows: list[dict] = []
+
+
+class ArticleUnitConversionCreate(BaseModel):
+    code_hub: str | None = None
+    code_std: str | None = None
+    label: str | None = None
+    real_unit: str | None = None
+    ref_unit: str | None = None
+    factor_real_to_ref: float
+    note: str | None = None
+    is_active: bool = True
+    source: str = "manual"
+
+
+class ArticleUnitConversionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code_hub: str | None = None
+    code_std: str | None = None
+    label: str | None = None
+    real_unit: str | None = None
+    ref_unit: str | None = None
+    factor_real_to_ref: float
+    note: str | None = None
+    is_active: bool
+    source: str
+    created_at: datetime
+    updated_at: datetime

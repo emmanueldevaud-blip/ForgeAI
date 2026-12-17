@@ -479,8 +479,8 @@ export function createChiffrageStandardsPage() {
                     const refLabel = (c.article_cost_price !== null && c.article_cost_price !== undefined) ? 'AC' : ((c.catalogue_price !== null && c.catalogue_price !== undefined) ? 'Cat' : '');
                     const refUnit = c.reference_unit ? `/${escapeHtml(c.reference_unit)}` : '';
                     const realUnit = c.real_unit ? `/${escapeHtml(c.real_unit)}` : '';
-                    const conv = c.conversion_applied ? `<div class="text-muted" style="font-size:10px;color:#0f766e;">conv.</div>` : '';
-                    const unitWarn = (!c.conversion_applied && c.real_unit && c.reference_unit && norm(c.real_unit) !== norm(c.reference_unit)) ? `<div style="font-size:10px;color:#b45309;">unit?</div>` : '';
+                    const conv = c.conversion_applied ? `<div class="text-muted" style="font-size:10px;color:#0f766e;" title="${escapeHtml(c.conversion_note || 'Conversion appliqu?e')}">conv.</div>` : '';
+                    const unitWarn = (c.unit_status === 'mismatch_unknown_factor') ? `<div style="font-size:10px;color:#b45309;" title="Unit?s diff?rentes, facteur de conversion non d?tect?">unit? ?</div>` : '';
                     return `
                       <td style="white-space:nowrap;">${fmtMoney(ref)}${refLabel ? `<div class="text-muted" style="font-size:10px;">${refLabel}${refUnit}</div>` : (refUnit ? `<div class="text-muted" style="font-size:10px;">${refUnit.slice(1)}</div>` : '')}</td>
                       <td style="white-space:nowrap;">${avg !== null && avg !== undefined ? `<strong>${fmtMoney(avg)}</strong><div class="text-muted" style="font-size:10px;">n=${c.real_count||0}${realUnit}</div>${conv}${unitWarn}` : '-'}</td>
@@ -502,8 +502,9 @@ export function createChiffrageStandardsPage() {
                       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;">
                         ${Object.entries(r.comparison || {}).map(([terr, c]) => {
                           const conv = c.conversion_applied ? ` <span style="color:#0f766e;">(${escapeHtml(c.conversion_note || 'conversion appliqu?e')})</span>` : '';
-                          const warn = (!c.conversion_applied && c.real_unit && c.reference_unit && norm(c.real_unit) !== norm(c.reference_unit)) ? ` <span style="color:#b45309;">(unit?s diff?rentes: r?el ${escapeHtml(c.real_unit)} / r?f ${escapeHtml(c.reference_unit)} - conversion non certaine)</span>` : '';
-                          return `<div><strong>${escapeHtml(terr)}:</strong> r?f ${escapeHtml(c.reference_unit || '-')} ? r?el ${escapeHtml(c.real_unit || '-')} ${conv}${warn}</div>`;
+                          const warn = (c.unit_status === 'mismatch_unknown_factor') ? ` <span style="color:#b45309;">(unit?s diff?rentes: r?el ${escapeHtml(c.real_unit || '-')} / r?f ${escapeHtml(c.reference_unit || '-')} - facteur inconnu)</span>` : '';
+                          const eq = (c.unit_status === 'equivalent' && c.real_unit && c.reference_unit && norm(c.real_unit) !== norm(c.reference_unit)) ? ` <span class="text-muted">(unit?s ?quivalentes)</span>` : '';
+                          return `<div><strong>${escapeHtml(terr)}:</strong> r?f ${escapeHtml(c.reference_unit || '-')} ? r?el ${escapeHtml(c.real_unit || '-')} ${conv}${warn}${eq}</div>`;
                         }).join('')}
                       </div>
                       <div style="margin-bottom:6px;"><strong>Lignes co?t r?el rapproch?es (?chantillon, 2 derni?res ann?es)</strong></div>

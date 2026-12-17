@@ -2,7 +2,7 @@ from pathlib import Path
 import hashlib
 import math
 from decimal import Decimal
-from datetime import datetime, date
+from datetime import datetime, date, timedelta, timezone
 from fastapi import UploadFile
 from openpyxl import load_workbook
 from sqlalchemy import and_, func, or_, select
@@ -2861,12 +2861,13 @@ async def get_article_cost_analysis(
             ChiffrageCostDetail.quantity,
             ChiffrageCostDetail.unit_cost,
             ChiffrageCostDetail.base_uom,
+            ChiffrageCostDetail.document_date,
         ).where(ChiffrageCostDetail.item_code.is_not(None)).where(ChiffrageCostDetail.item_code != '')
     )).all()
 
     # index by normalized item_code -> aggregated values
     code_aggs = {}
-    for item_code, project_number, extended_cost, tx_desc, item_desc, item_name, qty_col, unit_cost_col, base_uom in cost_rows:
+    for item_code, project_number, extended_cost, tx_desc, item_desc, item_name, qty_col, unit_cost_col, base_uom, document_date in cost_rows:
         norm = _norm_match_text(item_code)
         if not norm:
             continue
@@ -2899,6 +2900,7 @@ async def get_article_cost_analysis(
             'qty': qty,
             'base_uom': _norm_str(base_uom),
             'raw_cost': raw,
+            'document_date': document_date,
         }
         code_aggs.setdefault(norm, []).append(entry)
 
@@ -3008,6 +3010,21 @@ async def get_article_cost_analysis(
         if territory_filter:
             matched_rows = [c for c in matched_rows if (c.get('project_territory') == territory_filter) or (c.get('project_territory') is None)]
 
+        # Co?t r?el moyen: ne prendre que les 2 derni?res ann?es (pas au-del?)
+        cutoff_dt = datetime.now(timezone.utc) - timedelta(days=730)
+        def _is_recent_cost(row):
+            dt = row.get('document_date')
+            if dt is None:
+                return False
+            if isinstance(dt, datetime):
+                d = dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+            elif isinstance(dt, date):
+                d = datetime(dt.year, dt.month, dt.day, tzinfo=timezone.utc)
+            else:
+                return False
+            return d >= cutoff_dt
+        matched_rows = [c for c in matched_rows if _is_recent_cost(c)]
+
         # compute per-territory averages (unit cost based on quantity + unit/base_uom)
         def _real_stats(rows):
             rows_qty = [c for c in rows if c.get('avg') is not None and c.get('qty') is not None and float(c.get('qty') or 0) > 0]
@@ -3070,11 +3087,25 @@ async def get_article_cost_analysis(
                 'reference_price': ref_price,
             }
 
+        def _sort_dt(row):
+            dt = row.get('document_date')
+            if isinstance(dt, datetime):
+                return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+            if isinstance(dt, date):
+                return datetime(dt.year, dt.month, dt.day, tzinfo=timezone.utc)
+            return datetime.min.replace(tzinfo=timezone.utc)
         top_matches = []
-        for c in sorted(matched_rows, key=lambda x: (-x.get('match_score',0), -(abs(x.get('avg') or 0))))[:10]:
+        for c in sorted(matched_rows, key=lambda x: (_sort_dt(x), x.get('match_score', 0), abs(x.get('avg') or 0)), reverse=True)[:10]:
             qty = c.get('qty')
             raw = c.get('raw_cost')
-            desc = f"Coût unitaire" + (f" (={raw:g} / {qty:g})" if qty and raw is not None else " (quantité non détectée)")
+            desc = f"Co?t unitaire" + (f" (={raw:g} / {qty:g})" if qty and raw is not None else " (quantit? non d?tect?e)")
+            dt = c.get('document_date')
+            if isinstance(dt, datetime):
+                dt_str = dt.date().isoformat()
+            elif isinstance(dt, date):
+                dt_str = dt.isoformat()
+            else:
+                dt_str = None
             top_matches.append({
                 'match_score': c.get('match_score'),
                 'match_reason': c.get('match_reason'),
@@ -3085,7 +3116,7 @@ async def get_article_cost_analysis(
                 'item_name': c.get('item_name'),
                 'transaction_description': desc,
                 'extended_cost': c.get('avg'),
-                'document_date': None,
+                'document_date': dt_str,
             })
 
         result_items.append({

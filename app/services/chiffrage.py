@@ -2867,6 +2867,9 @@ def _unit_pack_factor(unit: str | None, text: str | None = None) -> float | None
         return 10.0
     if u in {'mille'}:
         return 1000.0
+    # Do not treat measurement units (kg/l/m...) as piece-packaging units.
+    if _unit_family(unit) in {'kg', 'l', 'm', 'm2', 'm3'}:
+        return None
     txt = (text or '')
     # explicit "boite/sachet/... de 100 [pcs]" / "box of 100" / "100 pcs/boite"
     m = re.search(r"(?:boite|box|carton|sachet|paquet|pack|lot|sac|rouleau|rl|paq\.?|pk|bx|seau|pot|bidon|can)\s*(?:de\s+|of\s+)?(\d{1,5})\s*(?:pcs|pc|pieces|piece|u\b|unites|units|dalles|tiles|ml|m2|m3|kg|l)?\b", txt, re.IGNORECASE)

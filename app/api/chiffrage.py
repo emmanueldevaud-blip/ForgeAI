@@ -1390,7 +1390,7 @@ async def apply_import_catalogue_articles(
 async def list_article_unit_conversions(
     q: str | None = Query(default=None),
     active_only: bool = Query(default=False),
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
     _require_chiffrage_read(current_user)
@@ -1401,7 +1401,7 @@ async def list_article_unit_conversions(
 @router.post("/unit-conversions", response_model=ArticleUnitConversionResponse)
 async def create_article_unit_conversion(
     payload: ArticleUnitConversionCreate,
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
     _require_chiffrage_write(current_user)
@@ -1412,7 +1412,7 @@ async def create_article_unit_conversion(
 @router.delete("/unit-conversions/{conv_id}")
 async def delete_article_unit_conversion(
     conv_id: int,
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
     _require_chiffrage_write(current_user)

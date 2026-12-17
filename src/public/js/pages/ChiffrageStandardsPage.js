@@ -357,6 +357,10 @@ export function createChiffrageStandardsPage() {
     state.anaLoading = true;
     state.anaError = null;
     try { render(); } catch (_) {}
+    // S'assurer que les filtres cat?gories/territoires/fournisseurs sont disponibles
+    if (!(state.catCategories || []).length || !(state.catTerritories || []).length) {
+      loadCatalogueFiltersOnce().catch(() => {});
+    }
     try {
       const res = await chiffrageApi.getArticleCostAnalysis({
         q: state.anaQ || undefined,
@@ -441,20 +445,20 @@ export function createChiffrageStandardsPage() {
 
     return `
       <div class="alert alert-info" style="margin-bottom:12px;">
-        Comparaison par article (colonnes territoire conservées). Le coût réel affiché est une <strong>moyenne</strong> des lignes coût réel PMC correspondantes (territoire projet). Les lignes sous le seuil de fiabilité sont masquées.
+        Comparaison par article. Le co?t r?el affich? est une <strong>moyenne</strong> des lignes co?t r?el PMC correspondantes. R?f?rence ?cart : Article Cost en priorit?, sinon Catalogue.
       </div>
       <div class="table-wrapper" style="max-height:calc(100vh - 360px);overflow:auto;">
-        <table class="users-table">
+        <table class="users-table" style="font-size:12px;table-layout:auto;width:100%;">
           <thead>
             <tr>
-              <th>Code STD</th>
-              <th>Code HuB</th>
-              <th>Désignation</th>
-              <th>Catégorie</th>
-              ${showTerritories.map(t => `<th>${escapeHtml(t)} catalogue</th><th>${escapeHtml(t)} article cost</th><th>${escapeHtml(t)} coût réel moy.</th><th>${escapeHtml(t)} Écart</th>`).join('')}
-              <th>Fiabilit?</th>
-              <th>Nb coûts réels</th>
-              <th>Détail</th>
+              <th style="white-space:nowrap;">Code STD</th>
+              <th style="white-space:nowrap;">Code HuB</th>
+              <th style="min-width:140px;">D?signation</th>
+              <th>Cat.</th>
+              ${showTerritories.map(t => `<th style="white-space:nowrap;">${escapeHtml(t)}<br><span class="text-muted" style="font-weight:400;">r?f.</span></th><th style="white-space:nowrap;">${escapeHtml(t)}<br><span class="text-muted" style="font-weight:400;">r?el moy.</span></th><th style="white-space:nowrap;">${escapeHtml(t)}<br><span class="text-muted" style="font-weight:400;">?cart</span></th>`).join('')}
+              <th>Fiab.</th>
+              <th>Nb</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -463,27 +467,27 @@ export function createChiffrageStandardsPage() {
               const comp = r.comparison || {};
               return `
                 <tr>
-                  <td>${escapeHtml(r.code_std || '-')}</td>
-                  <td>${escapeHtml(r.code_hub || '-')}</td>
-                  <td title="${escapeHtml(r.title || '')}">${escapeHtml(r.title || '-')}</td>
-                  <td>${escapeHtml(r.category || '-')}</td>
+                  <td style="white-space:nowrap;">${escapeHtml(r.code_std || '-')}</td>
+                  <td style="white-space:nowrap;">${escapeHtml(r.code_hub || '-')}</td>
+                  <td title="${escapeHtml(r.title || '')}" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(r.title || '-')}</td>
+                  <td style="white-space:nowrap;">${escapeHtml(r.category || '-')}</td>
                   ${showTerritories.map(t => {
                     const c = comp[t] || {};
                     const avg = c.real_avg;
                     const ref = c.reference_price;
                     const deltaPct = c.delta_pct;
+                    const refLabel = (c.article_cost_price !== null && c.article_cost_price !== undefined) ? 'AC' : ((c.catalogue_price !== null && c.catalogue_price !== undefined) ? 'Cat' : '');
                     return `
-                      <td>${fmtMoney(c.catalogue_price)}</td>
-                      <td>${fmtMoney(c.article_cost_price)}</td>
-                      <td>${avg !== null && avg !== undefined ? `<strong>${fmtMoney(avg)}</strong><div class="text-muted" style="font-size:11px;">n=${c.real_count||0}</div>` : '-'}</td>
-                      <td>${deltaBadge(deltaPct)}${(c.delta !== null && c.delta !== undefined) ? `<div class="text-muted" style="font-size:11px;">${fmtMoney(c.delta)} ?</div>` : ''}</td>`;
+                      <td style="white-space:nowrap;">${fmtMoney(ref)}${refLabel ? `<div class="text-muted" style="font-size:10px;">${refLabel}</div>` : ''}</td>
+                      <td style="white-space:nowrap;">${avg !== null && avg !== undefined ? `<strong>${fmtMoney(avg)}</strong><div class="text-muted" style="font-size:10px;">n=${c.real_count||0}</div>` : '-'}</td>
+                      <td style="white-space:nowrap;">${deltaBadge(deltaPct)}${(c.delta !== null && c.delta !== undefined) ? `<div class="text-muted" style="font-size:10px;">${fmtMoney(c.delta)} ?</div>` : ''}</td>`;
                   }).join('')}
                   <td>${scoreBadge(r.best_match_score || 0)}</td>
-                  <td>${r.matched_costs_count || 0}</td>
+                  <td style="text-align:center;">${r.matched_costs_count || 0}</td>
                   <td><button class="btn btn-secondary btn-sm" data-ana-toggle="${escapeHtml(detailId)}">Voir</button></td>
                 </tr>
                 <tr id="${escapeHtml(detailId)}" style="display:none;background:var(--color-bg-secondary,#f8fafc);">
-                  <td colspan="${5 + (showTerritories.length * 4) + 3}">
+                  <td colspan="${5 + (showTerritories.length * 3) + 3}">
                     <div style="padding:8px 4px;">
                       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
                         <div><strong>Référence utilisée:</strong> ${escapeHtml(state.anaReference === 'article_cost' ? 'Article Cost' : 'Catalogue')}</div>
@@ -570,8 +574,13 @@ export function createChiffrageStandardsPage() {
         try {
           if (tab === 'articles' && !state.items.length && !state.loading) await loadArticles();
           if (tab === 'catalogue' && !state.catItems.length && !state.catLoading) { await loadCatalogue(); await loadCatalogueFiltersOnce(); }
-          if (tab === 'analyse' && !state.anaItems.length) {
-            await loadArticleAnalysis();
+          if (tab === 'analyse') {
+            if (!(state.catCategories || []).length || !(state.catTerritories || []).length) {
+              loadCatalogueFiltersOnce(); // charge les listes filtres (cat?gories/territoires/fournisseurs) sans bloquer l'analyse
+            }
+            if (!state.anaItems.length) {
+              await loadArticleAnalysis();
+            }
           }
           if (tab === 'referentiels' && !state.stdItems.length) { await loadStandards(); await loadProjects(); render(); }
         } catch (e) {

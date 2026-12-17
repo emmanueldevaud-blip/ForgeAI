@@ -477,9 +477,13 @@ export function createChiffrageStandardsPage() {
                     const ref = c.reference_price;
                     const deltaPct = c.delta_pct;
                     const refLabel = (c.article_cost_price !== null && c.article_cost_price !== undefined) ? 'AC' : ((c.catalogue_price !== null && c.catalogue_price !== undefined) ? 'Cat' : '');
+                    const refUnit = c.reference_unit ? `/${escapeHtml(c.reference_unit)}` : '';
+                    const realUnit = c.real_unit ? `/${escapeHtml(c.real_unit)}` : '';
+                    const conv = c.conversion_applied ? `<div class="text-muted" style="font-size:10px;color:#0f766e;">conv.</div>` : '';
+                    const unitWarn = (!c.conversion_applied && c.real_unit && c.reference_unit && norm(c.real_unit) !== norm(c.reference_unit)) ? `<div style="font-size:10px;color:#b45309;">unit?</div>` : '';
                     return `
-                      <td style="white-space:nowrap;">${fmtMoney(ref)}${refLabel ? `<div class="text-muted" style="font-size:10px;">${refLabel}</div>` : ''}</td>
-                      <td style="white-space:nowrap;">${avg !== null && avg !== undefined ? `<strong>${fmtMoney(avg)}</strong><div class="text-muted" style="font-size:10px;">n=${c.real_count||0}</div>` : '-'}</td>
+                      <td style="white-space:nowrap;">${fmtMoney(ref)}${refLabel ? `<div class="text-muted" style="font-size:10px;">${refLabel}${refUnit}</div>` : (refUnit ? `<div class="text-muted" style="font-size:10px;">${refUnit.slice(1)}</div>` : '')}</td>
+                      <td style="white-space:nowrap;">${avg !== null && avg !== undefined ? `<strong>${fmtMoney(avg)}</strong><div class="text-muted" style="font-size:10px;">n=${c.real_count||0}${realUnit}</div>${conv}${unitWarn}` : '-'}</td>
                       <td style="white-space:nowrap;">${deltaBadge(deltaPct)}${(c.delta !== null && c.delta !== undefined) ? `<div class="text-muted" style="font-size:10px;">${fmtMoney(c.delta)} ?</div>` : ''}</td>`;
                   }).join('')}
                   <td>${scoreBadge(r.best_match_score || 0)}</td>
@@ -490,13 +494,22 @@ export function createChiffrageStandardsPage() {
                   <td colspan="${5 + (showTerritories.length * 3) + 3}">
                     <div style="padding:8px 4px;">
                       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
-                        <div><strong>Référence utilisée:</strong> ${escapeHtml(state.anaReference === 'article_cost' ? 'Article Cost' : 'Catalogue')}</div>
+                                            <div style="padding:8px 4px;">
+                      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+                        <div><strong>R?f?rence utilis?e:</strong> ${escapeHtml(state.anaReference === 'article_cost' ? 'Article Cost' : 'Catalogue')}</div>
                         <div><strong>Match Article Cost:</strong> ${r.article_cost_match ? `${escapeHtml(r.article_cost_match.code || '')} - ${escapeHtml(r.article_cost_match.designation || '')} (${r.article_cost_match.score || 0}% ${escapeHtml(r.article_cost_match.reason || '')})` : '-'}</div>
                       </div>
-                      <div style="margin-bottom:6px;"><strong>Lignes coût réel rapprochées (échantillon)</strong></div>
+                      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;">
+                        ${Object.entries(r.comparison || {}).map(([terr, c]) => {
+                          const conv = c.conversion_applied ? ` <span style="color:#0f766e;">(${escapeHtml(c.conversion_note || 'conversion appliqu?e')})</span>` : '';
+                          const warn = (!c.conversion_applied && c.real_unit && c.reference_unit && norm(c.real_unit) !== norm(c.reference_unit)) ? ` <span style="color:#b45309;">(unit?s diff?rentes: r?el ${escapeHtml(c.real_unit)} / r?f ${escapeHtml(c.reference_unit)} - conversion non certaine)</span>` : '';
+                          return `<div><strong>${escapeHtml(terr)}:</strong> r?f ${escapeHtml(c.reference_unit || '-')} ? r?el ${escapeHtml(c.real_unit || '-')} ${conv}${warn}</div>`;
+                        }).join('')}
+                      </div>
+                      <div style="margin-bottom:6px;"><strong>Lignes co?t r?el rapproch?es (?chantillon, 2 derni?res ann?es)</strong></div>
                       ${(r.matched_costs_sample || []).length ? `
                         <div class="table-responsive"><table class="table"><thead><tr>
-                          <th>Score</th><th>Motif</th><th>Projet</th><th>Territoire projet</th><th>Item code</th><th>Item</th><th>Description</th><th>Montant</th><th>Date</th>
+                          <th>Score</th><th>Motif</th><th>Projet</th><th>Territoire</th><th>Item code</th><th>Description</th><th>Qt?</th><th>Unit?</th><th>Montant unit.</th><th>Date</th>
                         </tr></thead><tbody>
                           ${(r.matched_costs_sample || []).map(m => `
                             <tr>
@@ -505,8 +518,9 @@ export function createChiffrageStandardsPage() {
                               <td>${escapeHtml(m.project_number || '')} ${escapeHtml(m.project_name || '')}</td>
                               <td>${escapeHtml(m.project_territory || '-')}</td>
                               <td>${escapeHtml(m.item_code || '-')}</td>
-                              <td>${escapeHtml(m.item_name || '-')}</td>
                               <td title="${escapeHtml(m.transaction_description || '')}">${escapeHtml(m.transaction_description || '-')}</td>
+                              <td>${escapeHtml(m.quantity != null ? fmtNum(m.quantity, 2) : '-')}</td>
+                              <td>${escapeHtml(m.base_uom || '-')}</td>
                               <td>${fmtMoney(m.extended_cost)}</td>
                               <td>${escapeHtml((m.document_date || '').slice(0,10) || '-')}</td>
                             </tr>`).join('')}

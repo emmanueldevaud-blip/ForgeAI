@@ -2804,6 +2804,41 @@ def _best_cost_match(cost: dict, cat: dict) -> tuple[int, str]:
 
 
 
+
+def _unit_pack_factor(unit: str | None, text: str | None = None) -> float | None:
+    """Return number of base pieces per unit when safely detectable."""
+    u = (unit or '').strip().lower().replace('?', 'e').replace('?', 'e').replace('?', 'i')
+    piece = {'u', 'unite', 'unit', 'ea', 'pc', 'pcs', 'piece', 'pieces', 'pce', 'each'}
+    if u in piece:
+        return 1.0
+    if u in {'centaine', 'cent.', 'cent', 'c100', '100'}:
+        return 100.0
+    if u in {'dizaine', 'diz', '10'}:
+        return 10.0
+    if u in {'mille', '1000'}:
+        return 1000.0
+    txt = (text or '')
+    # explicit "boite/sachet/... de 100 [pcs]" / "box of 100"
+    m = re.search(r"(?:boite|box|carton|sachet|paquet|pack|lot|sac|rouleau|rl|paq\.?|pk|bx)\s*(?:de\s+|of\s+)?(\d{1,5})\s*(?:pcs|pc|pieces|piece|u\b|unites|units|dalles|tiles)?", txt, re.IGNORECASE)
+    if m:
+        n = int(m.group(1))
+        if 1 < n <= 100000:
+            return float(n)
+    # "100 PCS" in text when unit is a packaging unit
+    pack_units = {'bx', 'boite', 'box', 'cart', 'cart.', 'carton', 'sachet', 'sac', 'paq', 'paq.', 'paquet', 'pack', 'pk', 'lot', 'set', 'rl', 'rouleau', 'crt', 'bkt', 'pann.'}
+    if u in pack_units:
+        m2 = re.search(r"(\d{1,5})\s*(?:pcs|pc|pieces|piece|unites|units|dalles|tiles)\b", txt, re.IGNORECASE)
+        if m2:
+            n = int(m2.group(1))
+            if 1 < n <= 100000:
+                return float(n)
+    return None
+
+
+def _unit_display(unit: str | None) -> str | None:
+    u = (unit or '').strip()
+    return u or None
+
 async def get_article_cost_analysis(
     db: AsyncSession,
     *,
@@ -3065,26 +3100,56 @@ async def get_article_cost_analysis(
 
         comparison = {}
         terrs_to_show = [territory_filter] if territory_filter else sorted(g['by_territory'].keys())
+        ref_unit = _unit_display(ac_match.get('unit')) if ac_match and ac_match.get('unit') else _unit_display(g.get('base_unit'))
+        ref_text = ' '.join([str(g.get('title') or ''), str(g.get('supplier_description') or '')])
+        ref_factor = _unit_pack_factor(ref_unit, ref_text)
         for terr in terrs_to_show:
             cat_price = None
             if terr in g['by_territory']:
                 cat_price = g['by_territory'][terr].get('base_unit_price')
             ac_price = ac_match['prices'].get(terr) if ac_match else None
+            # determine which reference is actually used for this territory
             ref_price = ac_price if reference == 'article_cost' else cat_price
+            ref_unit_used = _unit_display(ac_match.get('unit')) if (reference == 'article_cost' and ac_match and ac_match.get('unit')) else _unit_display(g.get('base_unit'))
             if ref_price is None:
                 ref_price = cat_price if reference == 'article_cost' else ac_price
+                ref_unit_used = _unit_display(g.get('base_unit')) if reference == 'article_cost' else (_unit_display(ac_match.get('unit')) if ac_match and ac_match.get('unit') else _unit_display(g.get('base_unit')))
             real = real_by_territory.get(terr)
             avg = real['avg'] if real else None
-            delta = (avg - ref_price) if (avg is not None and ref_price is not None) else None
+            real_uom = real.get('base_uom') if real else None
+            # conversion: align real unit to reference unit when both factors are known
+            real_factor = _unit_pack_factor(real_uom, ref_text)
+            # try to detect from matched row descriptions when real is packaging unit without factor
+            if real_factor is None and real_uom:
+                for mr in matched_rows:
+                    if mr.get('project_territory') == terr or (not mr.get('project_territory') and terr in g['by_territory']):
+                        real_factor = _unit_pack_factor(real_uom, str(mr.get('transaction_description') or ''))
+                        if real_factor is not None:
+                            break
+            ref_factor_used = _unit_pack_factor(ref_unit_used, ref_text)
+            avg_cmp = avg
+            conversion_applied = False
+            conversion_note = None
+            if avg is not None and ref_factor_used is not None and real_factor is not None and real_factor != 0:
+                avg_cmp = avg * (ref_factor_used / real_factor)
+                if abs((ref_factor_used / real_factor) - 1.0) > 0.0001:
+                    conversion_applied = True
+                    conversion_note = f"Conversion unit?: r?el {real_uom or '?'} (x{real_factor:g}/pi?ce) -> r?f {ref_unit_used or '?'} (x{ref_factor_used:g}/pi?ce)"
+            delta = (avg_cmp - ref_price) if (avg_cmp is not None and ref_price is not None) else None
             pct = ((delta / ref_price) * 100) if (delta is not None and ref_price) else None
             comparison[terr] = {
                 'article_cost_price': ac_price,
                 'catalogue_price': cat_price,
-                'real_avg': avg,
+                'real_avg': avg_cmp,
+                'real_avg_raw': avg,
                 'real_count': real['count'] if real else 0,
                 'delta': delta,
                 'delta_pct': pct,
                 'reference_price': ref_price,
+                'reference_unit': ref_unit_used,
+                'real_unit': real_uom,
+                'conversion_applied': conversion_applied,
+                'conversion_note': conversion_note,
             }
 
         def _sort_dt(row):
@@ -3115,6 +3180,8 @@ async def get_article_cost_analysis(
                 'item_code': c.get('item_code'),
                 'item_name': c.get('item_name'),
                 'transaction_description': desc,
+                'quantity': c.get('qty'),
+                'base_uom': c.get('base_uom'),
                 'extended_cost': c.get('avg'),
                 'document_date': dt_str,
             })

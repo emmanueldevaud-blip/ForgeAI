@@ -2898,6 +2898,50 @@ def _units_equivalent(u1: str | None, u2: str | None) -> bool:
     return f1 == f2
 
 
+def _content_per_unit_factor(real_unit: str | None, ref_unit: str | None, text: str | None = None) -> float | None:
+    """Detect mass/volume content per packaging unit (e.g. 'SEAU DE 25 KG' => 25 when ref is kg)."""
+    ru = _unit_family(real_unit)
+    fu = _unit_family(ref_unit)
+    txt = (text or '')
+    if not txt or not ru or not fu:
+        return None
+    measure_families = {'kg', 'l', 'm', 'm2', 'm3'}
+    pack_families = {'piece', 'box', 'bag', 'roll', 'pack', 'pot', 'can', 'bucket', 'panel', 'lot'}
+    if ru in pack_families and fu in measure_families:
+        patterns = {
+            'kg': r"(\d+(?:[.,]\d+)?)\s*(?:kg|kilogrammes?|kilos?)\b",
+            'l': r"(\d+(?:[.,]\d+)?)\s*(?<![a-zA-Z])(?:litres?|l)(?![a-zA-Z0-9])",
+            'm': r"(\d+(?:[.,]\d+)?)\s*(?:ml|m\b|metres?|mètres?)",
+            'm2': r"(\d+(?:[.,]\d+)?)\s*(?:m2|m²)\b",
+            'm3': r"(\d+(?:[.,]\d+)?)\s*(?:m3|m³)\b",
+        }
+        pat = patterns.get(fu)
+        if not pat:
+            return None
+        m = re.search(pat, txt, re.IGNORECASE)
+        if m:
+            val = float(m.group(1).replace(',', '.'))
+            if 0 < val <= 100000:
+                return val
+    if fu in pack_families and ru in measure_families:
+        patterns = {
+            'kg': r"(\d+(?:[.,]\d+)?)\s*(?:kg|kilogrammes?|kilos?)\b",
+            'l': r"(\d+(?:[.,]\d+)?)\s*(?<![a-zA-Z])(?:litres?|l)(?![a-zA-Z0-9])",
+            'm': r"(\d+(?:[.,]\d+)?)\s*(?:ml|m\b|metres?|mètres?)",
+            'm2': r"(\d+(?:[.,]\d+)?)\s*(?:m2|m²)\b",
+            'm3': r"(\d+(?:[.,]\d+)?)\s*(?:m3|m³)\b",
+        }
+        pat = patterns.get(ru)
+        if not pat:
+            return None
+        m = re.search(pat, txt, re.IGNORECASE)
+        if m:
+            val = float(m.group(1).replace(',', '.'))
+            if 0 < val <= 100000:
+                return 1.0 / val
+    return None
+
+
 def _unit_display(unit: str | None) -> str | None:
     u = (unit or '').strip()
     return u or None
@@ -3227,18 +3271,22 @@ async def get_article_cost_analysis(
                             break
             ref_factor_used = _unit_pack_factor(ref_unit_used, ref_text)
             avg_cmp = avg
+            ref_cmp = ref_price
             conversion_applied = False
             conversion_note = None
             unit_status = 'ok'
-            if avg is not None and ref_factor_used is not None and real_factor is not None and real_factor != 0:
-                ratio = ref_factor_used / real_factor
-                avg_cmp = avg * ratio
+            if ref_price is not None and ref_factor_used is not None and real_factor is not None and ref_factor_used != 0:
+                # Convert reference to the real's unit so the real cost stays in its native purchase unit.
+                # real_factor/ref_factor_used = number of reference units per 1 real unit (e.g. 1 seau = 25 kg => 25)
+                ratio = real_factor / ref_factor_used
+                ref_cmp = ref_price * ratio
                 if abs(ratio - 1.0) > 0.0001:
                     conversion_applied = True
-                    conversion_note = f"Conversion unit?: r?el {real_uom or '?'} (x{real_factor:g}) -> r?f {ref_unit_used or '?'} (x{ref_factor_used:g})"
+                    conversion_note = f"Conversion unite: ref {ref_price:g} EUR/{ref_unit_used or '?'} x {ratio:g} = {ref_cmp:g} EUR/{real_uom or '?'} (1 {real_uom or 'unite reelle'} = {ratio:g} {ref_unit_used or 'unite ref'})" 
                     unit_status = 'converted'
                 else:
                     unit_status = 'equivalent'
+                    ref_cmp = ref_price
             else:
                 if real_uom and ref_unit_used and _units_equivalent(real_uom, ref_unit_used):
                     unit_status = 'equivalent'
@@ -3247,19 +3295,35 @@ async def get_article_cost_analysis(
                 elif not real_uom or not ref_unit_used:
                     unit_status = 'unknown'
 
+            # B2: auto-detect mass/volume content per packaging unit (e.g. "SEAU DE 25 KG")
+            if ref_price is not None and unit_status in ('mismatch_unknown_factor', 'unknown'):
+                content_factor = _content_per_unit_factor(real_uom, ref_unit_used, ref_text)
+                if content_factor is None and real_uom:
+                    for mr in matched_rows:
+                        if mr.get('project_territory') == terr or (not mr.get('project_territory') and terr in g['by_territory']):
+                            content_factor = _content_per_unit_factor(real_uom, ref_unit_used, str(mr.get('transaction_description') or ''))
+                            if content_factor is not None:
+                                break
+                if content_factor is not None and content_factor > 0:
+                    ref_cmp = ref_price * content_factor
+                    conversion_applied = True
+                    conversion_note = f"Conversion auto (contenu): ref {ref_price:g} EUR/{ref_unit_used or '?'} x {content_factor:g} = {ref_cmp:g} EUR/{real_uom or '?'} (1 {real_uom or 'unite reelle'} = {content_factor:g} {ref_unit_used or 'unite ref'})"
+                    unit_status = 'converted'
+
             # C: manual/auto mapping override when auto factor not safely detected
-            if avg is not None and unit_status in ('mismatch_unknown_factor', 'unknown'):
+            # factor_real_to_ref = number of ref units per 1 real unit (ex: 1 seau = 25 kg => 25)
+            if ref_price is not None and unit_status in ('mismatch_unknown_factor', 'unknown'):
                 conv = _find_unit_conversion(g.get('code_hub'), g.get('code_std'), real_uom, ref_unit_used)
                 if conv and conv.factor_real_to_ref is not None:
                     factor = float(conv.factor_real_to_ref)
                     if factor > 0:
-                        avg_cmp = avg * factor
+                        ref_cmp = ref_price * factor
                         conversion_applied = True
-                        conversion_note = f"Conversion mapping ({conv.source}): x{factor:g} ({real_uom or '?' } -> {ref_unit_used or '?'})"
+                        conversion_note = f"Conversion mapping ({conv.source}): ref {ref_price:g} EUR/{ref_unit_used or '?'} x {factor:g} = {ref_cmp:g} EUR/{real_uom or '?'} (1 {real_uom or 'unite reelle'} = {factor:g} {ref_unit_used or 'unite ref'})" 
                         unit_status = 'converted_mapping'
 
-            delta = (avg_cmp - ref_price) if (avg_cmp is not None and ref_price is not None) else None
-            pct = ((delta / ref_price) * 100) if (delta is not None and ref_price) else None
+            delta = (avg_cmp - ref_cmp) if (avg_cmp is not None and ref_cmp is not None) else None
+            pct = ((delta / ref_cmp) * 100) if (delta is not None and ref_cmp) else None
             comparison[terr] = {
                 'article_cost_price': ac_price,
                 'catalogue_price': cat_price,
@@ -3268,8 +3332,10 @@ async def get_article_cost_analysis(
                 'real_count': real['count'] if real else 0,
                 'delta': delta,
                 'delta_pct': pct,
-                'reference_price': ref_price,
-                'reference_unit': ref_unit_used,
+                'reference_price': ref_cmp,
+                'reference_price_raw': ref_price,
+                'reference_unit': (real_uom or ref_unit_used) if conversion_applied else ref_unit_used,
+                'reference_unit_raw': ref_unit_used,
                 'real_unit': real_uom,
                 'conversion_applied': conversion_applied,
                 'conversion_note': conversion_note,

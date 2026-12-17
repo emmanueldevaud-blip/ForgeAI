@@ -501,8 +501,9 @@ export function createChiffrageStandardsPage() {
                     const realUnit = c.real_unit ? `/${escapeHtml(c.real_unit)}` : '';
                     const conv = c.conversion_applied ? `<div class="text-muted" style="font-size:10px;color:#0f766e;" title="${escapeHtml(c.conversion_note || 'Conversion appliqu?e')}">conv.</div>` : '';
                     const unitWarn = (c.unit_status === 'mismatch_unknown_factor') ? `<div style="font-size:10px;color:#b45309;" title="Unit?s diff?rentes, facteur de conversion non d?tect?">unit? ?</div>` : '';
+                    const rawRef = (c.conversion_applied && c.reference_price_raw != null) ? `<div class="text-muted" style="font-size:10px;" title="${escapeHtml(c.conversion_note || '')}">r?f brute ${fmtMoney(c.reference_price_raw)}${c.reference_unit_raw ? '/' + escapeHtml(c.reference_unit_raw) : ''}</div>` : '';
                     return `
-                      <td style="white-space:nowrap;">${fmtMoney(ref)}${refLabel ? `<div class="text-muted" style="font-size:10px;">${refLabel}${refUnit}</div>` : (refUnit ? `<div class="text-muted" style="font-size:10px;">${refUnit.slice(1)}</div>` : '')}</td>
+                      <td style="white-space:nowrap;" title="${escapeHtml(c.conversion_note || '')}">${fmtMoney(ref)}${refLabel ? `<div class="text-muted" style="font-size:10px;">${refLabel}${refUnit}</div>` : (refUnit ? `<div class="text-muted" style="font-size:10px;">${refUnit.slice(1)}</div>` : '')}${rawRef}</td>
                       <td style="white-space:nowrap;">${avg !== null && avg !== undefined ? `<strong>${fmtMoney(avg)}</strong><div class="text-muted" style="font-size:10px;">n=${c.real_count||0}${realUnit}</div>${conv}${unitWarn}` : '-'}</td>
                       <td style="white-space:nowrap;">${deltaBadge(deltaPct)}${(c.delta !== null && c.delta !== undefined) ? `<div class="text-muted" style="font-size:10px;">${fmtMoney(c.delta)} ?</div>` : ''}</td>`;
                   }).join('')}
@@ -566,7 +567,7 @@ export function createChiffrageStandardsPage() {
           <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
             <div>
               <h3 style="margin:0 0 4px 0;">Mappings conversions d'unit?s (analyse article)</h3>
-              <div class="text-muted" style="font-size:12px;">R?gle appliqu?e si auto-d?tection insuffisante: <code>prix_r?el_converti = prix_r?el_unitaire ? facteur</code> (r?el ? r?f?rence).</div>
+              <div class="text-muted" style="font-size:12px;">R?gle: la r?f?rence est convertie dans l'unit? du r?el pour garder le co?t r?el lisible. <code>r?f_convertie = prix_r?f ? facteur</code>, o? <strong>facteur = nb d'unit?s r?f. dans 1 unit? r?elle</strong> (ex: 1 seau = 25 kg ? facteur 25).</div>
             </div>
             <button class="btn btn-secondary btn-sm" id="stdconv-refresh" ${state.anaConvLoading ? 'disabled' : ''}>${state.anaConvLoading ? 'Chargement...' : 'Actualiser mappings'}</button>
           </div>
@@ -577,7 +578,7 @@ export function createChiffrageStandardsPage() {
             <label class="form-group" style="margin:0;"><span style="font-size:12px;">Libell?</span><input class="form-input" id="stdconv-label" value="${escapeHtml(f.label||'')}" placeholder="article"></label>
             <label class="form-group" style="margin:0;"><span style="font-size:12px;">Unit? r?el</span><input class="form-input" id="stdconv-real_unit" value="${escapeHtml(f.real_unit||'')}" placeholder="bx / ea"></label>
             <label class="form-group" style="margin:0;"><span style="font-size:12px;">Unit? r?f.</span><input class="form-input" id="stdconv-ref_unit" value="${escapeHtml(f.ref_unit||'')}" placeholder="Unit? / Bo?te"></label>
-            <label class="form-group" style="margin:0;"><span style="font-size:12px;">Facteur (r?el?r?f)</span><input class="form-input" id="stdconv-factor" value="${escapeHtml(f.factor_real_to_ref||'')}" placeholder="ex: 0.01 ou 100"></label>
+            <label class="form-group" style="margin:0;"><span style="font-size:12px;">Facteur (nb r?f. / 1 r?el)</span><input class="form-input" id="stdconv-factor" value="${escapeHtml(f.factor_real_to_ref||'')}" placeholder="ex: 25 (1 seau=25 kg)"></label>
             <label class="form-group" style="margin:0;"><span style="font-size:12px;">Note</span><input class="form-input" id="stdconv-note" value="${escapeHtml(f.note||'')}" placeholder="optionnel"></label>
             <div style="display:flex;gap:6px;align-items:end;">
               <button class="btn btn-primary btn-sm" id="stdconv-save">${f.id ? 'Enregistrer' : 'Ajouter'}</button>

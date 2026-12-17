@@ -618,6 +618,18 @@ class ArticleUnitConversionCreate(BaseModel):
     source: str = "manual"
 
 
+class ArticleUnitConversionUpdate(BaseModel):
+    code_hub: str | None = None
+    code_std: str | None = None
+    label: str | None = None
+    real_unit: str | None = None
+    ref_unit: str | None = None
+    factor_real_to_ref: float | None = None
+    note: str | None = None
+    is_active: bool | None = None
+    source: str | None = None
+
+
 class ArticleUnitConversionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -3387,6 +3387,22 @@ async def create_article_unit_conversion(db: AsyncSession, *, payload: dict, act
     return row
 
 
+async def update_article_unit_conversion(db: AsyncSession, *, conv_id: int, payload: dict) -> ChiffrageArticleUnitConversion | None:
+    row = await db.get(ChiffrageArticleUnitConversion, conv_id)
+    if not row:
+        return None
+    for field in ['code_hub','code_std','label','real_unit','ref_unit','factor_real_to_ref','note','is_active','source']:
+        if field in payload and payload[field] is not None:
+            setattr(row, field, payload[field])
+    # allow explicit nulls for optional string fields
+    for field in ['code_hub','code_std','label','real_unit','ref_unit','note']:
+        if field in payload and payload[field] is None:
+            setattr(row, field, None)
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
 async def delete_article_unit_conversion(db: AsyncSession, *, conv_id: int) -> bool:
     row = await db.get(ChiffrageArticleUnitConversion, conv_id)
     if not row:

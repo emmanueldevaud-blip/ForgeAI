@@ -314,4 +314,10 @@ export const chiffrageApi = {
       return r.json();
     });
   },
+
+  // Unit conversions (analyse article)
+  listUnitConversions(params = {}) { return request('GET', '/chiffrage/unit-conversions', null, params); },
+  createUnitConversion(payload) { return request('POST', '/chiffrage/unit-conversions', payload); },
+  updateUnitConversion(id, payload) { return request('PUT', `/chiffrage/unit-conversions/${id}`, payload); },
+  deleteUnitConversion(id) { return request('DELETE', `/chiffrage/unit-conversions/${id}`); },
 };

@@ -6,6 +6,7 @@ from app.api.deps import get_current_active_user, require_module_enabled, requir
 from app.db.session import get_db
 from app.schemas.chiffrage import (
     ArticleUnitConversionCreate,
+    ArticleUnitConversionUpdate,
     ArticleUnitConversionResponse,
     BudgetCreate,
     BudgetListResponse,
@@ -1406,6 +1407,20 @@ async def create_article_unit_conversion(
 ):
     _require_chiffrage_write(current_user)
     row = await svc.create_article_unit_conversion(db, payload=payload.model_dump(), actor_user_id=getattr(current_user, 'id', None))
+    return row
+
+
+@router.put("/unit-conversions/{conv_id}", response_model=ArticleUnitConversionResponse)
+async def update_article_unit_conversion(
+    conv_id: int,
+    payload: ArticleUnitConversionUpdate,
+    current_user=Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    _require_chiffrage_write(current_user)
+    row = await svc.update_article_unit_conversion(db, conv_id=conv_id, payload=payload.model_dump(exclude_unset=True))
+    if not row:
+        raise HTTPException(status_code=404, detail="Conversion introuvable")
     return row
 
 

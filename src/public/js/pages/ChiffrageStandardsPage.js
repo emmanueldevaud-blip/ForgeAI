@@ -81,6 +81,10 @@ export function createChiffrageStandardsPage() {
     anaTotal: 0,
     anaOffset: 0,
     anaLimit: 200,
+    anaConvItems: [],
+    anaConvLoading: false,
+    anaConvError: null,
+    anaConvForm: { id:null, code_hub:'', code_std:'', label:'', real_unit:'', ref_unit:'', factor_real_to_ref:'', note:'' },
     catQ: '',
     catCategory: '',
     catTerritory: '',
@@ -353,6 +357,22 @@ export function createChiffrageStandardsPage() {
   }
 
   // --- Analyse articles (Article Cost vs Catalogue vs Cout reel) ---
+  async function loadUnitConversions() {
+    state.anaConvLoading = true;
+    state.anaConvError = null;
+    try { render(); } catch (_) {}
+    try {
+      const res = await chiffrageApi.listUnitConversions({ q: state.anaQ || undefined });
+      state.anaConvItems = Array.isArray(res) ? res : (res?.items || []);
+    } catch (e) {
+      state.anaConvError = e?.message || 'Erreur chargement conversions unit?s';
+      state.anaConvItems = [];
+    } finally {
+      state.anaConvLoading = false;
+      try { render(); } catch (_) {}
+    }
+  }
+
   async function loadArticleAnalysis() {
     state.anaLoading = true;
     state.anaError = null;
@@ -533,6 +553,60 @@ export function createChiffrageStandardsPage() {
             }).join('')}
           </tbody>
         </table>
+      </div>
+      ${renderUnitConversionsBlock()}`;
+  }
+
+  function renderUnitConversionsBlock() {
+    const items = state.anaConvItems || [];
+    const f = state.anaConvForm || {};
+    return `
+      <div class="card" style="margin-top:16px;">
+        <div class="card-body">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+            <div>
+              <h3 style="margin:0 0 4px 0;">Mappings conversions d'unit?s (analyse article)</h3>
+              <div class="text-muted" style="font-size:12px;">R?gle appliqu?e si auto-d?tection insuffisante: <code>prix_r?el_converti = prix_r?el_unitaire ? facteur</code> (r?el ? r?f?rence).</div>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="stdconv-refresh" ${state.anaConvLoading ? 'disabled' : ''}>${state.anaConvLoading ? 'Chargement...' : 'Actualiser mappings'}</button>
+          </div>
+          ${state.anaConvError ? `<div class="alert alert-danger" style="margin-bottom:8px;">${escapeHtml(state.anaConvError)}</div>` : ''}
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;align-items:end;margin-bottom:10px;">
+            <label class="form-group" style="margin:0;"><span style="font-size:12px;">Code HuB</span><input class="form-input" id="stdconv-code_hub" value="${escapeHtml(f.code_hub||'')}" placeholder="ex: 6519"></label>
+            <label class="form-group" style="margin:0;"><span style="font-size:12px;">Code STD</span><input class="form-input" id="stdconv-code_std" value="${escapeHtml(f.code_std||'')}" placeholder="optionnel"></label>
+            <label class="form-group" style="margin:0;"><span style="font-size:12px;">Libell?</span><input class="form-input" id="stdconv-label" value="${escapeHtml(f.label||'')}" placeholder="article"></label>
+            <label class="form-group" style="margin:0;"><span style="font-size:12px;">Unit? r?el</span><input class="form-input" id="stdconv-real_unit" value="${escapeHtml(f.real_unit||'')}" placeholder="bx / ea"></label>
+            <label class="form-group" style="margin:0;"><span style="font-size:12px;">Unit? r?f.</span><input class="form-input" id="stdconv-ref_unit" value="${escapeHtml(f.ref_unit||'')}" placeholder="Unit? / Bo?te"></label>
+            <label class="form-group" style="margin:0;"><span style="font-size:12px;">Facteur (r?el?r?f)</span><input class="form-input" id="stdconv-factor" value="${escapeHtml(f.factor_real_to_ref||'')}" placeholder="ex: 0.01 ou 100"></label>
+            <label class="form-group" style="margin:0;"><span style="font-size:12px;">Note</span><input class="form-input" id="stdconv-note" value="${escapeHtml(f.note||'')}" placeholder="optionnel"></label>
+            <div style="display:flex;gap:6px;align-items:end;">
+              <button class="btn btn-primary btn-sm" id="stdconv-save">${f.id ? 'Enregistrer' : 'Ajouter'}</button>
+              ${f.id ? `<button class="btn btn-secondary btn-sm" id="stdconv-cancel">Annuler</button>` : ''}
+            </div>
+          </div>
+          <div class="table-wrapper" style="max-height:260px;overflow:auto;">
+            <table class="users-table" style="font-size:12px;">
+              <thead><tr><th>Code HuB</th><th>Code STD</th><th>Libell?</th><th>Unit? r?el</th><th>Unit? r?f.</th><th>Facteur</th><th>Source</th><th>Note</th><th>Actions</th></tr></thead>
+              <tbody>
+                ${items.length ? items.map(it => `
+                  <tr style="${Number(f.id)===Number(it.id)?'background:#fff7ed;':''}">
+                    <td>${escapeHtml(it.code_hub || '-')}</td>
+                    <td>${escapeHtml(it.code_std || '-')}</td>
+                    <td title="${escapeHtml(it.label || '')}">${escapeHtml(it.label || '-')}</td>
+                    <td>${escapeHtml(it.real_unit || '-')}</td>
+                    <td>${escapeHtml(it.ref_unit || '-')}</td>
+                    <td>${escapeHtml(String(it.factor_real_to_ref ?? ''))}</td>
+                    <td>${escapeHtml(it.source || '-')}</td>
+                    <td title="${escapeHtml(it.note || '')}">${escapeHtml(it.note || '-')}</td>
+                    <td style="white-space:nowrap;">
+                      <button class="btn btn-secondary btn-sm" data-stdconv-edit="${it.id}">Modifier</button>
+                      <button class="btn btn-secondary btn-sm" data-stdconv-del="${it.id}">Suppr.</button>
+                    </td>
+                  </tr>`).join('') : `<tr><td colspan="9" class="text-muted">${state.anaConvLoading ? 'Chargement...' : 'Aucun mapping.'}</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>`;
   }
 
@@ -593,6 +667,7 @@ export function createChiffrageStandardsPage() {
             if (!(state.catCategories || []).length || !(state.catTerritories || []).length) {
               loadCatalogueFiltersOnce(); // charge les listes filtres (cat?gories/territoires/fournisseurs) sans bloquer l'analyse
             }
+            if (!state.anaConvItems.length && !state.anaConvLoading) loadUnitConversions();
             if (!state.anaItems.length) {
               await loadArticleAnalysis();
             }
@@ -692,6 +767,74 @@ export function createChiffrageStandardsPage() {
       loadArticleAnalysis();
     });
     container.querySelector('#stdana-unmatched')?.addEventListener('change', (e) => { state.anaIncludeUnmatched = !!e.target.checked; state.anaOffset = 0; loadArticleAnalysis(); });
+
+    // unit conversions (C)
+    container.querySelector('#stdconv-refresh')?.addEventListener('click', () => { loadUnitConversions(); });
+    ['code_hub','code_std','label','real_unit','ref_unit','note'].forEach(k => {
+      container.querySelector(`#stdconv-${k}`)?.addEventListener('input', (e) => { state.anaConvForm[k] = e.target.value; });
+    });
+    container.querySelector('#stdconv-factor')?.addEventListener('input', (e) => { state.anaConvForm.factor_real_to_ref = e.target.value; });
+    container.querySelector('#stdconv-save')?.addEventListener('click', async () => {
+      const f = state.anaConvForm || {};
+      const factor = Number(String(f.factor_real_to_ref || '').replace(',', '.'));
+      if (!factor || Number.isNaN(factor)) { toast.show('Facteur invalide (nombre attendu).', 'error'); return; }
+      const payload = {
+        code_hub: f.code_hub || null,
+        code_std: f.code_std || null,
+        label: f.label || null,
+        real_unit: f.real_unit || null,
+        ref_unit: f.ref_unit || null,
+        factor_real_to_ref: factor,
+        note: f.note || null,
+        is_active: true,
+        source: 'manual',
+      };
+      try {
+        if (f.id) {
+          await chiffrageApi.updateUnitConversion(f.id, payload);
+          toast.show('Mapping unit? modifi?.', 'success');
+        } else {
+          await chiffrageApi.createUnitConversion(payload);
+          toast.show('Mapping unit? ajout?.', 'success');
+        }
+        state.anaConvForm = { id:null, code_hub:'', code_std:'', label:'', real_unit:'', ref_unit:'', factor_real_to_ref:'', note:'' };
+        await loadUnitConversions();
+        await loadArticleAnalysis();
+      } catch (e) { toast.show(e?.message || 'Erreur enregistrement mapping unit?', 'error'); }
+    });
+    container.querySelector('#stdconv-cancel')?.addEventListener('click', () => {
+      state.anaConvForm = { id:null, code_hub:'', code_std:'', label:'', real_unit:'', ref_unit:'', factor_real_to_ref:'', note:'' };
+      try { render(); } catch (_) {}
+    });
+    container.querySelectorAll('[data-stdconv-edit]').forEach(btn => btn.addEventListener('click', () => {
+      const id = Number(btn.getAttribute('data-stdconv-edit'));
+      const it = (state.anaConvItems || []).find(x => Number(x.id) === id);
+      if (!it) return;
+      state.anaConvForm = {
+        id: it.id,
+        code_hub: it.code_hub || '',
+        code_std: it.code_std || '',
+        label: it.label || '',
+        real_unit: it.real_unit || '',
+        ref_unit: it.ref_unit || '',
+        factor_real_to_ref: it.factor_real_to_ref != null ? String(it.factor_real_to_ref) : '',
+        note: it.note || '',
+      };
+      try { render(); } catch (_) {}
+      container.querySelector('#stdconv-code_hub')?.focus();
+    }));
+    container.querySelectorAll('[data-stdconv-del]').forEach(btn => btn.addEventListener('click', async () => {
+      const id = Number(btn.getAttribute('data-stdconv-del'));
+      if (!id) return;
+      if (!confirm('Supprimer ce mapping unit? ?')) return;
+      try {
+        await chiffrageApi.deleteUnitConversion(id);
+        toast.show('Mapping supprim?.', 'success');
+        if (Number(state.anaConvForm?.id) === id) state.anaConvForm = { id:null, code_hub:'', code_std:'', label:'', real_unit:'', ref_unit:'', factor_real_to_ref:'', note:'' };
+        await loadUnitConversions();
+        await loadArticleAnalysis();
+      } catch (e) { toast.show(e?.message || 'Erreur suppression mapping', 'error'); }
+    }));
     container.querySelectorAll('[data-ana-toggle]').forEach(btn => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-ana-toggle');

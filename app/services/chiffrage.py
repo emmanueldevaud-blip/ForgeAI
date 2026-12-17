@@ -2906,6 +2906,10 @@ async def get_article_cost_analysis(
         norm = _norm_match_text(item_code)
         if not norm:
             continue
+        # Exclure les lignes de variation de prix (non repr?sentatives du co?t r?el)
+        desc_blob = f"{tx_desc or ''} {item_desc or ''} {item_name or ''}".upper()
+        if "VAR PRIX" in desc_blob:
+            continue
         pnum = str(project_number).strip() if project_number else None
         terr = proj_territory.get(pnum) if pnum else None
         raw = float(extended_cost) if extended_cost is not None else None

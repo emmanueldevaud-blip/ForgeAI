@@ -1391,10 +1391,10 @@ async def apply_import_catalogue_articles(
 async def list_article_unit_conversions(
     q: str | None = Query(default=None),
     active_only: bool = Query(default=False),
-    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
     db: AsyncSession = Depends(get_db),
 ):
-    _require_chiffrage_read(current_user)
     rows = await svc.list_article_unit_conversions(db, q=q, active_only=active_only)
     return rows
 
@@ -1402,11 +1402,11 @@ async def list_article_unit_conversions(
 @router.post("/unit-conversions", response_model=ArticleUnitConversionResponse)
 async def create_article_unit_conversion(
     payload: ArticleUnitConversionCreate,
-    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.project.update")),
     db: AsyncSession = Depends(get_db),
 ):
-    _require_chiffrage_write(current_user)
-    row = await svc.create_article_unit_conversion(db, payload=payload.model_dump(), actor_user_id=getattr(current_user, 'id', None))
+    row = await svc.create_article_unit_conversion(db, payload=payload.model_dump())
     return row
 
 
@@ -1414,10 +1414,10 @@ async def create_article_unit_conversion(
 async def update_article_unit_conversion(
     conv_id: int,
     payload: ArticleUnitConversionUpdate,
-    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.project.update")),
     db: AsyncSession = Depends(get_db),
 ):
-    _require_chiffrage_write(current_user)
     row = await svc.update_article_unit_conversion(db, conv_id=conv_id, payload=payload.model_dump(exclude_unset=True))
     if not row:
         raise HTTPException(status_code=404, detail="Conversion introuvable")
@@ -1427,10 +1427,10 @@ async def update_article_unit_conversion(
 @router.delete("/unit-conversions/{conv_id}")
 async def delete_article_unit_conversion(
     conv_id: int,
-    current_user=Depends(get_current_active_user),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.project.update")),
     db: AsyncSession = Depends(get_db),
 ):
-    _require_chiffrage_write(current_user)
     ok = await svc.delete_article_unit_conversion(db, conv_id=conv_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Conversion introuvable")

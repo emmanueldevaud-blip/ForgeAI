@@ -2875,27 +2875,50 @@ def _unit_pack_factor(unit: str | None, text: str | None = None) -> float | None
     if _unit_family(unit) in {'kg', 'l', 'm', 'm2', 'm3'}:
         return None
     txt = (text or '')
-    # explicit "boite/sachet/... de 100 [pcs]" / "box of 100" / "100 pcs/boite"
-    txt_norm = txt.lower().replace('î','i').replace('é','e').replace('è','e').replace('ê','e').replace('ô','o').replace('û','u').replace('à','a')
-    m = re.search(r"(?:boite|box|carton|sachet|paquet|pack|lot|sac|rouleau|rl|paq\.?|pk|bx|seau|pot|bidon|can)\s*(?:de\s+|of\s+)?(\d{1,5})\s*(?:pcs|pc|pieces|piece|u\b|unites|units|dalles|tiles|ml|m2|m3|kg|l)?\b", txt_norm, re.IGNORECASE)
+    txt_norm = txt.lower()
+    for a, b in [('\u00e9','e'),('\u00e8','e'),('\u00ea','e'),('\u00e0','a'),('\u00ee','i'),('\u00f4','o'),('\u00fb','u')]:
+        txt_norm = txt_norm.replace(a, b)
+
+    fam = _unit_family(unit)
+    fam_keywords = {
+        'box': ['boite', 'box', 'bx', 'carton', 'crt'],
+        'bag': ['sac', 'sachet'],
+        'roll': ['rouleau', 'rl', 'bobine', 'couronne'],
+        'pack': ['paquet', 'pack', 'pk', r'paq\.?'],
+        'pot': ['pot'],
+        'can': ['bidon', 'can'],
+        'bucket': ['seau', 'bkt'],
+        'panel': [r'pann\.?', 'panneau', 'panneaux'],
+        'lot': ['lot', 'set'],
+        'bar': ['barre', 'tube', 'tuyau', 'profil', 'profile'],
+        'spool': ['spl', 'spool', 'couronne', 'bobine'],
+    }
+    keywords = fam_keywords.get(fam)
+    if not keywords:
+        if u and fam not in {'piece', 'kg', 'l', 'm', 'm2', 'm3'}:
+            keywords = [re.escape(u)]
+        else:
+            return None
+
+    kw = '|'.join(keywords)
+    # "lot de 36 rouleaux" / "boite de 100" (number after the unit keyword)
+    m = re.search(rf"(?:{kw})\s*(?:de\s+|of\s+)?(\d{{1,5}})\s*(?:pcs|pc|pieces|piece|u\b|unites|units|dalles|tiles|rouleaux|rolls|etiquettes|ml|m2|m3|kg|l)?\b", txt_norm, re.IGNORECASE)
     if m:
         n = int(m.group(1))
         if 1 < n <= 100000:
             return float(n)
-    # "12 dalles/boite" / "12 pcs/box"
-    m1b = re.search(r"(\d{1,5})\s*(?:pcs|pc|pieces|piece|unites|units|dalles|tiles)\s*/\s*(?:boite|box|bx|carton|sachet|paq|pack|rl|rouleau|sac|seau|pot|bidon)", txt_norm, re.IGNORECASE)
+    # "100 pcs/boite" (number before /unit keyword)
+    m1b = re.search(rf"(\d{{1,5}})\s*(?:pcs|pc|pieces|piece|unites|units|dalles|tiles|rouleaux|rolls|etiquettes)\s*/\s*(?:{kw})", txt_norm, re.IGNORECASE)
     if m1b:
         n = int(m1b.group(1))
         if 1 < n <= 100000:
             return float(n)
-    # "100 PCS" in text when unit is a packaging unit
-    pack_units = {'bx', 'boite', 'box', 'cart', 'cart.', 'carton', 'sachet', 'sac', 'paq', 'paq.', 'paquet', 'pack', 'pk', 'lot', 'set', 'rl', 'rouleau', 'crt', 'bkt', 'pann.', 'pot', 'bidon', 'can', 'seau'}
-    if u in pack_units:
-        m2 = re.search(r"(\d{1,5})\s*(?:pcs|pc|pieces|piece|unites|units|dalles|tiles)\b", txt_norm, re.IGNORECASE)
-        if m2:
-            n = int(m2.group(1))
-            if 1 < n <= 100000:
-                return float(n)
+    # "100 PCS" in text when the queried unit is a packaging unit (fallback)
+    m2 = re.search(r"(\d{1,5})\s*(?:pcs|pc|pieces|piece|unites|units|dalles|tiles)\b", txt_norm, re.IGNORECASE)
+    if m2:
+        n = int(m2.group(1))
+        if 1 < n <= 100000:
+            return float(n)
     return None
 
 

@@ -478,7 +478,6 @@ export function createChiffrageStandardsPage() {
               ${showTerritories.map(t => `<th style="white-space:nowrap;">${escapeHtml(t)}<br><span class="text-muted" style="font-weight:400;">r?f.</span></th><th style="white-space:nowrap;">${escapeHtml(t)}<br><span class="text-muted" style="font-weight:400;">r?el moy.</span></th><th style="white-space:nowrap;">${escapeHtml(t)}<br><span class="text-muted" style="font-weight:400;">?cart</span></th>`).join('')}
               <th>Fiab.</th>
               <th>Nb</th>
-              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -489,7 +488,7 @@ export function createChiffrageStandardsPage() {
                 <tr>
                   <td style="white-space:nowrap;">${escapeHtml(r.code_std || '-')}</td>
                   <td style="white-space:nowrap;">${escapeHtml(r.code_hub || '-')}</td>
-                  <td title="${escapeHtml(r.title || '')}" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(r.title || '-')}</td>
+                  <td data-ana-toggle="${escapeHtml(detailId)}" title="${escapeHtml(r.title || '')}" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;color:var(--color-primary,#2563eb);font-weight:500;">${escapeHtml(r.title || '-')}</td>
                   <td style="white-space:nowrap;">${escapeHtml(r.category || '-')}</td>
                   ${showTerritories.map(t => {
                     const c = comp[t] || {};
@@ -509,10 +508,9 @@ export function createChiffrageStandardsPage() {
                   }).join('')}
                   <td>${scoreBadge(r.best_match_score || 0)}</td>
                   <td style="text-align:center;">${r.matched_costs_count || 0}</td>
-                  <td><button class="btn btn-secondary btn-sm" data-ana-toggle="${escapeHtml(detailId)}">Voir</button></td>
                 </tr>
                 <tr id="${escapeHtml(detailId)}" style="display:none;background:var(--color-bg-secondary,#f8fafc);">
-                  <td colspan="${5 + (showTerritories.length * 3) + 3}">
+                  <td colspan="${6 + (showTerritories.length * 3)}">
                     <div style="padding:8px 4px;">
                       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
                                             <div style="padding:8px 4px;">

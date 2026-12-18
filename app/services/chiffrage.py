@@ -2872,7 +2872,7 @@ def _unit_pack_factor(unit: str | None, text: str | None = None) -> float | None
         return None
     txt = (text or '')
     # explicit "boite/sachet/... de 100 [pcs]" / "box of 100" / "100 pcs/boite"
-    txt_norm = txt.lower().replace('?','i').replace('?','e').replace('?','e').replace('?','e').replace('?','o').replace('?','u').replace('?','a')
+    txt_norm = txt.lower().replace('î','i').replace('é','e').replace('è','e').replace('ê','e').replace('ô','o').replace('û','u').replace('à','a')
     m = re.search(r"(?:boite|box|carton|sachet|paquet|pack|lot|sac|rouleau|rl|paq\.?|pk|bx|seau|pot|bidon|can)\s*(?:de\s+|of\s+)?(\d{1,5})\s*(?:pcs|pc|pieces|piece|u\b|unites|units|dalles|tiles|ml|m2|m3|kg|l)?\b", txt_norm, re.IGNORECASE)
     if m:
         n = int(m.group(1))
@@ -2907,7 +2907,7 @@ def _content_per_unit_factor(real_unit: str | None, ref_unit: str | None, text: 
     ru = _unit_family(real_unit)
     fu = _unit_family(ref_unit)
     txt = (text or '')
-    txt = txt.lower().replace('?','i').replace('?','e').replace('?','e').replace('?','e').replace('?','o').replace('?','u').replace('?','a').replace('?','2').replace('?','3')
+    txt = txt.lower().replace('î','i').replace('é','e').replace('è','e').replace('ê','e').replace('ô','o').replace('û','u').replace('à','a').replace('²','2').replace('³','3')
     if not txt or not ru or not fu:
         return None
     measure_families = {'kg', 'l', 'm', 'm2', 'm3'}

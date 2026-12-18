@@ -2669,17 +2669,99 @@ def _norm_territory_label(v: str | None) -> str:
     if not t:
         return ''
     low = t.lower()
-    if 'france' in low and 'guadeloupe' in low:
+    low_norm = low
+    for a, b in [('\u00e9','e'),('\u00e8','e'),('\u00ea','e'),('\u00e0','a'),('\u00ee','i'),('\u00f4','o'),('\u00fb','u'),('\u00e7','c')]:
+        low_norm = low_norm.replace(a, b)
+    if 'france' in low_norm and 'guadeloupe' in low_norm:
         return 'France/Guadeloupe'
     mapping = {
         'fra': 'France', 'fr': 'France', 'france': 'France', 'metropole': 'France',
         'glp': 'Guadeloupe', 'guadeloupe': 'Guadeloupe',
         'guf': 'Guyane', 'guyane': 'Guyane',
         'mtq': 'Martinique', 'martinique': 'Martinique',
-        'reu': 'Reunion', 'réunion': 'Reunion', 'la reunion': 'Reunion',
+        'reu': 'Reunion', 'reunion': 'Reunion', 'la reunion': 'Reunion',
         'mayotte': 'Mayotte', 'myt': 'Mayotte',
+        'mu': 'Maurice', 'mus': 'Maurice', 'maurice': 'Maurice', 'mauritius': 'Maurice', 'ile maurice': 'Maurice',
+        'sc': 'Seychelles', 'syc': 'Seychelles', 'seychelles': 'Seychelles', 'seychelle': 'Seychelles',
     }
-    return mapping.get(low, t)
+    return mapping.get(low_norm, mapping.get(low, t))
+
+
+# --- Currency conversion (annual rates, EUR base) ---
+_DEFAULT_EUR_RATES = {
+    'MUR': 50.406924,  # 1 EUR = x MUR (Mauritius rupee)
+    'SCR': 15.521525,  # 1 EUR = x SCR (Seychelles rupee)
+}
+_TERRITORY_CURRENCY = {
+    'maurice': 'MUR', 'mauritius': 'MUR', 'mur': 'MUR', 'ile maurice': 'MUR',
+    'seychelles': 'SCR', 'seychelle': 'SCR', 'scr': 'SCR',
+    'france': 'EUR', 'guadeloupe': 'EUR', 'martinique': 'EUR', 'guyane': 'EUR',
+    'reunion': 'EUR', 'la reunion': 'EUR', 'mayotte': 'EUR', 'saint-martin': 'EUR', 'saint martin': 'EUR',
+}
+_FX_CACHE = {'rates': dict(_DEFAULT_EUR_RATES), 'fetched_at': None, 'year': None}
+
+
+def _territory_currency(territory: str | None) -> str:
+    t = (territory or '').strip().lower()
+    for a, b in [('\u00e9','e'),('\u00e8','e'),('\u00ea','e'),('\u00e0','a'),('\u00ee','i'),('\u00f4','o'),('\u00fb','u'),('\u00e7','c')]:
+        t = t.replace(a, b)
+    return _TERRITORY_CURRENCY.get(t, 'EUR')
+
+
+def _refresh_fx_rates_if_needed() -> dict:
+    # Fetch EUR rates once per calendar year (MUR/SCR). Falls back to defaults.
+    import json, urllib.request
+    year = datetime.now(timezone.utc).year
+    if _FX_CACHE.get('year') == year and _FX_CACHE.get('rates'):
+        return _FX_CACHE['rates']
+    cache_path = Path(__file__).resolve().parents[2] / 'data' / 'exchange_rates_eur.json'
+    try:
+        if cache_path.exists():
+            payload = json.loads(cache_path.read_text(encoding='utf-8'))
+            if int(payload.get('year') or 0) == year and isinstance(payload.get('rates'), dict):
+                rates = dict(_DEFAULT_EUR_RATES)
+                for k in ('MUR', 'SCR'):
+                    if payload['rates'].get(k):
+                        rates[k] = float(payload['rates'][k])
+                _FX_CACHE.update({'rates': rates, 'fetched_at': payload.get('fetched_at'), 'year': year})
+                return rates
+    except Exception:
+        pass
+    rates = dict(_DEFAULT_EUR_RATES)
+    fetched_at = None
+    try:
+        req = urllib.request.Request('https://open.er-api.com/v6/latest/EUR', headers={'User-Agent': 'ForgeAI/1.0'})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            payload = json.loads(resp.read().decode('utf-8'))
+        src = payload.get('rates') or {}
+        for code in ('MUR', 'SCR'):
+            if src.get(code):
+                rates[code] = float(src[code])
+        fetched_at = datetime.now(timezone.utc).isoformat()
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps({'year': year, 'fetched_at': fetched_at, 'base': 'EUR', 'rates': rates}, ensure_ascii=False, indent=2), encoding='utf-8')
+        except Exception:
+            pass
+    except Exception:
+        pass
+    _FX_CACHE.update({'rates': rates, 'fetched_at': fetched_at, 'year': year})
+    return rates
+
+
+def _convert_to_eur(amount: float | None, territory: str | None) -> tuple[float | None, str, float | None]:
+    # Return (amount_eur, currency_code, rate_per_eur_used).
+    if amount is None:
+        return None, _territory_currency(territory), None
+    ccy = _territory_currency(territory)
+    if ccy == 'EUR':
+        return float(amount), 'EUR', None
+    rates = _refresh_fx_rates_if_needed()
+    rate = rates.get(ccy)
+    if not rate or rate <= 0:
+        return float(amount), ccy, None
+    return float(amount) / float(rate), ccy, float(rate)
+
 
 def _extract_qty_from_text(*values: str | None) -> float | None:
     # Extract quantity from descriptions like:
@@ -3310,6 +3392,16 @@ async def get_article_cost_analysis(
             real = real_by_territory.get(terr)
             avg = real['avg'] if real else None
             real_uom = real.get('base_uom') if real else None
+            # Currency conversion (Mauritius MUR / Seychelles SCR -> EUR), annual rates
+            terr_currency = _territory_currency(terr)
+            fx_rate = None
+            avg_original = avg
+            ref_price_original = ref_price
+            if terr_currency != 'EUR':
+                avg, _ccy_real, fx_rate = _convert_to_eur(avg, terr)
+                ref_price, _ccy_ref, fx_rate_ref = _convert_to_eur(ref_price, terr)
+                if fx_rate_ref:
+                    fx_rate = fx_rate_ref
             # conversion: align real unit to reference unit when both factors are known
             real_factor = _unit_pack_factor(real_uom, ref_text)
             # try to detect from matched row descriptions when real is packaging unit without factor
@@ -3374,6 +3466,13 @@ async def get_article_cost_analysis(
 
             delta = (avg_cmp - ref_cmp) if (avg_cmp is not None and ref_cmp is not None) else None
             pct = ((delta / ref_cmp) * 100) if (delta is not None and ref_cmp) else None
+            fx_note = None
+            if terr_currency != 'EUR':
+                fx_note = f"Conversion devise {terr_currency}->EUR (1 EUR = {fx_rate:g} {terr_currency})" if fx_rate else f"Devise {terr_currency} (taux EUR indisponible)"
+                if conversion_note:
+                    conversion_note = fx_note + ' | ' + conversion_note
+                else:
+                    conversion_note = fx_note
             comparison[terr] = {
                 'article_cost_price': ac_price,
                 'catalogue_price': cat_price,
@@ -3387,9 +3486,14 @@ async def get_article_cost_analysis(
                 'reference_unit': (real_uom or ref_unit_used) if conversion_applied else ref_unit_used,
                 'reference_unit_raw': ref_unit_used,
                 'real_unit': real_uom,
-                'conversion_applied': conversion_applied,
+                'conversion_applied': conversion_applied or (terr_currency != 'EUR'),
                 'conversion_note': conversion_note,
                 'unit_status': unit_status,
+                'currency_code': 'EUR' if terr_currency != 'EUR' else 'EUR',
+                'source_currency_code': terr_currency,
+                'fx_rate_to_eur': fx_rate,
+                'real_avg_original_currency': avg_original,
+                'reference_price_original_currency': ref_price_original,
             }
 
         def _sort_dt(row):

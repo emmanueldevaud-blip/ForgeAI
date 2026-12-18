@@ -2838,7 +2838,7 @@ def _unit_family(unit: str | None) -> str | None:
         return 'box'
     if u in {'sac','sachet'}:
         return 'bag'
-    if u in {'rl','rouleau'}:
+    if u in {'rl','rouleau','bobine','couronne'}:
         return 'roll'
     if u in {'paq','paq.','paquet','pack','pk'}:
         return 'pack'
@@ -2852,6 +2852,10 @@ def _unit_family(unit: str | None) -> str | None:
         return 'panel'
     if u in {'lot','set'}:
         return 'lot'
+    if u in {'barre','tube','tuyau','profil','profile'}:
+        return 'bar'
+    if u in {'spl','spool'}:
+        return 'spool'
     return u
 
 
@@ -2911,39 +2915,57 @@ def _content_per_unit_factor(real_unit: str | None, ref_unit: str | None, text: 
     if not txt or not ru or not fu:
         return None
     measure_families = {'kg', 'l', 'm', 'm2', 'm3'}
-    pack_families = {'piece', 'box', 'bag', 'roll', 'pack', 'pot', 'can', 'bucket', 'panel', 'lot'}
+    pack_families = {'piece', 'box', 'bag', 'roll', 'pack', 'pot', 'can', 'bucket', 'panel', 'lot', 'bar', 'spool'}
+
+    def _find_measure(val_family: str, source: str) -> float | None:
+        if val_family == 'm2':
+            m = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:m2|m\u00b2)\b", source, re.IGNORECASE)
+            if m:
+                v = float(m.group(1).replace(',', '.'))
+                if 0 < v <= 100000:
+                    return v
+            m2l = re.search(r"(?:long|longueur|l)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*m\b.*?(?:larg|largeur|la)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*m\b", source, re.IGNORECASE)
+            if m2l:
+                a = float(m2l.group(1).replace(',', '.')) * float(m2l.group(2).replace(',', '.'))
+                if 0 < a <= 100000:
+                    return a
+            return None
+        if val_family == 'm':
+            # prefer explicit length markers
+            m = re.search(r"(?:longueur|long|couronne\s+de|rouleau\s+de|bobine\s+de|barre\s+de|tube\s+de)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(?:metres?|m(?![a-z0-9\u00b2\u00b3]))", source, re.IGNORECASE)
+            if m:
+                v = float(m.group(1).replace(',', '.'))
+                if 0.5 <= v <= 100000:
+                    return v
+            # fallback: any "N m" but avoid mm/cm/ml by lookahead and avoid small diameters
+            for m in re.finditer(r"(?<![a-z0-9])(\d+(?:[.,]\d+)?)\s*(?:metres?|m(?![a-z0-9\u00b2\u00b3]))", source, re.IGNORECASE):
+                v = float(m.group(1).replace(',', '.'))
+                if 1 <= v <= 100000:
+                    return v
+            return None
+        patterns = {
+            'kg': r"(\d+(?:[.,]\d+)?)\s*(?:kg|kilogrammes?|kilos?)\b",
+            'l': r"(\d+(?:[.,]\d+)?)\s*(?<![a-zA-Z])(?:litres?|l)(?![a-zA-Z0-9])",
+            'm3': r"(\d+(?:[.,]\d+)?)\s*(?:m3|m\u00b3)\b",
+        }
+        pat = patterns.get(val_family)
+        if not pat:
+            return None
+        m = re.search(pat, source, re.IGNORECASE)
+        if m:
+            v = float(m.group(1).replace(',', '.'))
+            if 0 < v <= 100000:
+                return v
+        return None
+
     if ru in pack_families and fu in measure_families:
-        patterns = {
-            'kg': r"(\d+(?:[.,]\d+)?)\s*(?:kg|kilogrammes?|kilos?)\b",
-            'l': r"(\d+(?:[.,]\d+)?)\s*(?<![a-zA-Z])(?:litres?|l)(?![a-zA-Z0-9])",
-            'm': r"(\d+(?:[.,]\d+)?)\s*(?:ml|m\b|metres?|mètres?)",
-            'm2': r"(\d+(?:[.,]\d+)?)\s*(?:m2|m²)\b",
-            'm3': r"(\d+(?:[.,]\d+)?)\s*(?:m3|m³)\b",
-        }
-        pat = patterns.get(fu)
-        if not pat:
-            return None
-        m = re.search(pat, txt, re.IGNORECASE)
-        if m:
-            val = float(m.group(1).replace(',', '.'))
-            if 0 < val <= 100000:
-                return val
+        val = _find_measure(fu, txt)
+        if val is not None:
+            return val
     if fu in pack_families and ru in measure_families:
-        patterns = {
-            'kg': r"(\d+(?:[.,]\d+)?)\s*(?:kg|kilogrammes?|kilos?)\b",
-            'l': r"(\d+(?:[.,]\d+)?)\s*(?<![a-zA-Z])(?:litres?|l)(?![a-zA-Z0-9])",
-            'm': r"(\d+(?:[.,]\d+)?)\s*(?:ml|m\b|metres?|mètres?)",
-            'm2': r"(\d+(?:[.,]\d+)?)\s*(?:m2|m²)\b",
-            'm3': r"(\d+(?:[.,]\d+)?)\s*(?:m3|m³)\b",
-        }
-        pat = patterns.get(ru)
-        if not pat:
-            return None
-        m = re.search(pat, txt, re.IGNORECASE)
-        if m:
-            val = float(m.group(1).replace(',', '.'))
-            if 0 < val <= 100000:
-                return 1.0 / val
+        val = _find_measure(ru, txt)
+        if val is not None:
+            return 1.0 / val
     return None
 
 

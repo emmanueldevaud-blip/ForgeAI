@@ -2808,7 +2808,7 @@ def _best_cost_match(cost: dict, cat: dict) -> tuple[int, str]:
 
 def _norm_unit_token(unit: str | None) -> str:
     u = (unit or '').strip().lower()
-    for a, b in [('?','e'),('?','e'),('?','e'),('?','a'),('?','i'),('?','o'),('?','u')]:
+    for a, b in [('é','e'),('è','e'),('ê','e'),('à','a'),('î','i'),('ô','o'),('û','u'),('²','2'),('³','3')]:
         u = u.replace(a, b)
     return u
 

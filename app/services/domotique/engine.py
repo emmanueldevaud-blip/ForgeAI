@@ -747,12 +747,61 @@ async def poll_device(db: AsyncSession, device: DomotiqueDevice) -> None:
     except RaspberryError as exc:
         comm_error = str(exc)
 
+    previous_status = device.status
     await _check_communication(db, device, ok=state is not None, error=comm_error)
 
     sensors: dict[str, DomotiqueSensor] = {}
     if state is not None:
         sensors = await _persist_sensor_values(db, device, state)
         await _sync_output_states(db, device, state["outputs"])
+
+    # Securite: perte de communication ou de mesure => couper toutes les sorties AUTO.
+    # - Com OK mais mesure temperature/humidite manquante: coupure immediate.
+    # - Reconnexion apres OFFLINE: coupure immediate avant toute reprise de regulation
+    #   (evite de repartir sur un etat relais inconnu/ancien).
+    safety_off_reason = None
+    if state is not None:
+        temp = state.get("temperature")
+        hum = state.get("humidity")
+        if temp is None or hum is None:
+            safety_off_reason = "mesure manquante (temperature/humidite)"
+        elif previous_status == "offline":
+            safety_off_reason = "reconnexion apres perte de communication"
+    if safety_off_reason:
+        outputs = (
+            await db.execute(
+                select(DomotiqueOutput).where(
+                    DomotiqueOutput.device_id == device.id,
+                    DomotiqueOutput.mode == OutputMode.AUTO,
+                    DomotiqueOutput.enabled == True,  # noqa: E712
+                )
+            )
+        ).scalars().all()
+        # Force OFF sur toutes les sorties AUTO (meme si DB pense deja OFF), surtout apres reconnexion.
+        desired = {o.index: False for o in outputs}
+        await _apply_desired_states(db, device, desired, cycle)
+        await _add_event(
+            db,
+            device,
+            "safety_off",
+            f"Securite: {safety_off_reason} -> toutes les sorties AUTO coupees.",
+            cycle=cycle,
+            metadata={"reason": safety_off_reason},
+        )
+        await db.commit()
+        return
+
+    # Perte de com (state None): impossible de commander le Pi maintenant.
+    # On journalise; la coupure effective sera forcee a la reconnexion.
+    if state is None and previous_status != "offline":
+        await _add_event(
+            db,
+            device,
+            "safety_off_pending",
+            "Securite: perte de communication detectee -> coupure des sorties AUTO sera forcee a la reconnexion.",
+            cycle=cycle,
+            metadata={"reason": "comm_loss"},
+        )
 
     # Hors cycle actif (pas de cycle, ou cycle non "running") : aucune sortie
     # automatique ne doit rester sous tension. Chaque poll reessaie l'arret

@@ -359,6 +359,48 @@ class ChiffrageArticleReference(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class ChiffrageRatio(Base):
+    __tablename__ = "chiffrage_ratios"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    rate_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    group_code: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    group_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    unit_code: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    hours_per_unit: Mapped[Decimal | None] = mapped_column(Numeric(16, 6), nullable=True)
+    total_pu: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    remark: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_file: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    lines: Mapped[list["ChiffrageRatioLine"]] = relationship(back_populates="ratio", cascade="all, delete-orphan", order_by="ChiffrageRatioLine.line_order")
+
+
+class ChiffrageRatioLine(Base):
+    __tablename__ = "chiffrage_ratio_lines"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    ratio_id: Mapped[int] = mapped_column(ForeignKey("chiffrage_ratios.id", ondelete="CASCADE"), nullable=False, index=True)
+    line_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    article_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(16, 6), nullable=True)
+    unit_code: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    line_total: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    remark: Mapped[str | None] = mapped_column(Text, nullable=True)
+    matched_catalogue_code_std: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    matched_catalogue_code_hub: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    matched_catalogue_label: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    match_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    ratio: Mapped["ChiffrageRatio"] = relationship(back_populates="lines")
+
+
 class ChiffrageImportCorrectionAudit(Base):
     __tablename__ = "chiffrage_import_correction_audits"
 

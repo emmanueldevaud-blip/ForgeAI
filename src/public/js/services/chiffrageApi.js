@@ -316,6 +316,38 @@ export const chiffrageApi = {
   },
 
   // Unit conversions (analyse article)
+  // Ratios (onglet Ratios - Outils chiffrage)
+  listRatios(params = {}) { return request('GET', '/chiffrage/ratios', null, params); },
+  previewImportRatios(file) {
+    const form = new FormData();
+    form.append('file', file);
+    const token = api.token;
+    return fetch('/chiffrage/ratios/import/preview', {
+      method: 'POST',
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      credentials: 'include',
+      body: form,
+    }).then(async (r) => {
+      if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur aper?u import ratios'); }
+      return r.json();
+    });
+  },
+  applyImportRatios(file) {
+    const form = new FormData();
+    form.append('file', file);
+    const token = api.token;
+    return fetch('/chiffrage/ratios/import/apply', {
+      method: 'POST',
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      credentials: 'include',
+      body: form,
+    }).then(async (r) => {
+      if (!r.ok) { const e = await r.json().catch(() => ({ detail: r.statusText })); throw new Error(e.detail || 'Erreur import ratios'); }
+      return r.json();
+    });
+  },
+
+  // Conversions unites (B/C)
   listUnitConversions(params = {}) { return request('GET', '/chiffrage/unit-conversions', null, params); },
   createUnitConversion(payload) { return request('POST', '/chiffrage/unit-conversions', payload); },
   updateUnitConversion(id, payload) { return request('PUT', `/chiffrage/unit-conversions/${id}`, payload); },

@@ -1,0 +1,229 @@
+import { chiffrageApi } from '../services/chiffrageApi.js';
+import { toast } from '../components/Toast.js';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+function fmtNum(v) {
+  if (v === null || v === undefined || v === '') return '-';
+  const n = Number(v);
+  if (Number.isNaN(n)) return String(v);
+  return n.toLocaleString('fr-FR', { maximumFractionDigits: 4 });
+}
+
+export function createChiffrageRatiosPage() {
+  let container = null;
+  let state = {
+    loading: false,
+    error: null,
+    q: '',
+    items: [],
+    total: 0,
+    expanded: {},
+    importOpen: false,
+    importFile: null,
+    importPreview: null,
+    importing: false,
+  };
+
+  function setState(patch) { state = { ...state, ...patch }; render(); }
+
+  async function load() {
+    setState({ loading: true, error: null });
+    try {
+      const res = await chiffrageApi.listRatios({ q: state.q || undefined, limit: 1000, offset: 0 });
+      setState({ loading: false, items: res.items || [], total: res.total || 0 });
+    } catch (e) {
+      setState({ loading: false, error: e?.message || 'Erreur chargement ratios' });
+    }
+  }
+
+  function grouped() {
+    const map = new Map();
+    for (const r of state.items) {
+      const gk = r.group_code || '__nogroup__';
+      if (!map.has(gk)) map.set(gk, { group_code: r.group_code || '', group_label: r.group_label || 'Sans groupe', items: [] });
+      map.get(gk).items.push(r);
+    }
+    return Array.from(map.values());
+  }
+
+  function toggle(key) { setState({ expanded: { ...state.expanded, [key]: !state.expanded[key] } }); }
+
+  async function onFile(file) {
+    if (!file) return;
+    state.importFile = file; state.importOpen = true; state.importPreview = null;
+    setState({ importing: true });
+    try {
+      const preview = await chiffrageApi.previewImportRatios(file);
+      setState({ importing: false, importPreview: preview, importOpen: true });
+    } catch (e) {
+      setState({ importing: false, importOpen: true });
+      toast.show(e?.message || 'Erreur aper?u import ratios', 'error');
+    }
+  }
+
+  async function applyImport() {
+    if (!state.importFile) { toast.show('S?lectionnez un fichier.', 'error'); return; }
+    setState({ importing: true });
+    try {
+      const res = await chiffrageApi.applyImportRatios(state.importFile);
+      toast.show(`Import ratios termin? : ${res.ratios_created || 0} ratio(s), ${res.lines_created || 0} ligne(s).`, 'success');
+      state.importOpen = false; state.importFile = null; state.importPreview = null;
+      setState({ importing: false });
+      await load();
+    } catch (e) {
+      setState({ importing: false });
+      toast.show(e?.message || 'Erreur import ratios', 'error');
+    }
+  }
+
+  function renderImportModal() {
+    if (!state.importOpen) return '';
+    const p = state.importPreview;
+    return `
+      <div class="modal-overlay" id="ratio-import-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:1000;">
+        <div class="card" style="width:min(960px,94vw);max-height:90vh;overflow:auto;padding:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
+            <h3 style="margin:0;">Importer Ratios (onglet Ratios)</h3>
+            <button class="btn btn-secondary btn-sm" id="ratio-import-close">Fermer</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:12px;">
+            <label class="form-group" style="margin:0;"><span style="font-size:12px;">Fichier Excel</span><input type="file" id="ratio-import-file" class="form-input" accept=".xlsx,.xlsm,.xls"></label>
+            <button class="btn btn-primary" id="ratio-import-apply" ${state.importing ? 'disabled' : ''}>${state.importing ? 'Traitement...' : 'Confirmer import'}</button>
+          </div>
+          ${p ? `
+            <div class="text-muted" style="margin-bottom:10px;font-size:12px;">
+              Fichier: <strong>${escapeHtml(p.source_file || '-')}</strong> ? Onglet: <strong>${escapeHtml(p.sheet_name || '-')}</strong> ? Lignes lues: <strong>${p.total_rows_read || 0}</strong> ? Ratios: <strong>${p.ratios_detected || 0}</strong> ? Lignes articles: <strong>${p.lines_detected || 0}</strong> ? Groupes: <strong>${p.groups_detected || 0}</strong>
+            </div>
+            <div class="table-wrapper" style="max-height:50vh;overflow:auto;"><table class="users-table"><thead><tr><th>Code</th><th>Ratio</th><th>Unit?</th><th>Nb articles</th><th>PU total</th></tr></thead><tbody>
+              ${(p.sample || []).map(r => `<tr><td><code>${escapeHtml(r.code || '')}</code></td><td>${escapeHtml(r.title || '')}</td><td>${escapeHtml(r.unit_code || '-')}</td><td style="text-align:center;">${r.lines_count || 0}</td><td style="text-align:right;">${fmtNum(r.total_pu)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-muted">Aucun ratio d?tect?.</td></tr>'}
+            </tbody></table></div>
+          ` : `<div class="text-muted">S?lectionnez un fichier pour afficher l?aper?u.</div>`}
+        </div>
+      </div>`;
+  }
+
+  function renderRatioLines(r) {
+    const lines = r.lines || [];
+    if (!lines.length) return '<div class="text-muted" style="padding:8px 0;">Aucune ligne article.</div>';
+    return `
+      <div class="table-wrapper" style="max-height:45vh;overflow:auto;margin-top:8px;"><table class="users-table" style="font-size:12px;">
+        <thead><tr><th>#</th><th>Article</th><th>Qt? unitaire</th><th>Unit?</th><th>PU article</th><th>PU ligne</th><th>Remarque</th><th>Lien catalogue</th></tr></thead>
+        <tbody>
+          ${lines.map((ln, i) => {
+            const linked = ln.matched_catalogue_code_std || ln.matched_catalogue_code_hub || ln.matched_catalogue_label;
+            const linkLabel = linked ? `${escapeHtml(ln.matched_catalogue_code_std || ln.matched_catalogue_code_hub || '')}${ln.matched_catalogue_label ? ` - ${escapeHtml(ln.matched_catalogue_label)}` : ''}` : '<span class="text-muted">Non li?</span>';
+            return `<tr>
+              <td>${i + 1}</td>
+              <td>${escapeHtml(ln.article_name || '-')}</td>
+              <td style="text-align:right;">${fmtNum(ln.quantity)}</td>
+              <td>${escapeHtml(ln.unit_code || '-')}</td>
+              <td style="text-align:right;">${fmtNum(ln.unit_price)}</td>
+              <td style="text-align:right;">${fmtNum(ln.line_total)}</td>
+              <td title="${escapeHtml(ln.remark || '')}">${escapeHtml(ln.remark || '-')}</td>
+              <td>${linkLabel}${ln.match_score ? ` <span class="text-muted">(${ln.match_score}%)</span>` : ''}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>`;
+  }
+
+  function render() {
+    if (!container) return;
+    const groups = grouped();
+    const totalLines = state.items.reduce((s, r) => s + (r.lines_count || 0), 0);
+    const totalLinked = state.items.reduce((s, r) => s + (r.linked_count || 0), 0);
+
+    container.innerHTML = `
+      <div class="page-header" style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;">
+        <div>
+          <h1>Chiffrage - Ratios</h1>
+          <p class="text-muted">Ratios import?s depuis l?onglet ?Ratios? (Outils chiffrage). Chaque ratio contient une s?rie d?articles.</p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button class="btn btn-secondary" id="ratio-refresh">Actualiser</button>
+          <button class="btn btn-primary" id="ratio-import-open">Importer</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:12px;">
+        <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;">
+          <label class="form-group" style="margin:0;min-width:260px;"><span style="font-size:12px;">Recherche</span><input class="form-input" id="ratio-q" value="${escapeHtml(state.q)}" placeholder="Code, titre, groupe..."></label>
+          <button class="btn btn-secondary" id="ratio-search">Filtrer</button>
+          <div class="text-muted" style="font-size:12px;margin-left:auto;">${state.total} ratio(s) ? ${totalLines} ligne(s) ? ${totalLinked} li?e(s) catalogue</div>
+        </div>
+      </div>
+
+      <div class="card">
+        ${state.loading ? '<div class="empty-state">Chargement...</div>' : ''}
+        ${state.error ? `<div class="text-danger" style="padding:8px 0;">${escapeHtml(state.error)}</div>` : ''}
+        ${(!state.loading && !state.items.length) ? '<div class="empty-state">Aucun ratio import?. Utilisez ?Importer?.</div>' : ''}
+        ${groups.map(g => {
+          const gKey = `g:${g.group_code || 'none'}`;
+          const gOpen = !!state.expanded[gKey];
+          return `
+            <div style="border:1px solid var(--color-border,#e5e7eb);border-radius:8px;margin-bottom:10px;overflow:hidden;">
+              <div data-toggle="${escapeHtml(gKey)}" style="padding:10px 12px;background:var(--color-bg-secondary,#f8fafc);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:700;">
+                <div><span aria-hidden="true">${gOpen ? '?' : '?'}</span> ${escapeHtml(g.group_code || '?')} ${escapeHtml(g.group_label || '')}</div>
+                <div class="text-muted" style="font-weight:500;">${g.items.length} ratio(s)</div>
+              </div>
+              ${gOpen ? `<div style="padding:8px 10px;">
+                ${g.items.map(r => {
+                  const rKey = `r:${r.id}`;
+                  const rOpen = !!state.expanded[rKey];
+                  return `
+                    <div style="border-top:1px solid var(--color-border,#eef2f7);padding:8px 0;">
+                      <div data-toggle="${escapeHtml(rKey)}" style="cursor:pointer;display:grid;grid-template-columns:minmax(120px,160px) 1fr 90px 90px 110px;gap:8px;align-items:center;">
+                        <div><span aria-hidden="true">${rOpen ? '?' : '?'}</span> <code>${escapeHtml(r.code || '')}</code></div>
+                        <div>${escapeHtml(r.title || '-')} ${r.rate_label ? `<span class="text-muted">(${escapeHtml(r.rate_label)})</span>` : ''}</div>
+                        <div class="text-muted">${escapeHtml(r.unit_code || '-')}</div>
+                        <div class="text-muted" style="text-align:center;">${r.lines_count || 0} art.</div>
+                        <div style="text-align:right;">${fmtNum(r.total_pu)}</div>
+                      </div>
+                      ${rOpen ? `
+                        <div style="padding:8px 0 4px 18px;">
+                          <div class="text-muted" style="font-size:12px;">${r.hours_per_unit != null ? `Heures/unit?: ${fmtNum(r.hours_per_unit)} ? ` : ''}${r.remark ? `Remarque: ${escapeHtml(r.remark)}` : ''}</div>
+                          ${renderRatioLines(r)}
+                        </div>` : ''}
+                    </div>`;
+                }).join('')}
+              </div>` : ''}
+            </div>`;
+        }).join('')}
+      </div>
+
+      ${renderImportModal()}
+    `;
+
+    bind();
+  }
+
+  function bind() {
+    container.querySelector('#ratio-refresh')?.addEventListener('click', () => load());
+    container.querySelector('#ratio-search')?.addEventListener('click', () => { state.q = container.querySelector('#ratio-q')?.value?.trim() || ''; load(); });
+    container.querySelector('#ratio-q')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { state.q = e.target.value?.trim() || ''; load(); } });
+    container.querySelector('#ratio-import-open')?.addEventListener('click', () => setState({ importOpen: true }));
+    container.querySelector('#ratio-import-close')?.addEventListener('click', () => setState({ importOpen: false }));
+    container.querySelector('#ratio-import-overlay')?.addEventListener('click', (e) => { if (e.target?.id === 'ratio-import-overlay') setState({ importOpen: false }); });
+    container.querySelector('#ratio-import-file')?.addEventListener('change', (e) => onFile(e.target.files?.[0] || null));
+    container.querySelector('#ratio-import-apply')?.addEventListener('click', () => applyImport());
+    container.querySelectorAll('[data-toggle]').forEach(el => el.addEventListener('click', () => toggle(el.getAttribute('data-toggle'))));
+  }
+
+  return {
+    async render() {
+      container = document.createElement('div');
+      container.className = 'page chiffrage-ratios-page';
+      render();
+      await load();
+      return container;
+    },
+    unmount() { container = null; }
+  };
+}

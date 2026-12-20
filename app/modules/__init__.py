@@ -464,22 +464,28 @@ class QuotingModule(BaseModule):
                     "order": 2,
                 },
                 {
-                    "name": "Standards",
+                    "name": "Articles",
                     "icon": "bookmark",
                     "route": "/chiffrage/standards",
                     "order": 3,
                 },
                 {
+                    "name": "Ratios",
+                    "icon": "percent",
+                    "route": "/chiffrage/ratios",
+                    "order": 4,
+                },
+                {
                     "name": "Références",
                     "icon": "database",
                     "route": "/chiffrage/references",
-                    "order": 4,
+                    "order": 5,
                 },
                 {
                     "name": "Analyse",
                     "icon": "bar-chart-2",
                     "route": "/chiffrage/analyse",
-                    "order": 5,
+                    "order": 6,
                 }
             ],
         }]

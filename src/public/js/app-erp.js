@@ -14,6 +14,7 @@ import { createChiffrageProjectDetailPage } from './pages/ChiffrageProjectDetail
 import { createChiffrageVersionDetailPage } from './pages/ChiffrageVersionDetailPage.js?v=1';
 import { createChiffrageComparisonPage } from './pages/ChiffrageComparisonPage.js?v=1';
 import { createChiffrageStandardsPage } from './pages/ChiffrageStandardsPage.js?v=1';
+import { createChiffrageRatiosPage } from './pages/ChiffrageRatiosPage.js?v=1';
 import { createChiffrageReferencesPage } from './pages/ChiffrageReferencesPage.js?v=1';
 import { createChiffrageAnalyticsPage } from './pages/ChiffrageAnalyticsPage.js?v=1';
 import { createBuildingRefsPage } from './pages/BuildingRefsPage.js';
@@ -275,6 +276,10 @@ async function initializeApp() {
     }, { requiresAuth: true, permissions: ['chiffrage.compare'], module: 'quoting' })
     .addRoute('/chiffrage/standards', async (route) => {
       await showChiffrageStandardsPage(route);
+    }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })
+
+    .addRoute('/chiffrage/ratios', async (route) => {
+      await showChiffrageRatiosPage(route);
     }, { requiresAuth: true, permissions: ['chiffrage.view'], module: 'quoting' })
     .addRoute('/chiffrage/references', async (route) => {
       await showChiffrageReferencesPage(route);
@@ -892,6 +897,7 @@ let chiffrageProjectDetailPage = null;
 let chiffrageVersionDetailPage = null;
 let chiffrageComparisonPage = null;
 let chiffrageStandardsPage = null;
+let chiffrageRatiosPage = null;
 let chiffrageReferencesPage = null;
 let chiffrageAnalyticsPage = null;
 
@@ -952,6 +958,18 @@ async function showChiffrageStandardsPage(route) {
     appShell.showContent(await chiffrageStandardsPage.render(route));
   } catch (error) {
     console.error('Erreur affichage Chiffrage standards:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showChiffrageRatiosPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    chiffrageRatiosPage = createChiffrageRatiosPage();
+    appShell.showContent(await chiffrageRatiosPage.render(route));
+  } catch (error) {
+    console.error('Erreur affichage Chiffrage ratios:', error);
     appShell.showError(error);
   }
 }

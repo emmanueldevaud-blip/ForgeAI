@@ -20,6 +20,8 @@ from app.models.chiffrage import (
     ChiffrageBudgetEdeDetail,
     ChiffrageStandardArticleCost,
     ChiffrageCatalogueArticle,
+    ChiffrageRatio,
+    ChiffrageRatioLine,
     ChiffrageArticleUnitConversion,
     ChiffrageCostDetail,
 )
@@ -3078,6 +3080,333 @@ def _unit_display(unit: str | None) -> str | None:
     u = (unit or '').strip()
     return u or None
 
+
+
+# -------------------- Ratios (import onglet Ratios - Outils chiffrage) --------------------
+
+def _ratio_norm_header(v):
+    return (str(v or "")).strip().lower().replace("?","e").replace("?","e").replace("?","e").replace("?","a").replace("?","i").replace("?","i").replace("?","o").replace("?","u").replace("'"," ")
+
+
+def _parse_ratios_workbook(file_bytes: bytes, source_file: str) -> dict:
+    from openpyxl import load_workbook
+    from io import BytesIO
+    wb = load_workbook(BytesIO(file_bytes), data_only=True)
+    sheet_name = None
+    for n in wb.sheetnames:
+        if "ratio" in (n or "").lower():
+            sheet_name = n
+            break
+    if not sheet_name:
+        raise ValueError("Onglet 'Ratios' introuvable dans le fichier")
+
+    ws = wb[sheet_name]
+    # find header row (contains Code and Ratio)
+    header_row_idx = None
+    headers = []
+    for i, row in enumerate(ws.iter_rows(min_row=1, max_row=10, values_only=True), start=1):
+        vals = [_ratio_norm_header(v) for v in row[:15]]
+        if "code" in vals and "ratio" in vals:
+            header_row_idx = i
+            headers = list(row[:20])
+            break
+    if header_row_idx is None:
+        raise ValueError("En-t?tes Ratios introuvables (colonnes Code / Ratio)")
+
+    def col(*names):
+        for idx, h in enumerate(headers):
+            hn = _ratio_norm_header(h)
+            for name in names:
+                if hn == _ratio_norm_header(name):
+                    return idx
+        return None
+
+    c_code = col("Code")
+    c_ratio = col("Ratio")
+    c_rate = col("Rate")
+    c_unit = col("unit?", "unite")
+    c_hours = col("heures/unit?", "heures/unite")
+    c_article = col("Article")
+    c_qty = col("Quanti? unitaire", "Quantite unitaire", "Quantit? unitaire")
+    c_unit_article = col("Unit? article", "Unite article")
+    c_pu_article = col("PU article")
+    c_pu_ratio = col("PU Ratio")
+    c_remark = col("Remarque")
+
+    ratios = {}
+    groups = {}
+    current_group_code = None
+    current_group_label = None
+    current_ratio_code = None
+    warnings = []
+    total_rows = 0
+
+    for row in ws.iter_rows(min_row=header_row_idx + 1, values_only=True):
+        vals = list(row[:20])
+        if all(v is None or str(v).strip() == "" for v in vals[:12]):
+            continue
+        total_rows += 1
+        code = str(vals[c_code]).strip() if c_code is not None and vals[c_code] is not None else ""
+        ratio_title = str(vals[c_ratio]).strip() if c_ratio is not None and vals[c_ratio] is not None else ""
+        rate = str(vals[c_rate]).strip() if c_rate is not None and vals[c_rate] is not None else ""
+        unit = str(vals[c_unit]).strip() if c_unit is not None and vals[c_unit] is not None else ""
+        hours = vals[c_hours] if c_hours is not None else None
+        article = str(vals[c_article]).strip() if c_article is not None and vals[c_article] is not None else ""
+        qty = vals[c_qty] if c_qty is not None else None
+        unit_article = str(vals[c_unit_article]).strip() if c_unit_article is not None and vals[c_unit_article] is not None else ""
+        pu_article = vals[c_pu_article] if c_pu_article is not None else None
+        pu_ratio = vals[c_pu_ratio] if c_pu_ratio is not None else None
+        remark = str(vals[c_remark]).strip() if c_remark is not None and vals[c_remark] is not None else ""
+
+        # detect group row: code like A0000-000 / B0000-000 and no article and has title
+        is_group = bool(code) and bool(ratio_title) and not article and re.match(r"^[A-Z]0+[- ]?0+$", code.replace(" ", "")) is not None
+        # also treat as group if code ends with 000-000
+        if not is_group and code and ratio_title and not article:
+            if re.match(r"^[A-Z]\d{4}-000$", code.strip()):
+                is_group = True
+        if is_group:
+            current_group_code = code
+            current_group_label = ratio_title
+            groups[current_group_code] = current_group_label
+            continue
+
+        if code:
+            current_ratio_code = code
+        ratio_code = current_ratio_code
+        if not ratio_code:
+            continue
+
+        # create ratio header when we see a title/rate/unit/hours on a line
+        if ratio_code not in ratios:
+            ratios[ratio_code] = {
+                "code": ratio_code,
+                "title": ratio_title or None,
+                "rate_label": rate or None,
+                "group_code": current_group_code,
+                "group_label": current_group_label,
+                "unit_code": unit or None,
+                "hours_per_unit": hours,
+                "total_pu": pu_ratio if (ratio_title or rate or unit) else None,
+                "remark": remark or None,
+                "source_file": source_file,
+                "lines": [],
+            }
+        else:
+            r = ratios[ratio_code]
+            if ratio_title and not r.get("title"):
+                r["title"] = ratio_title
+            if rate and not r.get("rate_label"):
+                r["rate_label"] = rate
+            if unit and not r.get("unit_code"):
+                r["unit_code"] = unit
+            if hours is not None and r.get("hours_per_unit") is None:
+                r["hours_per_unit"] = hours
+            if r.get("group_code") is None and current_group_code:
+                r["group_code"] = current_group_code
+                r["group_label"] = current_group_label
+            # header remark/total on first line
+            if ratio_title and remark and not r.get("remark"):
+                r["remark"] = remark
+            if ratio_title and pu_ratio is not None and r.get("total_pu") is None:
+                r["total_pu"] = pu_ratio
+
+        # article line
+        has_article = bool(article) or qty is not None or pu_article is not None or unit_article
+        if has_article and article:
+            ratios[ratio_code]["lines"].append({
+                "article_name": article,
+                "quantity": qty,
+                "unit_code": unit_article or None,
+                "unit_price": pu_article,
+                "line_total": pu_ratio,
+                "remark": remark or None,
+            })
+
+    # clean
+    ratio_list = []
+    for r in ratios.values():
+        # keep only ratios with a title or lines
+        if not r.get("title") and not r.get("lines"):
+            continue
+        ratio_list.append(r)
+
+    return {
+        "sheet_name": sheet_name,
+        "source_file": source_file,
+        "total_rows_read": total_rows,
+        "ratios_detected": len(ratio_list),
+        "lines_detected": sum(len(r["lines"]) for r in ratio_list),
+        "groups_detected": len(groups),
+        "warnings": warnings[:20],
+        "ratios": ratio_list,
+    }
+
+
+async def preview_import_ratios(db: AsyncSession, *, file_bytes: bytes, source_file: str) -> dict:
+    parsed = _parse_ratios_workbook(file_bytes, source_file)
+    sample = []
+    for r in parsed["ratios"][:20]:
+        sample.append({
+            "code": r.get("code"),
+            "title": r.get("title"),
+            "unit_code": r.get("unit_code"),
+            "lines_count": len(r.get("lines") or []),
+            "total_pu": r.get("total_pu"),
+        })
+    return {
+        "source_file": parsed["source_file"],
+        "sheet_name": parsed["sheet_name"],
+        "total_rows_read": parsed["total_rows_read"],
+        "ratios_detected": parsed["ratios_detected"],
+        "lines_detected": parsed["lines_detected"],
+        "groups_detected": parsed["groups_detected"],
+        "warnings": parsed["warnings"],
+        "sample": sample,
+    }
+
+
+async def apply_import_ratios(db: AsyncSession, *, file_bytes: bytes, source_file: str, actor_user_id: int | None = None) -> dict:
+    parsed = _parse_ratios_workbook(file_bytes, source_file)
+    # replace strategy: delete existing ratios/lines then insert (simple and deterministic)
+    existing = (await db.execute(select(ChiffrageRatio))).scalars().all()
+    for r in existing:
+        await db.delete(r)
+    await db.flush()
+
+    # preload catalogue for loose matching
+    cat_rows = (await db.execute(select(ChiffrageCatalogueArticle.code_hub, ChiffrageCatalogueArticle.code_std, ChiffrageCatalogueArticle.title))).all()
+    cat_index = []
+    for code_hub, code_std, title in cat_rows:
+        tnorm = _norm_match_text(title)
+        if tnorm:
+            cat_index.append((code_hub, code_std, title, tnorm))
+
+    def _match_catalogue(name: str | None):
+        n = _norm_match_text(name)
+        if not n:
+            return None, None, None, 0
+        best = None
+        # exact/contains quick pass
+        for code_hub, code_std, title, tnorm in cat_index:
+            if not tnorm:
+                continue
+            if n == tnorm:
+                return code_std, code_hub, title, 100
+            if n in tnorm or tnorm in n:
+                score = 90
+            else:
+                # token overlap
+                a = set(n.split())
+                b = set(tnorm.split())
+                if not a or not b:
+                    continue
+                inter = len(a & b)
+                union = len(a | b)
+                score = int((inter / union) * 100) if union else 0
+            if score >= 60 and (best is None or score > best[3]):
+                best = (code_std, code_hub, title, score)
+        return best if best else (None, None, None, 0)
+
+    created_ratios = 0
+    created_lines = 0
+    for r in parsed["ratios"]:
+        ratio = ChiffrageRatio(
+            code=str(r.get("code") or "").strip(),
+            title=r.get("title"),
+            rate_label=r.get("rate_label"),
+            group_code=r.get("group_code"),
+            group_label=r.get("group_label"),
+            unit_code=r.get("unit_code"),
+            hours_per_unit=r.get("hours_per_unit"),
+            total_pu=r.get("total_pu"),
+            remark=r.get("remark"),
+            source_file=source_file,
+        )
+        db.add(ratio)
+        await db.flush()
+        created_ratios += 1
+        for i, ln in enumerate(r.get("lines") or [], start=1):
+            code_std, code_hub, label, score = _match_catalogue(ln.get("article_name"))
+            db.add(ChiffrageRatioLine(
+                ratio_id=ratio.id,
+                line_order=i,
+                article_name=ln.get("article_name"),
+                quantity=ln.get("quantity"),
+                unit_code=ln.get("unit_code"),
+                unit_price=ln.get("unit_price"),
+                line_total=ln.get("line_total"),
+                remark=ln.get("remark"),
+                matched_catalogue_code_std=code_std,
+                matched_catalogue_code_hub=code_hub,
+                matched_catalogue_label=label,
+                match_score=score if score else None,
+            ))
+            created_lines += 1
+
+    await db.commit()
+    return {
+        "source_file": source_file,
+        "ratios_created": created_ratios,
+        "lines_created": created_lines,
+        "groups_detected": parsed["groups_detected"],
+    }
+
+
+async def list_ratios(db: AsyncSession, *, q: str | None = None, group_code: str | None = None, limit: int = 500, offset: int = 0) -> dict:
+    stmt = select(ChiffrageRatio).options(selectinload(ChiffrageRatio.lines)).order_by(ChiffrageRatio.group_code.asc().nulls_last(), ChiffrageRatio.code.asc())
+    if q:
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(ChiffrageRatio.code.ilike(like), ChiffrageRatio.title.ilike(like), ChiffrageRatio.group_label.ilike(like)))
+    if group_code:
+        stmt = stmt.where(ChiffrageRatio.group_code == group_code.strip())
+    rows = (await db.execute(stmt.limit(limit).offset(offset))).scalars().unique().all()
+
+    # count total (simple)
+    count_stmt = select(func.count(ChiffrageRatio.id))
+    if q:
+        like = f"%{q.strip()}%"
+        count_stmt = count_stmt.where(or_(ChiffrageRatio.code.ilike(like), ChiffrageRatio.title.ilike(like), ChiffrageRatio.group_label.ilike(like)))
+    if group_code:
+        count_stmt = count_stmt.where(ChiffrageRatio.group_code == group_code.strip())
+    total = (await db.execute(count_stmt)).scalar() or 0
+
+    items = []
+    for r in rows:
+        lines = list(r.lines or [])
+        linked = sum(1 for ln in lines if ln.matched_catalogue_code_std or ln.matched_catalogue_code_hub)
+        items.append({
+            "id": r.id,
+            "code": r.code,
+            "title": r.title,
+            "rate_label": r.rate_label,
+            "group_code": r.group_code,
+            "group_label": r.group_label,
+            "unit_code": r.unit_code,
+            "hours_per_unit": float(r.hours_per_unit) if r.hours_per_unit is not None else None,
+            "total_pu": float(r.total_pu) if r.total_pu is not None else None,
+            "remark": r.remark,
+            "source_file": r.source_file,
+            "lines_count": len(lines),
+            "linked_count": linked,
+            "lines": [
+                {
+                    "id": ln.id,
+                    "line_order": ln.line_order,
+                    "article_name": ln.article_name,
+                    "quantity": float(ln.quantity) if ln.quantity is not None else None,
+                    "unit_code": ln.unit_code,
+                    "unit_price": float(ln.unit_price) if ln.unit_price is not None else None,
+                    "line_total": float(ln.line_total) if ln.line_total is not None else None,
+                    "remark": ln.remark,
+                    "matched_catalogue_code_std": ln.matched_catalogue_code_std,
+                    "matched_catalogue_code_hub": ln.matched_catalogue_code_hub,
+                    "matched_catalogue_label": ln.matched_catalogue_label,
+                    "match_score": ln.match_score,
+                }
+                for ln in lines
+            ],
+        })
+    return {"items": items, "total": total}
 async def get_article_cost_analysis(
     db: AsyncSession,
     *,

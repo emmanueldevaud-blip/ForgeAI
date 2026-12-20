@@ -1387,6 +1387,45 @@ async def apply_import_catalogue_articles(
 
 
 
+@router.get("/ratios")
+async def list_ratios(
+    q: str | None = Query(default=None),
+    group_code: str | None = Query(default=None),
+    limit: int = Query(default=500, ge=1, le=2000),
+    offset: int = Query(default=0, ge=0),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await svc.list_ratios(db, q=q, group_code=group_code, limit=limit, offset=offset)
+
+
+@router.post("/ratios/import/preview")
+async def preview_import_ratios(
+    file: UploadFile = File(...),
+    _: object = Depends(require_module_enabled("quoting")),
+    __: object = Depends(require_permission("chiffrage.import")),
+    db: AsyncSession = Depends(get_db),
+):
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Fichier vide")
+    return await svc.preview_import_ratios(db, file_bytes=content, source_file=file.filename or "ratios.xlsx")
+
+
+@router.post("/ratios/import/apply")
+async def apply_import_ratios(
+    file: UploadFile = File(...),
+    _: object = Depends(require_module_enabled("quoting")),
+    current_user=Depends(require_permission("chiffrage.import")),
+    db: AsyncSession = Depends(get_db),
+):
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Fichier vide")
+    return await svc.apply_import_ratios(db, file_bytes=content, source_file=file.filename or "ratios.xlsx", actor_user_id=current_user.id)
+
+
 @router.get("/unit-conversions", response_model=list[ArticleUnitConversionResponse])
 async def list_article_unit_conversions(
     q: str | None = Query(default=None),

@@ -160,8 +160,12 @@ export function createChiffrageRatiosPage() {
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" style="overflow-x:auto;">
         ${state.loading ? '<div class="empty-state">Chargement...</div>' : ''}
+        ${(!state.loading && state.items.length) ? `
+          <div style="display:grid;grid-template-columns:minmax(120px,160px) minmax(180px,1fr) 90px 110px 120px 140px 110px;gap:8px;padding:6px 10px;border-bottom:1px solid var(--color-border,#e5e7eb);font-size:11px;color:var(--color-text-muted,#64748b);font-weight:600;">
+            <div>Code</div><div>Ratio</div><div>Unit?</div><div>Heures/u</div><div style="text-align:right;">Co?t (PU)</div><div style="text-align:center;">Articles / liaison</div><div style="text-align:right;">Remarque</div>
+          </div>` : ''}
         ${state.error ? `<div class="text-danger" style="padding:8px 0;">${escapeHtml(state.error)}</div>` : ''}
         ${(!state.loading && !state.items.length) ? '<div class="empty-state">Aucun ratio import?. Utilisez ?Importer?.</div>' : ''}
         ${groups.map(g => {
@@ -179,12 +183,17 @@ export function createChiffrageRatiosPage() {
                   const rOpen = !!state.expanded[rKey];
                   return `
                     <div style="border-top:1px solid var(--color-border,#eef2f7);padding:8px 0;">
-                      <div data-toggle="${escapeHtml(rKey)}" style="cursor:pointer;display:grid;grid-template-columns:minmax(120px,160px) 1fr 110px 90px 130px;gap:8px;align-items:center;">
+                      <div data-toggle="${escapeHtml(rKey)}" style="cursor:pointer;display:grid;grid-template-columns:minmax(120px,160px) minmax(180px,1fr) 90px 110px 120px 140px 110px;gap:8px;align-items:center;">
                         <div><span aria-hidden="true">${rOpen ? '&#9662;' : '&#9656;'}</span> <code>${escapeHtml(r.code || '')}</code></div>
-                        <div>${escapeHtml(r.title || '-')} ${r.rate_label ? `<span class="text-muted">(${escapeHtml(r.rate_label)})</span>` : ''}</div>
-                        <div class="text-muted">Unit?: ${escapeHtml(r.unit_code || '-')}</div>
-                        <div class="text-muted" style="text-align:center;">${r.lines_count || 0} art.</div>
-                        <div style="text-align:right;">Co?t: ${fmtNum(r.total_pu)}</div>
+                        <div>
+                          <div>${escapeHtml(r.title || '-')}</div>
+                          ${r.rate_label ? `<div class="text-muted" style="font-size:11px;">${escapeHtml(r.rate_label)}</div>` : ''}
+                        </div>
+                        <div><span class="text-muted" style="font-size:11px;">Unit?</span><br><strong>${escapeHtml(r.unit_code || '-')}</strong></div>
+                        <div><span class="text-muted" style="font-size:11px;">Heures/u</span><br>${r.hours_per_unit != null ? fmtNum(r.hours_per_unit) : '-'}</div>
+                        <div style="text-align:right;"><span class="text-muted" style="font-size:11px;">Co?t (PU)</span><br><strong>${fmtNum(r.total_pu)}</strong></div>
+                        <div style="text-align:center;"><span class="text-muted" style="font-size:11px;">Articles</span><br>${r.lines_count || 0} <span class="text-muted" style="font-size:11px;">(${r.linked_count || 0} li?s / ${Math.max((r.lines_count||0)-(r.linked_count||0),0)} non li?s)</span></div>
+                        <div class="text-muted" style="font-size:11px;text-align:right;">${r.remark ? escapeHtml(r.remark).slice(0,40) : ''}</div>
                       </div>
                       ${rOpen ? `
                         <div style="padding:8px 0 4px 18px;">

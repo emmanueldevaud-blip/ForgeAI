@@ -191,13 +191,13 @@ export function createChiffrageRatiosPage() {
                         </div>
                         <div><span class="text-muted" style="font-size:11px;">Unite</span><br><strong>${escapeHtml(r.unit_code || '-')}</strong></div>
                         <div><span class="text-muted" style="font-size:11px;">Heures/u</span><br>${r.hours_per_unit != null ? fmtNum(r.hours_per_unit) : '-'}</div>
-                        <div style="text-align:right;"><span class="text-muted" style="font-size:11px;">Cout (PU)</span><br><strong>${fmtNum(r.total_pu)}</strong></div>
+                        <div style="text-align:right;"><span class="text-muted" style="font-size:11px;">Cout (PU)</span><br><strong>${(() => { const v = (r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((s,ln)=>s+(Number(ln.line_total)||0), 0) || r.total_pu; return fmtNum(v); })()}</strong></div>
                         <div style="text-align:center;"><span class="text-muted" style="font-size:11px;">Articles</span><br>${r.lines_count || 0} <span class="text-muted" style="font-size:11px;">(${r.linked_count || 0} lies / ${Math.max((r.lines_count||0)-(r.linked_count||0),0)} non lies)</span></div>
                         <div class="text-muted" style="font-size:11px;text-align:right;">${r.remark ? escapeHtml(r.remark).slice(0,40) : ''}</div>
                       </div>
                       ${rOpen ? `
                         <div style="padding:8px 0 4px 18px;">
-                          <div class="text-muted" style="font-size:12px;">${r.hours_per_unit != null ? `Heures/unit?: ${fmtNum(r.hours_per_unit)} ? ` : ''}${r.remark ? `Remarque: ${escapeHtml(r.remark)}` : ''}</div>
+                          <div class="text-muted" style="font-size:12px;">${r.hours_per_unit != null ? `Heures/unite: ${fmtNum(r.hours_per_unit)} ? ` : ''}${r.unit_code ? `Unite: ${escapeHtml(r.unit_code)} ? ` : ''}Cout total: ${fmtNum((r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((s,ln)=>s+(Number(ln.line_total)||0), 0) || r.total_pu)}${r.remark ? ` ? Remarque: ${escapeHtml(r.remark)}` : ''}</div>
                           ${renderRatioLines(r)}
                         </div>` : ''}
                     </div>`;

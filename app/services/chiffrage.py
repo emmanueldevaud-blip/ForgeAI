@@ -3085,7 +3085,11 @@ def _unit_display(unit: str | None) -> str | None:
 # -------------------- Ratios (import onglet Ratios - Outils chiffrage) --------------------
 
 def _ratio_norm_header(v):
-    return (str(v or "")).strip().lower().replace("?","e").replace("?","e").replace("?","e").replace("?","a").replace("?","i").replace("?","i").replace("?","o").replace("?","u").replace("'"," ")
+    import unicodedata
+    s = str(v or "").strip().lower().replace("'", " ")
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return s
 
 
 def _parse_ratios_workbook(file_bytes: bytes, source_file: str) -> dict:
@@ -3124,11 +3128,11 @@ def _parse_ratios_workbook(file_bytes: bytes, source_file: str) -> dict:
     c_code = col("Code")
     c_ratio = col("Ratio")
     c_rate = col("Rate")
-    c_unit = col("unit?", "unite")
-    c_hours = col("heures/unit?", "heures/unite")
+    c_unit = col("unite", "unit")
+    c_hours = col("heures/unite", "hours/unit")
     c_article = col("Article")
-    c_qty = col("Quanti? unitaire", "Quantite unitaire", "Quantit? unitaire")
-    c_unit_article = col("Unit? article", "Unite article")
+    c_qty = col("quantie unitaire", "quantite unitaire", "qty")
+    c_unit_article = col("unite article", "unit article")
     c_pu_article = col("PU article")
     c_pu_ratio = col("PU Ratio")
     c_remark = col("Remarque")

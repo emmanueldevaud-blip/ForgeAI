@@ -3353,7 +3353,7 @@ async def apply_import_ratios(db: AsyncSession, *, file_bytes: bytes, source_fil
 
 
 async def list_ratios(db: AsyncSession, *, q: str | None = None, group_code: str | None = None, limit: int = 500, offset: int = 0) -> dict:
-    stmt = select(ChiffrageRatio).options(selectinload(ChiffrageRatio.lines)).order_by(ChiffrageRatio.group_code.asc().nulls_last(), ChiffrageRatio.code.asc())
+    stmt = select(ChiffrageRatio).options(selectinload(ChiffrageRatio.lines)).order_by(ChiffrageRatio.group_code.is_(None).asc(), ChiffrageRatio.group_code.asc(), ChiffrageRatio.code.asc())
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(ChiffrageRatio.code.ilike(like), ChiffrageRatio.title.ilike(like), ChiffrageRatio.group_label.ilike(like)))

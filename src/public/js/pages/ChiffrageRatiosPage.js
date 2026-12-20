@@ -170,7 +170,7 @@ export function createChiffrageRatiosPage() {
           return `
             <div style="border:1px solid var(--color-border,#e5e7eb);border-radius:8px;margin-bottom:10px;overflow:hidden;">
               <div data-toggle="${escapeHtml(gKey)}" style="padding:10px 12px;background:var(--color-bg-secondary,#f8fafc);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:700;">
-                <div><span aria-hidden="true">${gOpen ? '?' : '?'}</span> ${escapeHtml(g.group_code || '?')} ${escapeHtml(g.group_label || '')}</div>
+                <div><span aria-hidden="true">${gOpen ? '&#9662;' : '&#9656;'}</span> ${escapeHtml(g.group_code || '?')} ${escapeHtml(g.group_label || '')}</div>
                 <div class="text-muted" style="font-weight:500;">${g.items.length} ratio(s)</div>
               </div>
               ${gOpen ? `<div style="padding:8px 10px;">
@@ -179,12 +179,12 @@ export function createChiffrageRatiosPage() {
                   const rOpen = !!state.expanded[rKey];
                   return `
                     <div style="border-top:1px solid var(--color-border,#eef2f7);padding:8px 0;">
-                      <div data-toggle="${escapeHtml(rKey)}" style="cursor:pointer;display:grid;grid-template-columns:minmax(120px,160px) 1fr 90px 90px 110px;gap:8px;align-items:center;">
-                        <div><span aria-hidden="true">${rOpen ? '?' : '?'}</span> <code>${escapeHtml(r.code || '')}</code></div>
+                      <div data-toggle="${escapeHtml(rKey)}" style="cursor:pointer;display:grid;grid-template-columns:minmax(120px,160px) 1fr 110px 90px 130px;gap:8px;align-items:center;">
+                        <div><span aria-hidden="true">${rOpen ? '&#9662;' : '&#9656;'}</span> <code>${escapeHtml(r.code || '')}</code></div>
                         <div>${escapeHtml(r.title || '-')} ${r.rate_label ? `<span class="text-muted">(${escapeHtml(r.rate_label)})</span>` : ''}</div>
-                        <div class="text-muted">${escapeHtml(r.unit_code || '-')}</div>
+                        <div class="text-muted">Unit?: ${escapeHtml(r.unit_code || '-')}</div>
                         <div class="text-muted" style="text-align:center;">${r.lines_count || 0} art.</div>
-                        <div style="text-align:right;">${fmtNum(r.total_pu)}</div>
+                        <div style="text-align:right;">Co?t: ${fmtNum(r.total_pu)}</div>
                       </div>
                       ${rOpen ? `
                         <div style="padding:8px 0 4px 18px;">

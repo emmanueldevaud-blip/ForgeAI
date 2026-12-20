@@ -64,16 +64,16 @@ export function createChiffrageRatiosPage() {
       setState({ importing: false, importPreview: preview, importOpen: true });
     } catch (e) {
       setState({ importing: false, importOpen: true });
-      toast.show(e?.message || 'Erreur aper?u import ratios', 'error');
+      toast.show(e?.message || 'Erreur apercu import ratios', 'error');
     }
   }
 
   async function applyImport() {
-    if (!state.importFile) { toast.show('S?lectionnez un fichier.', 'error'); return; }
+    if (!state.importFile) { toast.show('Selectionnez un fichier.', 'error'); return; }
     setState({ importing: true });
     try {
       const res = await chiffrageApi.applyImportRatios(state.importFile);
-      toast.show(`Import ratios termin? : ${res.ratios_created || 0} ratio(s), ${res.lines_created || 0} ligne(s).`, 'success');
+      toast.show(`Import ratios termine : ${res.ratios_created || 0} ratio(s), ${res.lines_created || 0} ligne(s).`, 'success');
       state.importOpen = false; state.importFile = null; state.importPreview = null;
       setState({ importing: false });
       await load();
@@ -99,12 +99,12 @@ export function createChiffrageRatiosPage() {
           </div>
           ${p ? `
             <div class="text-muted" style="margin-bottom:10px;font-size:12px;">
-              Fichier: <strong>${escapeHtml(p.source_file || '-')}</strong> ? Onglet: <strong>${escapeHtml(p.sheet_name || '-')}</strong> ? Lignes lues: <strong>${p.total_rows_read || 0}</strong> ? Ratios: <strong>${p.ratios_detected || 0}</strong> ? Lignes articles: <strong>${p.lines_detected || 0}</strong> ? Groupes: <strong>${p.groups_detected || 0}</strong>
+              Fichier: <strong>${escapeHtml(p.source_file || '-')}</strong>  - Onglet: <strong>${escapeHtml(p.sheet_name || '-')}</strong>  - Lignes lues: <strong>${p.total_rows_read || 0}</strong>  - Ratios: <strong>${p.ratios_detected || 0}</strong>  - Lignes articles: <strong>${p.lines_detected || 0}</strong>  - Groupes: <strong>${p.groups_detected || 0}</strong>
             </div>
-            <div class="table-wrapper" style="max-height:50vh;overflow:auto;"><table class="users-table"><thead><tr><th>Code</th><th>Ratio</th><th>Unit?</th><th>Nb articles</th><th>PU total</th></tr></thead><tbody>
-              ${(p.sample || []).map(r => `<tr><td><code>${escapeHtml(r.code || '')}</code></td><td>${escapeHtml(r.title || '')}</td><td>${escapeHtml(r.unit_code || '-')}</td><td style="text-align:center;">${r.lines_count || 0}</td><td style="text-align:right;">${fmtNum(r.total_pu)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-muted">Aucun ratio d?tect?.</td></tr>'}
+            <div class="table-wrapper" style="max-height:50vh;overflow:auto;"><table class="users-table"><thead><tr><th>Code</th><th>Ratio</th><th>Unite</th><th>Nb articles</th><th>PU total</th></tr></thead><tbody>
+              ${(p.sample || []).map(r => `<tr><td><code>${escapeHtml(r.code || '')}</code></td><td>${escapeHtml(r.title || '')}</td><td>${escapeHtml(r.unit_code || '-')}</td><td style="text-align:center;">${r.lines_count || 0}</td><td style="text-align:right;">${fmtNum(r.total_pu)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-muted">Aucun ratio detecte.</td></tr>'}
             </tbody></table></div>
-          ` : `<div class="text-muted">S?lectionnez un fichier pour afficher l?aper?u.</div>`}
+          ` : `<div class="text-muted">Selectionnez un fichier pour afficher l'apercu.</div>`}
         </div>
       </div>`;
   }
@@ -114,7 +114,7 @@ export function createChiffrageRatiosPage() {
     if (!lines.length) return '<div class="text-muted" style="padding:8px 0;">Aucune ligne article.</div>';
     return `
       <div class="table-wrapper" style="max-height:45vh;overflow:auto;margin-top:8px;"><table class="users-table" style="font-size:12px;">
-        <thead><tr><th>#</th><th>Article</th><th>Qt? unitaire</th><th>Unit?</th><th>PU article</th><th>PU ligne</th><th>Remarque</th><th>Lien catalogue</th></tr></thead>
+        <thead><tr><th>#</th><th>Article</th><th>Qte unitaire</th><th>Unite</th><th>PU article</th><th>PU ligne</th><th>Remarque</th><th>Lien catalogue</th></tr></thead>
         <tbody>
           ${lines.map((ln, i) => {
             const linked = ln.matched_catalogue_code_std || ln.matched_catalogue_code_hub || ln.matched_catalogue_label;
@@ -144,7 +144,7 @@ export function createChiffrageRatiosPage() {
       <div class="page-header" style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;">
         <div>
           <h1>Chiffrage - Ratios</h1>
-          <p class="text-muted">Ratios import?s depuis l?onglet ?Ratios? (Outils chiffrage). Chaque ratio contient une s?rie d?articles.</p>
+          <p class="text-muted">Ratios importes depuis l'onglet "Ratios" (Outils chiffrage). Chaque ratio contient une serie d'articles.</p>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button class="btn btn-secondary" id="ratio-refresh">Actualiser</button>
@@ -156,7 +156,7 @@ export function createChiffrageRatiosPage() {
         <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;">
           <label class="form-group" style="margin:0;min-width:260px;"><span style="font-size:12px;">Recherche</span><input class="form-input" id="ratio-q" value="${escapeHtml(state.q)}" placeholder="Code, titre, groupe..."></label>
           <button class="btn btn-secondary" id="ratio-search">Filtrer</button>
-          <div class="text-muted" style="font-size:12px;margin-left:auto;">${state.total} ratio(s) ? ${totalLines} ligne(s) ? ${totalLinked} li?e(s) catalogue</div>
+          <div class="text-muted" style="font-size:12px;margin-left:auto;">${state.total} ratio(s) ? ${totalLines} ligne(s) ? ${totalLinked} liee(s) catalogue</div>
         </div>
       </div>
 
@@ -164,10 +164,10 @@ export function createChiffrageRatiosPage() {
         ${state.loading ? '<div class="empty-state">Chargement...</div>' : ''}
         ${(!state.loading && state.items.length) ? `
           <div style="display:grid;grid-template-columns:minmax(120px,160px) minmax(180px,1fr) 90px 110px 120px 140px 110px;gap:8px;padding:6px 10px;border-bottom:1px solid var(--color-border,#e5e7eb);font-size:11px;color:var(--color-text-muted,#64748b);font-weight:600;">
-            <div>Code</div><div>Ratio</div><div>Unit?</div><div>Heures/u</div><div style="text-align:right;">Co?t (PU)</div><div style="text-align:center;">Articles / liaison</div><div style="text-align:right;">Remarque</div>
+            <div>Code</div><div>Ratio</div><div>Unite</div><div>Heures/u</div><div style="text-align:right;">Cout (PU)</div><div style="text-align:center;">Articles / liaison</div><div style="text-align:right;">Remarque</div>
           </div>` : ''}
         ${state.error ? `<div class="text-danger" style="padding:8px 0;">${escapeHtml(state.error)}</div>` : ''}
-        ${(!state.loading && !state.items.length) ? '<div class="empty-state">Aucun ratio import?. Utilisez ?Importer?.</div>' : ''}
+        ${(!state.loading && !state.items.length) ? '<div class="empty-state">Aucun ratio importe. Utilisez ?Importer?.</div>' : ''}
         ${groups.map(g => {
           const gKey = `g:${g.group_code || 'none'}`;
           const gOpen = !!state.expanded[gKey];
@@ -189,10 +189,10 @@ export function createChiffrageRatiosPage() {
                           <div>${escapeHtml(r.title || '-')}</div>
                           ${r.rate_label ? `<div class="text-muted" style="font-size:11px;">${escapeHtml(r.rate_label)}</div>` : ''}
                         </div>
-                        <div><span class="text-muted" style="font-size:11px;">Unit?</span><br><strong>${escapeHtml(r.unit_code || '-')}</strong></div>
+                        <div><span class="text-muted" style="font-size:11px;">Unite</span><br><strong>${escapeHtml(r.unit_code || '-')}</strong></div>
                         <div><span class="text-muted" style="font-size:11px;">Heures/u</span><br>${r.hours_per_unit != null ? fmtNum(r.hours_per_unit) : '-'}</div>
-                        <div style="text-align:right;"><span class="text-muted" style="font-size:11px;">Co?t (PU)</span><br><strong>${fmtNum(r.total_pu)}</strong></div>
-                        <div style="text-align:center;"><span class="text-muted" style="font-size:11px;">Articles</span><br>${r.lines_count || 0} <span class="text-muted" style="font-size:11px;">(${r.linked_count || 0} li?s / ${Math.max((r.lines_count||0)-(r.linked_count||0),0)} non li?s)</span></div>
+                        <div style="text-align:right;"><span class="text-muted" style="font-size:11px;">Cout (PU)</span><br><strong>${fmtNum(r.total_pu)}</strong></div>
+                        <div style="text-align:center;"><span class="text-muted" style="font-size:11px;">Articles</span><br>${r.lines_count || 0} <span class="text-muted" style="font-size:11px;">(${r.linked_count || 0} lies / ${Math.max((r.lines_count||0)-(r.linked_count||0),0)} non lies)</span></div>
                         <div class="text-muted" style="font-size:11px;text-align:right;">${r.remark ? escapeHtml(r.remark).slice(0,40) : ''}</div>
                       </div>
                       ${rOpen ? `

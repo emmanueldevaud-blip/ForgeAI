@@ -303,8 +303,14 @@ export function createChiffrageRatiosPage() {
                           <div><span aria-hidden="true">${gOpen ? '&#9662;' : '&#9656;'}</span> ${(() => {
                             const gc = String(g.group_code || '-');
                             const m = gc.match(/^([A-Z])(\d{4})/);
-                            const displayCode = m ? m[2] : gc;
-                            return `${escapeHtml(displayCode)} - ${escapeHtml(g.group_label || '')}`;
+                            const displayCode = m ? m[2] : gc.replace(/-000$/, '');
+                            // label canonique si dispo, sinon label import? nettoy?
+                            const h = ratioHierarchy(gc, gc);
+                            let label = (h && h.label) ? h.label : (g.group_label || '');
+                            // nettoyer doublons type "G0110 - ..." ou "0110 - ..." en t?te du label import?
+                            label = String(label).replace(/^[A-Z]?\d{4}\s*-\s*/,'').replace(/^G?\d{3,4}\s*-\s*/,'').trim();
+                            if (!label) label = g.group_label || '';
+                            return `${escapeHtml(displayCode)} - ${escapeHtml(label)}`;
                           })()}</div>
                           <div class="text-muted" style="font-weight:500;">${g.items.length} ratio(s)</div>
                         </div>

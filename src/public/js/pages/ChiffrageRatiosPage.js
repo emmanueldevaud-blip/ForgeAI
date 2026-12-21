@@ -265,134 +265,147 @@ export function createChiffrageRatiosPage() {
   function render() {
     if (!container) return;
     const series = grouped();
-    const totalLines = state.items.reduce((s, r) => s + (r.lines_count || 0), 0);
-    const totalLinked = state.items.reduce((s, r) => s + (r.linked_count || 0), 0);
+    const totalLines = state.items.reduce((sum, r) => sum + (r.lines_count || 0), 0);
+    const totalLinked = state.items.reduce((sum, r) => sum + (r.linked_count || 0), 0);
+    const totalPages = Math.max(1, Math.ceil((state.total || 0) / (state.pageSize || 200)));
 
     const renderRatioRow = (r) => {
       const rKey = `r:${r.id}`;
       const rOpen = !!state.expanded[rKey];
       return `
         <div style="border-top:1px solid var(--color-border,#eef2f7);padding:8px 0;">
-          <div data-toggle="${escapeHtml(rKey)}" style="cursor:pointer;display:grid;grid-template-columns:minmax(120px,160px) minmax(180px,1fr) 90px 110px 120px 140px 110px;gap:8px;align-items:center;">
+          <div data-toggle="${escapeHtml(rKey)}" style="cursor:pointer;display:grid;grid-template-columns:minmax(120px,160px) minmax(220px,1.5fr) 90px 110px 120px 140px 110px;gap:8px;align-items:center;">
             <div><span aria-hidden="true">${rOpen ? '&#9662;' : '&#9656;'}</span> <code>${escapeHtml(r.code || '')}</code></div>
             <div>
               <div>${escapeHtml(r.title || '-')}</div>
               ${r.rate_label ? `<div class="text-muted" style="font-size:11px;">${escapeHtml(r.rate_label)}</div>` : ''}
             </div>
-            <div><span class="text-muted" style="font-size:11px;">Unite</span><br><strong>${escapeHtml(r.unit_code || '-')}</strong></div>
-            <div><span class="text-muted" style="font-size:11px;">Heures/u</span><br>${r.hours_per_unit != null ? fmtNum(r.hours_per_unit) : '-'}</div>
-            <div style="text-align:right;"><span class="text-muted" style="font-size:11px;">Coût (PU)</span><br><strong>${(() => { const v = (r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((s,ln)=>s+(Number(ln.line_total)||0), 0) || r.total_pu; return fmtNum(v); })()}</strong></div>
-            <div style="text-align:center;"><span class="text-muted" style="font-size:11px;">Articles</span><br>${r.lines_count || 0} <span class="text-muted" style="font-size:11px;">(${r.linked_count || 0} liés / ${Math.max((r.lines_count||0)-(r.linked_count||0),0)} non liés)</span></div>
+            <div>${escapeHtml(r.unit_code || '-')}</div>
+            <div>${r.hours_per_unit != null ? fmtNum(r.hours_per_unit) : '-'}</div>
+            <div style="text-align:right;"><strong>${(() => { const v = (r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((sum,ln)=>sum+(Number(ln.line_total)||0), 0) || r.total_pu; return fmtNum(v); })()}</strong></div>
+            <div style="text-align:center;">${r.lines_count || 0} <span class="text-muted" style="font-size:11px;">(${r.linked_count || 0} lies / ${Math.max((r.lines_count||0)-(r.linked_count||0),0)} non lies)</span></div>
             <div class="text-muted" style="font-size:11px;text-align:right;">${r.remark ? escapeHtml(r.remark).slice(0,40) : ''}</div>
           </div>
           ${rOpen ? `
             <div style="padding:8px 0 4px 18px;">
-              <div class="text-muted" style="font-size:12px;">${r.hours_per_unit != null ? `Heures/unité : ${fmtNum(r.hours_per_unit)} · ` : ''}${r.unit_code ? `Unité : ${escapeHtml(r.unit_code)} · ` : ''}Coût total: ${fmtNum((r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((s,ln)=>s+(Number(ln.line_total)||0), 0) || r.total_pu)}${r.remark ? ` · Remarque : ${escapeHtml(r.remark)}` : ''}</div>
+              <div class="text-muted" style="font-size:12px;">${r.hours_per_unit != null ? `Heures/unite : ${fmtNum(r.hours_per_unit)} ? ` : ''}${r.unit_code ? `Unite : ${escapeHtml(r.unit_code)} ? ` : ''}Co?t total : ${fmtNum((r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((sum,ln)=>sum+(Number(ln.line_total)||0), 0) || r.total_pu)}${r.remark ? ` ? Remarque : ${escapeHtml(r.remark)}` : ''}</div>
               ${renderRatioLines(r)}
             </div>` : ''}
         </div>`;
     };
 
+    const renderGroups = (groups, padLeft = 10) => groups.map(g => {
+      const gKey = `g:${g.group_code || 'none'}`;
+      const gOpen = !!state.expanded[gKey];
+      return `
+        <div style="border-top:1px solid var(--color-border,#eef2f7);padding:6px 0;">
+          <div data-toggle="${escapeHtml(gKey)}" style="padding:6px 4px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
+            <div><span aria-hidden="true">${gOpen ? '&#9662;' : '&#9656;'}</span> ${(() => {
+              const gc = String(g.group_code || '-');
+              const m = gc.match(/^([A-Z])(\d{4})/);
+              let displayCode = m ? ((m[1].toUpperCase() === 'S') ? m[2].slice(-3) : m[2]) : gc.replace(/-000$/, '');
+              if (!m) {
+                const m2 = gc.match(/^\d{2}[A-Z]\d(\d{3})$/);
+                const m3 = gc.match(/^\d{2}[A-Z](\d{4})$/);
+                if (m2) displayCode = m2[1]; else if (m3) displayCode = m3[1];
+              }
+              const h = ratioHierarchy(gc, gc);
+              let label = (h && h.label) ? h.label : (g.group_label || '');
+              label = String(label).replace(/^[A-Z]?\d{4}\s*-\s*/,'').replace(/^G?\d{3,4}\s*-\s*/,'').trim();
+              if (!label) label = g.group_label || '';
+              return `${escapeHtml(displayCode)} - ${escapeHtml(label)}`;
+            })()}</div>
+            <div class="text-muted" style="font-weight:500;">${g.items.length} ratio(s)</div>
+          </div>
+          ${gOpen ? `<div style="padding:4px 0 4px ${padLeft}px;">${g.items.map(renderRatioRow).join('')}</div>` : ''}
+        </div>`;
+    }).join('');
+
     container.innerHTML = `
-      <div class="page-header" style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;">
-        <div>
-          <h1>Chiffrage - Ratios</h1>
-          <p class="text-muted">Ratios importés depuis l'onglet "Ratios" (Outils chiffrage). Chaque ratio contient une série d'articles.</p>
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1>Ratios</h1>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <div class="page-header-right">
+          <span class="page-info">${state.total} ratio(s)</span>
+        </div>
+      </div>
+
+      <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
+        <label class="sr-only" for="ratio-q">Rechercher</label>
+        <input id="ratio-q" type="search" class="form-input" placeholder="Rechercher (code, titre, groupe)..." value="${escapeHtml(state.q)}" style="width:320px;min-width:220px;flex:0 1 320px;">
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;align-items:center;flex:0 0 auto;">
           <button class="btn btn-secondary" id="ratio-refresh">Actualiser</button>
           <button class="btn btn-primary" id="ratio-import-open">Importer</button>
         </div>
       </div>
 
-      <div class="card" style="margin-bottom:12px;">
-        <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;">
-          <label class="form-group" style="margin:0;min-width:260px;"><span style="font-size:12px;">Recherche</span><input class="form-input" id="ratio-q" value="${escapeHtml(state.q)}" placeholder="Code, titre, groupe..."></label>
-          <button class="btn btn-secondary" id="ratio-search">Filtrer</button>
-          <div class="text-muted" style="font-size:12px;margin-left:auto;">${state.total} ratio(s) · ${totalLines} ligne(s) · ${totalLinked} liée(s) catalogue</div>
-        </div>
-      </div>
-
       <div class="card" style="overflow-x:auto;">
         ${state.loading ? '<div class="empty-state">Chargement...</div>' : ''}
-        ${(!state.loading && state.items.length) ? `
-          <div style="display:grid;grid-template-columns:minmax(120px,160px) minmax(180px,1fr) 90px 110px 120px 140px 110px;gap:8px;padding:6px 10px;border-bottom:1px solid var(--color-border,#e5e7eb);font-size:11px;color:var(--color-text-muted,#64748b);font-weight:600;">
-            <div>Code</div><div>Ratio</div><div>Unite</div><div>Heures/u</div><div style="text-align:right;">Coût (PU)</div><div style="text-align:center;">Articles / liaison</div><div style="text-align:right;">Remarque</div>
-          </div>` : ''}
         ${state.error ? `<div class="text-danger" style="padding:8px 0;">${escapeHtml(state.error)}</div>` : ''}
-        ${(!state.loading && !state.items.length) ? '<div class="empty-state">Aucun ratio importé. Utilisez « Importer ».</div>' : ''}
-        ${series.map(serie => {
-          const sKey = `s:${serie.serie_code}`;
-          const sOpen = !!state.expanded[sKey];
-          return `
-            <div style="border:1px solid var(--color-border,#e5e7eb);border-radius:8px;margin-bottom:10px;overflow:hidden;">
-              <div data-toggle="${escapeHtml(sKey)}" style="padding:10px 12px;background:var(--color-bg-secondary,#f8fafc);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:700;">
-                <div>
-                  <span aria-hidden="true">${sOpen ? '&#9662;' : '&#9656;'}</span>
-                  ${escapeHtml(serie.serie_code === '(sans-serie)' ? 'Sans série' : `${serie.serie_code} - ${serie.serie_label || ''}`)}
-                </div>
-                <div class="text-muted" style="font-weight:500;">${serie.ratioCount} ratio(s)</div>
-              </div>
-              ${sOpen ? `<div style="padding:6px 8px 8px 8px;">
-                ${(!serie.subs || !serie.subs.length) ? '<div class="text-muted" style="padding:8px 4px;">Aucun ratio dans cette série.</div>' : ''}
-                ${(() => {
-                  const renderGroups = (groups, padLeft = 10) => groups.map(g => {
-                    const gKey = `g:${g.group_code || 'none'}`;
-                    const gOpen = !!state.expanded[gKey];
-                    return `
-                      <div style="border-top:1px solid var(--color-border,#eef2f7);padding:6px 0;">
-                        <div data-toggle="${escapeHtml(gKey)}" style="padding:6px 4px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
-                          <div><span aria-hidden="true">${gOpen ? '&#9662;' : '&#9656;'}</span> ${(() => {
-                            const gc = String(g.group_code || '-');
-                            let displayCode = gc.replace(/-000$/, '');
-                            const m = gc.match(/^([A-Z])(\d{4})/); // A1010-000 / S1110-000
-                            if (m) {
-                              // S1110 => afficher 110 (3 derniers chiffres), sinon 1010 (4 chiffres)
-                              displayCode = (m[1].toUpperCase() === 'S') ? m[2].slice(-3) : m[2];
-                            } else {
-                              const m2 = gc.match(/^\d{2}[A-Z]\d(\d{3})$/); // 10S1110 -> 110
-                              const m3 = gc.match(/^\d{2}[A-Z](\d{4})$/);   // 20G0110 -> 0110
-                              if (m2) displayCode = m2[1];
-                              else if (m3) displayCode = m3[1];
-                            }
-                            // label canonique si dispo, sinon label importé nettoyé
-                            const h = ratioHierarchy(gc, gc);
-                            let label = (h && h.label) ? h.label : (g.group_label || '');
-                            // nettoyer doublons type "G0110 - ..." ou "0110 - ..." en tête du label importé
-                            label = String(label).replace(/^[A-Z]?\d{4}\s*-\s*/,'').replace(/^G?\d{3,4}\s*-\s*/,'').trim();
-                            if (!label) label = g.group_label || '';
-                            return `${escapeHtml(displayCode)} - ${escapeHtml(label)}`;
-                          })()}</div>
-                          <div class="text-muted" style="font-weight:500;">${g.items.length} ratio(s)</div>
-                        </div>
-                        ${gOpen ? `<div style="padding:4px 0 4px ${padLeft}px;">${g.items.map(renderRatioRow).join('')}</div>` : ''}
-                      </div>`;
-                  }).join('');
+        ${(!state.loading && !state.error && state.items.length) ? `
+          <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
+            <div style="display:grid;grid-template-columns:minmax(120px,160px) minmax(220px,1.5fr) 90px 110px 120px 140px 110px;gap:8px;padding:8px 10px;border-bottom:1px solid var(--color-border,#e5e7eb);font-size:11px;color:var(--color-text-muted,#64748b);font-weight:600;position:sticky;top:0;background:var(--color-bg-primary,#fff);z-index:1;">
+              <div>Code</div><div>Ratio</div><div>Unit?</div><div>Heures/u</div><div style="text-align:right;">Co?t (PU)</div><div style="text-align:center;">Articles / liaison</div><div style="text-align:right;">Remarque</div>
+            </div>
+            <div style="padding:0 10px 10px 10px;">
+              ${series.map(serie => {
+                const sKey = `s:${serie.serie_code}`;
+                const sOpen = !!state.expanded[sKey];
+                return `
+                  <div style="border:1px solid var(--color-border,#e5e7eb);border-radius:8px;margin-top:10px;overflow:hidden;">
+                    <div data-toggle="${escapeHtml(sKey)}" style="padding:10px 12px;background:var(--color-bg-secondary,#f8fafc);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:700;">
+                      <div>
+                        <span aria-hidden="true">${sOpen ? '&#9662;' : '&#9656;'}</span>
+                        ${escapeHtml(serie.serie_code === '(sans-serie)' ? 'Sans s?rie' : `${serie.serie_code} - ${serie.serie_label || ''}`)}
+                      </div>
+                      <div class="text-muted" style="font-weight:500;">${serie.ratioCount} ratio(s)</div>
+                    </div>
+                    ${sOpen ? `<div style="padding:6px 8px 8px 8px;">
+                      ${(!serie.subs || !serie.subs.length) ? '<div class="text-muted" style="padding:8px 4px;">Aucun ratio dans cette s?rie.</div>' : ''}
+                      ${(() => {
+                        const directSubs = serie.subs.filter(sub => sub.sub_code === '__serie_direct__');
+                        const normalSubs = serie.subs.filter(sub => sub.sub_code !== '__serie_direct__');
+                        const directHtml = directSubs.map(sub => renderGroups(sub.groups, 10)).join('');
+                        const subsHtml = normalSubs.map(sub => {
+                          const subKey = `sub:${serie.serie_code}:${sub.sub_code}`;
+                          const subOpen = !!state.expanded[subKey];
+                          const subRatioCount = sub.groups.reduce((a,g)=>a+g.items.length,0);
+                          const subLabel = (sub.sub_code && sub.sub_code !== '(sans-sous-groupe)')
+                            ? `${(sub.sub_short || sub.sub_code.replace(/^\d{2}/,''))} - ${sub.sub_label || ''}`
+                            : 'Sans sous-groupe';
+                          return `
+                            <div style="border:1px solid var(--color-border,#eef2f7);border-radius:6px;margin:6px 0;overflow:hidden;">
+                              <div data-toggle="${escapeHtml(subKey)}" style="padding:8px 10px;background:var(--color-bg-tertiary,#f3f4f6);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
+                                <div><span aria-hidden="true">${subOpen ? '&#9662;' : '&#9656;'}</span> ${escapeHtml(subLabel)}</div>
+                                <div class="text-muted" style="font-weight:500;">${subRatioCount} ratio(s)</div>
+                              </div>
+                              ${subOpen ? `<div style="padding:4px 8px 8px 8px;">${sub.groups.length ? renderGroups(sub.groups, 10) : '<div class="text-muted" style="padding:8px 4px;">Aucun ratio dans ce sous-groupe.</div>'}</div>` : ''}
+                            </div>`;
+                        }).join('');
+                        return directHtml + subsHtml;
+                      })()}
+                    </div>` : ''}
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>
 
-                  const directSubs = serie.subs.filter(sub => sub.sub_code === '__serie_direct__');
-                  const normalSubs = serie.subs.filter(sub => sub.sub_code !== '__serie_direct__');
-                  const directHtml = directSubs.map(sub => renderGroups(sub.groups, 10)).join('');
-                  const subsHtml = normalSubs.map(sub => {
-                    const subKey = `sub:${serie.serie_code}:${sub.sub_code}`;
-                    const subOpen = !!state.expanded[subKey];
-                    const subRatioCount = sub.groups.reduce((a,g)=>a+g.items.length,0);
-                    const subLabel = (sub.sub_code && sub.sub_code !== '(sans-sous-groupe)')
-                      ? `${(sub.sub_short || sub.sub_code.replace(/^\d{2}/,''))} - ${sub.sub_label || ''}`
-                      : 'Sans sous-groupe';
-                    return `
-                      <div style="border:1px solid var(--color-border,#eef2f7);border-radius:6px;margin:6px 0;overflow:hidden;">
-                        <div data-toggle="${escapeHtml(subKey)}" style="padding:8px 10px;background:var(--color-bg-tertiary,#f3f4f6);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
-                          <div><span aria-hidden="true">${subOpen ? '&#9662;' : '&#9656;'}</span> ${escapeHtml(subLabel)}</div>
-                          <div class="text-muted" style="font-weight:500;">${subRatioCount} ratio(s)</div>
-                        </div>
-                        ${subOpen ? `<div style="padding:4px 8px 8px 8px;">${sub.groups.length ? renderGroups(sub.groups, 10) : '<div class="text-muted" style="padding:8px 4px;">Aucun ratio dans ce sous-groupe.</div>'}</div>` : ''}
-                      </div>`;
-                  }).join('');
-                  return directHtml + subsHtml;
-                })()}
-              </div>` : ''}
-            </div>`;
-        }).join('')}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 4px;flex-wrap:wrap;border-top:1px solid var(--color-border,#e5e7eb);">
+            <div class="text-muted" style="font-size:12px;">${state.total} ratio(s) ? ${totalLines} ligne(s) ? ${totalLinked} li?e(s) catalogue</div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <label class="text-muted" style="font-size:12px;">Taille page
+                <select id="ratio-page-size" class="form-input" style="width:90px;display:inline-block;margin-left:6px;">
+                  ${[50,100,200,500].map(n => `<option value="${n}" ${Number(state.pageSize)===n?'selected':''}>${n}</option>`).join('')}
+                </select>
+              </label>
+              <button class="btn btn-secondary btn-sm" id="ratio-prev" ${state.page <= 1 ? 'disabled' : ''}>Pr?c?dent</button>
+              <span class="text-muted" style="font-size:12px;">Page ${state.page} / ${totalPages}</span>
+              <button class="btn btn-secondary btn-sm" id="ratio-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant</button>
+            </div>
+          </div>
+        ` : ''}
+        ${(!state.loading && !state.error && !state.items.length) ? '<div class="empty-state">Aucun ratio import?. Utilisez ? Importer ?.</div>' : ''}
       </div>
 
       ${renderImportModal()}
@@ -403,13 +416,15 @@ export function createChiffrageRatiosPage() {
 
   function bind() {
     container.querySelector('#ratio-refresh')?.addEventListener('click', () => load());
-    container.querySelector('#ratio-search')?.addEventListener('click', () => { state.q = container.querySelector('#ratio-q')?.value?.trim() || ''; load(); });
-    container.querySelector('#ratio-q')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { state.q = e.target.value?.trim() || ''; load(); } });
+    container.querySelector('#ratio-q')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { state.q = e.target.value?.trim() || ''; state.page = 1; load(); } });
     container.querySelector('#ratio-import-open')?.addEventListener('click', () => setState({ importOpen: true }));
     container.querySelector('#ratio-import-close')?.addEventListener('click', () => setState({ importOpen: false }));
     container.querySelector('#ratio-import-overlay')?.addEventListener('click', (e) => { if (e.target?.id === 'ratio-import-overlay') setState({ importOpen: false }); });
     container.querySelector('#ratio-import-file')?.addEventListener('change', (e) => onFile(e.target.files?.[0] || null));
     container.querySelector('#ratio-import-apply')?.addEventListener('click', () => applyImport());
+    container.querySelector('#ratio-prev')?.addEventListener('click', () => { if (state.page > 1) { state.page -= 1; load(); } });
+    container.querySelector('#ratio-next')?.addEventListener('click', () => { const totalPages = Math.max(1, Math.ceil((state.total || 0) / (state.pageSize || 200))); if (state.page < totalPages) { state.page += 1; load(); } });
+    container.querySelector('#ratio-page-size')?.addEventListener('change', (e) => { state.pageSize = Number(e.target.value) || 200; state.page = 1; load(); });
     container.querySelectorAll('[data-toggle]').forEach(el => el.addEventListener('click', () => toggle(el.getAttribute('data-toggle'))));
   }
 

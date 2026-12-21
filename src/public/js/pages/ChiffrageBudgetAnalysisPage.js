@@ -497,14 +497,27 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
       </tr>`;
 
       if (!gCollapsed) {
-        out += g.lines.map(line => {
+        // Sous-groupes (S1/A/B/...)
+        const bySub = new Map();
+        for (const line of g.lines) {
+          const gi = getGroupingInfo(line.project_dim_code || '');
+          const subCode = gi.subCode || '(sans-sous-groupe)';
+          const subLabel = (gi.subShort || gi.subCode?.replace(/^\d{2}/,'')) ? `${(gi.subShort || gi.subCode.replace(/^\d{2}/,''))} - ${gi.subLabel || ''}` : '(Sans sous-groupe)';
+          const key = `${gKey}::sub::${subCode}`;
+          if (!bySub.has(key)) bySub.set(key, { key, subCode, subLabel, lines: [] });
+          bySub.get(key).lines.push(line);
+        }
+        const subValues = Array.from(bySub.values()).sort((a,b)=>String(a.subCode||'').localeCompare(String(b.subCode||''), 'fr', {numeric:true,sensitivity:'base'}));
+        const showSubLevel = !(subValues.length === 1 && (subValues[0].subCode === '(sans-sous-groupe)' || !subValues[0].subCode));
+
+        const renderCodeLine = (line, padLeft) => {
           const code = line.project_dim_code || '(sans code)';
-          const name = line.project_dimension_name ? ` \u2014 ${line.project_dimension_name}` : '';
+          const name = line.project_dimension_name ? ` ? ${line.project_dimension_name}` : '';
           const lsLabel = surfaceLabel(line);
           const lsInfo = lsLabel ? `<span class="text-muted" style="font-size:11px;margin-left:6px;">(${escapeHtml(lsLabel)}${line.surface_m2 ? ' ' + escapeHtml(fmtMoney(line.surface_m2)) + ' m\u00b2' : ' : surface manquante'})</span>` : '';
           return `
         <tr class="analysis-line-row">
-          <td style="padding-left:40px;">
+          <td style="padding-left:${padLeft}px;">
             <code>${escapeHtml(code)}</code>${name ? `<span class="text-muted">${escapeHtml(name)}</span>` : ''}${lsInfo}
           </td>
           ${refCell(line.ede)}
@@ -519,7 +532,39 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
           ${m2 ? deltaM2Cell(line.delta_cost_m2) : deltaPctCell(line.delta_cost, base2060.cost || base2060.ede)}
           <td><button class="btn btn-secondary btn-sm" data-drill-code="${escapeHtml(String(line.project_dim_code||''))}" data-drill-project="${escapeHtml(proj.project_no||'')}" data-drill-title="${escapeHtml(projectLabel + ' - ' + code)}">Co\u00fbts</button></td>
         </tr>`;
-        }).join('');
+        };
+
+        if (!showSubLevel) {
+          out += g.lines.map(line => renderCodeLine(line, 40)).join('');
+        } else {
+          for (const sg of subValues) {
+            const sgKey = sg.key;
+            const sgCollapsed = isCollapsed(sgKey);
+            const ssub = computeSubtotal(sg.lines, proj, g.key);
+            out += `
+        <tr class="analysis-subgroup-row" data-toggle-group="${escapeHtml(sgKey)}" style="cursor:pointer;background:#f7f8fa;">
+          <td style="padding-left:34px;font-weight:600;">
+            <span style="display:inline-block;width:18px;">${sgCollapsed ? '\u25b8' : '\u25be'}</span>
+            ${escapeHtml(sg.subLabel)}
+            <span class="text-muted" style="font-weight:400;margin-left:8px;">(${sg.lines.length} poste${sg.lines.length > 1 ? 's' : ''})</span>
+          </td>
+          ${refCell(ssub.ede)}
+          ${m2 ? m2Cell(ssub.ede_m2,{ref:true}) : pctCell(ssub.ede, base2060.ede,{ref:true})}
+          ${moneyCell(ssub.pmc)}
+          ${m2 ? m2Cell(ssub.pmc_m2) : pctCell(ssub.pmc, base2060.pmc)}
+          ${deltaCell(ssub.delta_pmc, ssub.ede, ssub.delta_pmc_pct)}
+          ${m2 ? deltaM2Cell(ssub.delta_pmc_m2) : deltaPctCell(ssub.delta_pmc, base2060.pmc || base2060.ede)}
+          ${moneyCell(ssub.cost)}
+          ${m2 ? m2Cell(ssub.cost_m2) : pctCell(ssub.cost, base2060.cost)}
+          ${deltaCell(ssub.delta_cost, ssub.ede, ssub.delta_cost_pct)}
+          ${m2 ? deltaM2Cell(ssub.delta_cost_m2) : deltaPctCell(ssub.delta_cost, base2060.cost || base2060.ede)}
+          <td></td>
+        </tr>`;
+            if (!sgCollapsed) {
+              out += sg.lines.map(line => renderCodeLine(line, 56)).join('');
+            }
+          }
+        }
       }
     }
     return out;

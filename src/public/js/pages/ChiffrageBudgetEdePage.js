@@ -166,7 +166,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
           <tr class="group-row group-row-serie" data-toggle-key="${escapeHtml(serie.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f3f4f6);font-weight:600;">
             <td colspan="8" style="padding-left:28px;">
               <span style="display:inline-flex;align-items:center;gap:8px;">
-                <span aria-hidden="true">${sOpen ? '▾' : '▸'}</span>
+                <span aria-hidden="true">${sOpen ? '\u25BE' : '\u25B8'}</span>
                 <span>${escapeHtml(serieLabel(serie.serie, serie.rows))}</span>
                 <span class="text-muted" style="font-weight:500;">(${serie.rows.length} ligne(s))</span>
               </span>
@@ -174,20 +174,34 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
             <td style="white-space:nowrap;text-align:right;">${fmtGroupMoney(sumRows(serie.rows, 'material_total'))}</td>
           </tr>`);
         if (!sOpen) continue;
-        const byCode = new Map();
+
+        // Sous-groupe (S1/A/B/...)
+        const bySub = new Map();
         for (const r of serie.rows) {
-          const cKey = groupKeyCode(r);
-          if (!byCode.has(cKey)) byCode.set(cKey, { key: cKey, code: r.project_dim_code || '(sans code)', name: r.project_dimension_name || '', rows: [] });
-          byCode.get(cKey).rows.push(r);
+          const gi = getGroupingInfo(r.project_dim_code || '');
+          const subCode = gi.subCode || '(sans-sous-groupe)';
+          const subLabel = (gi.subShort || gi.subCode?.replace(/^\d{2}/,'') || '') ? `${(gi.subShort || gi.subCode.replace(/^\d{2}/,''))} - ${gi.subLabel || ''}` : '(Sans sous-groupe)';
+          const key = `${serie.key}::sub::${subCode}`;
+          if (!bySub.has(key)) bySub.set(key, { key, subCode, subLabel, rows: [] });
+          bySub.get(key).rows.push(r);
         }
-        for (const code of Array.from(byCode.values()).sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''), 'fr', {numeric:true, sensitivity:'base'}))) {
-          const cOpen = isExpanded(code.key);
-          out.push(`
+        const subValues = Array.from(bySub.values()).sort((a,b)=>String(a.subCode||'').localeCompare(String(b.subCode||''), 'fr', {numeric:true,sensitivity:'base'}));
+        const showSubLevel = !(subValues.length === 1 && (subValues[0].subCode === '(sans-sous-groupe)' || !subValues[0].subCode));
+
+        const renderCodeGroups = (rows, padLeft) => {
+          const byCode = new Map();
+          for (const r of rows) {
+            const cKey = groupKeyCode(r);
+            if (!byCode.has(cKey)) byCode.set(cKey, { key: cKey, code: r.project_dim_code || '(sans code)', name: r.project_dimension_name || '', rows: [] });
+            byCode.get(cKey).rows.push(r);
+          }
+          for (const code of Array.from(byCode.values()).sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''), 'fr', {numeric:true, sensitivity:'base'}))) {
+            const cOpen = isExpanded(code.key);
+            out.push(`
             <tr class="group-row group-row-code" data-toggle-key="${escapeHtml(code.key)}" style="cursor:pointer;font-weight:600;">
-              <td colspan="8" style="padding-left:48px;">
+              <td colspan="8" style="padding-left:${padLeft}px;">
                 <span style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <span aria-hidden="true">${cOpen ? '\u25BE' : '\u25B8'}</span>
-                  ${(() => { const gi = getGroupingInfo(code.code); const sub = (gi.subCode && gi.subLabel) ? ((gi.subShort||gi.subCode.replace(/^\d{2}/,'')) + ' - ' + gi.subLabel) : ''; return sub ? `<span class="text-muted" style="font-weight:600;">${escapeHtml(sub)}</span><span class="text-muted">/</span>` : ''; })()}
                   <code>${escapeHtml(code.code)}</code>
                   <span>${escapeHtml(code.name || getGroupingInfo(code.code).label || '')}</span>
                   <span class="text-muted" style="font-weight:500;">(${code.rows.length} ligne(s))</span>
@@ -195,11 +209,11 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
               </td>
               <td style="white-space:nowrap;text-align:right;">${fmtGroupMoney(sumRows(code.rows, 'material_total'))}</td>
             </tr>`);
-          if (!cOpen) continue;
-          for (const r of code.rows) {
-            out.push(`
+            if (!cOpen) continue;
+            for (const r of code.rows) {
+              out.push(`
               <tr class="group-row-detail">
-                <td style="padding-left:68px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(r.project_no || '')}">${escapeHtml(r.project_no || '-')}</td>
+                <td style="padding-left:${padLeft + 20}px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(r.project_no || '')}">${escapeHtml(r.project_no || '-')}</td>
                 <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(r.project_name || '')}">${escapeHtml(r.project_name || '-')}</td>
                 <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><code>${escapeHtml(r.project_dim_code || '-')}</code></td>
                 <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(r.project_dimension_name || '')}">${escapeHtml(r.project_dimension_name || '-')}</td>
@@ -207,12 +221,35 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
                 <td style="white-space:nowrap;">${fmtNum(r.quantity)}</td>
                 <td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(r.base_uom_code || '-')}</td>
                 <td style="white-space:nowrap;">${fmtNum(r.unit_price)}</td>
-                <td style="white-space:nowrap;">${fmtNum(r.material_total)}</td>
+                <td style="white-space:nowrap;text-align:right;font-weight:700;">${fmtGroupMoney(r.material_total)}</td>
               </tr>`);
+            }
+          }
+        };
+
+        if (!showSubLevel) {
+          renderCodeGroups(serie.rows, 48);
+        } else {
+          for (const sub of subValues) {
+            const subOpen = isExpanded(sub.key);
+            out.push(`
+          <tr class="group-row group-row-sub" data-toggle-key="${escapeHtml(sub.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f6f7f9);font-weight:600;">
+            <td colspan="8" style="padding-left:44px;">
+              <span style="display:inline-flex;align-items:center;gap:8px;">
+                <span aria-hidden="true">${subOpen ? '\u25BE' : '\u25B8'}</span>
+                <span>${escapeHtml(sub.subLabel)}</span>
+                <span class="text-muted" style="font-weight:500;">(${sub.rows.length} ligne(s))</span>
+              </span>
+            </td>
+            <td style="white-space:nowrap;text-align:right;">${fmtGroupMoney(sumRows(sub.rows, 'material_total'))}</td>
+          </tr>`);
+            if (!subOpen) continue;
+            renderCodeGroups(sub.rows, 64);
           }
         }
       }
     }
+
     return out.join('');
   }
 

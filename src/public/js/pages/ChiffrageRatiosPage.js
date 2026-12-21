@@ -121,12 +121,21 @@ export function createChiffrageRatiosPage() {
         subLabel = '';
         subShort = '';
       }
-      const gk = r.group_code || '__nogroup__';
+      // Regrouper par code ratio (G2020-xxx => G2020) plut?t que par group_code import?
+      // car certains imports mettent plusieurs sous-codes sous le m?me group_code.
+      const codeNorm = normalizeDimCode(r.code || '');
+      const mCode = codeNorm.match(/^([A-Z]\d{4})/);
+      const derivedGroupCode = mCode ? `${mCode[1]}-000` : (r.group_code || '__nogroup__');
+      const gk = derivedGroupCode || '__nogroup__';
+      // libell? canonique du groupe d?riv?
+      const gh = mCode ? ratioHierarchy(`${mCode[1]}-000`, `${mCode[1]}-000`) : null;
+      const groupLabel = (gh && gh.label) ? gh.label : (r.group_label || 'Sans groupe');
+
       if (!seriesMap.has(serieCode)) seriesMap.set(serieCode, { serie_code: serieCode, serie_label: serieLabel, subs: new Map() });
       const serie = seriesMap.get(serieCode);
       if (!serie.subs.has(subCode)) serie.subs.set(subCode, { sub_code: subCode, sub_label: subLabel, sub_short: subShort, groups: new Map() });
       const sub = serie.subs.get(subCode);
-      if (!sub.groups.has(gk)) sub.groups.set(gk, { group_code: r.group_code || '', group_label: r.group_label || 'Sans groupe', items: [] });
+      if (!sub.groups.has(gk)) sub.groups.set(gk, { group_code: derivedGroupCode || '', group_label: groupLabel, items: [] });
       sub.groups.get(gk).items.push(r);
     }
     const series = Array.from(seriesMap.values()).sort((a,b)=>String(a.serie_code).localeCompare(String(b.serie_code),'fr',{numeric:true,sensitivity:'base'}));

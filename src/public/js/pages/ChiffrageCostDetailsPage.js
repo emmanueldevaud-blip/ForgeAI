@@ -597,6 +597,9 @@ ${state.grouped ? (() => { const tp = Math.max(1, Math.ceil((state.projectTotal 
     async render() {
       container = document.createElement('div');
       container.className = embedded ? 'chiffrage-costs-embedded' : 'page-content chiffrage-costs-page';
+      container.style.maxWidth = '100%';
+      container.style.width = '100%';
+      if (!embedded) container.style.padding = '12px 16px';
       render();
       await load();
       return container;

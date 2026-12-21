@@ -701,6 +701,10 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
     async reload() { await load(); },
     async render() {
       container = document.createElement('div');
+      container.className = embedded ? 'chiffrage-analysis-embedded' : 'page-content chiffrage-budget-analysis-page';
+      container.style.maxWidth = '100%';
+      container.style.width = '100%';
+      if (!embedded) container.style.padding = '12px 16px';
       render();
       await load();
       return container;

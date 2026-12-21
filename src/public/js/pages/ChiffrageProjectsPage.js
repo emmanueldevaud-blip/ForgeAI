@@ -1,8 +1,8 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
-import { createChiffrageNomenclaturePage } from './ChiffrageNomenclaturePage.js';
-import { createChiffrageCostDetailsPage } from './ChiffrageCostDetailsPage.js';
-import { createChiffrageBudgetEdePage } from './ChiffrageBudgetEdePage.js';
-import { createChiffrageBudgetAnalysisPage } from './ChiffrageBudgetAnalysisPage.js';
+import { createChiffrageNomenclaturePage } from './ChiffrageNomenclaturePage.js?v=2';
+import { createChiffrageCostDetailsPage } from './ChiffrageCostDetailsPage.js?v=2';
+import { createChiffrageBudgetEdePage } from './ChiffrageBudgetEdePage.js?v=2';
+import { createChiffrageBudgetAnalysisPage } from './ChiffrageBudgetAnalysisPage.js?v=2';
 import { Table } from '../components/Table.js';
 import { toast } from '../components/Toast.js';
 
@@ -840,6 +840,9 @@ export function createChiffrageProjectsPage() {
     async render(route) {
       container = document.createElement('div');
       container.className = 'page-content chiffrage-projects-page';
+      container.style.maxWidth = '100%';
+      container.style.width = '100%';
+      container.style.padding = '12px 16px';
       const tab = route?.initialTab || route?.query?.tab;
       state.activeTab = (tab === 'budgets' || tab === 'budget') ? 'budgets'
         : ((tab === 'couts' || tab === 'cout-reel' || tab === 'costs') ? 'couts'

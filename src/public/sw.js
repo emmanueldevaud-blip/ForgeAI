@@ -2,7 +2,7 @@
 
 /* Cache strictement limite aux ressources statiques (CSS/JS/icÃ´nes).
    Jamais l'API ni les pages HTML : aucune donnee utilisateur en cache. */
-const STATIC_CACHE = 'forgeai-static-v111';
+const STATIC_CACHE = 'forgeai-static-v112';
 const STATIC_PREFIXES = ['/css/', '/js/', '/icons/'];
 
 self.addEventListener('install', event => {

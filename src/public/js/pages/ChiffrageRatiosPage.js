@@ -31,25 +31,48 @@ const _RATIO_CODE_INDEX = (() => {
 
 function ratioHierarchy(code, groupCode) {
   const c = normalizeDimCode(code);
-  // ratio codes like A1010-001 -> map to 60A1010; 10S1010-like would map to 10S1110? keep fallback
-  const m = c.match(/^([A-Z])(\d{4})/);
-  if (m) {
-    const ede = `60${m[1]}${m[2]}`;
+  const mapLetterCode = (letter, digits) => {
+    const l = String(letter || '').toUpperCase();
+    const d = String(digits || '');
+    // 20G vs 60G disambiguation
+    if (l === 'G') {
+      const as20 = `20G${d}`;
+      const h20 = _RATIO_CODE_INDEX.get(as20);
+      if (h20) return h20;
+      const as60 = `60G${d}`;
+      const h60 = _RATIO_CODE_INDEX.get(as60);
+      if (h60) return h60;
+      // heuristic: 0xxx/1xxx/2xxx/3xxx/4xxx/5xxx common in 20G list
+      if (/^(0\d{3}|10\d{2}|20\d{2}|30\d{2}|40\d{2}|50\d{2})$/.test(d)) {
+        return { code: c, label: '', subCode: '20G', subLabel: 'Am?nagements ext?rieurs', subShort: 'G', serieCode: '20', serieLabel: 'Am?nagement du site' };
+      }
+      return { code: c, label: '', subCode: '60G', subLabel: 'Am?nagements ext?rieurs', subShort: 'G', serieCode: '60', serieLabel: 'Salle du Royaume' };
+    }
+    const ede = `60${l}${d}`;
     const hit = _RATIO_CODE_INDEX.get(ede);
     if (hit) return hit;
-    return { code: c, label: '', subCode: `60${m[1]}`, subLabel: '', serieCode: '60', serieLabel: 'Salle du Royaume' };
-  }
+    return { code: c, label: '', subCode: `60${l}`, subLabel: '', subShort: l, serieCode: '60', serieLabel: 'Salle du Royaume' };
+  };
+
+  // ratio codes like A1010-001
+  const m = c.match(/^([A-Z])(\d{4})/);
+  if (m) return mapLetterCode(m[1], m[2]);
+
+  // explicit EDE-like code 10S1110
   const m2 = c.match(/^(\d{2})([A-Z])(\d{4})/);
   if (m2) {
     const ede = `${m2[1]}${m2[2]}${m2[3]}`;
     const hit = _RATIO_CODE_INDEX.get(ede);
     if (hit) return hit;
   }
-  // fallback by groupCode A1010-000
+
+  // fallback by groupCode
   const gc = normalizeDimCode(groupCode);
   const mg = gc.match(/^([A-Z])(\d{4})/);
-  if (mg) {
-    const ede = `60${mg[1]}${mg[2]}`;
+  if (mg) return mapLetterCode(mg[1], mg[2]);
+  const mg2 = gc.match(/^(\d{2})([A-Z])(\d{4})/);
+  if (mg2) {
+    const ede = `${mg2[1]}${mg2[2]}${mg2[3]}`;
     const hit = _RATIO_CODE_INDEX.get(ede);
     if (hit) return hit;
   }
@@ -89,9 +112,15 @@ export function createChiffrageRatiosPage() {
       const h = ratioHierarchy(r.code, r.group_code);
       const serieCode = h?.serieCode || '(sans-serie)';
       const serieLabel = h?.serieLabel || 'Sans s?rie';
-      const subCode = h?.subCode || '(sans-sous-groupe)';
-      const subLabel = h?.subLabel || '';
-      const subShort = h?.subShort || (subCode ? subCode.replace(/^\d{2}/,'') : '');
+      let subCode = h?.subCode || '(sans-sous-groupe)';
+      let subLabel = h?.subLabel || '';
+      let subShort = h?.subShort || (subCode ? subCode.replace(/^\d{2}/,'') : '');
+      // Pour 10/15/19 (S), pas de niveau sous-groupe s?par?: on rattache directement ? la s?rie
+      if (['10','15','19'].includes(String(serieCode))) {
+        subCode = '__serie_direct__';
+        subLabel = '';
+        subShort = '';
+      }
       const gk = r.group_code || '__nogroup__';
       if (!seriesMap.has(serieCode)) seriesMap.set(serieCode, { serie_code: serieCode, serie_label: serieLabel, subs: new Map() });
       const serie = seriesMap.get(serieCode);
@@ -122,12 +151,12 @@ export function createChiffrageRatiosPage() {
       setState({ importing: false, importPreview: preview, importOpen: true });
     } catch (e) {
       setState({ importing: false, importOpen: true });
-      toast.show(e?.message || 'Erreur apercu import ratios', 'error');
+      toast.show(e?.message || 'Erreur aper?u import ratios', 'error');
     }
   }
 
   async function applyImport() {
-    if (!state.importFile) { toast.show('Selectionnez un fichier.', 'error'); return; }
+    if (!state.importFile) { toast.show('S?lectionnez un fichier.', 'error'); return; }
     setState({ importing: true });
     try {
       const res = await chiffrageApi.applyImportRatios(state.importFile);
@@ -160,9 +189,9 @@ export function createChiffrageRatiosPage() {
               Fichier: <strong>${escapeHtml(p.source_file || '-')}</strong>  - Onglet: <strong>${escapeHtml(p.sheet_name || '-')}</strong>  - Lignes lues: <strong>${p.total_rows_read || 0}</strong>  - Ratios: <strong>${p.ratios_detected || 0}</strong>  - Lignes articles: <strong>${p.lines_detected || 0}</strong>  - Groupes: <strong>${p.groups_detected || 0}</strong>
             </div>
             <div class="table-wrapper" style="max-height:50vh;overflow:auto;"><table class="users-table"><thead><tr><th>Code</th><th>Ratio</th><th>Unite</th><th>Nb articles</th><th>PU total</th></tr></thead><tbody>
-              ${(p.sample || []).map(r => `<tr><td><code>${escapeHtml(r.code || '')}</code></td><td>${escapeHtml(r.title || '')}</td><td>${escapeHtml(r.unit_code || '-')}</td><td style="text-align:center;">${r.lines_count || 0}</td><td style="text-align:right;">${fmtNum(r.total_pu)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-muted">Aucun ratio detecte.</td></tr>'}
+              ${(p.sample || []).map(r => `<tr><td><code>${escapeHtml(r.code || '')}</code></td><td>${escapeHtml(r.title || '')}</td><td>${escapeHtml(r.unit_code || '-')}</td><td style="text-align:center;">${r.lines_count || 0}</td><td style="text-align:right;">${fmtNum(r.total_pu)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-muted">Aucun ratio d?tect?.</td></tr>'}
             </tbody></table></div>
-          ` : `<div class="text-muted">Selectionnez un fichier pour afficher l'apercu.</div>`}
+          ` : `<div class="text-muted">S?lectionnez un fichier pour afficher l'aper?u.</div>`}
         </div>
       </div>`;
   }
@@ -211,13 +240,13 @@ export function createChiffrageRatiosPage() {
             </div>
             <div><span class="text-muted" style="font-size:11px;">Unite</span><br><strong>${escapeHtml(r.unit_code || '-')}</strong></div>
             <div><span class="text-muted" style="font-size:11px;">Heures/u</span><br>${r.hours_per_unit != null ? fmtNum(r.hours_per_unit) : '-'}</div>
-            <div style="text-align:right;"><span class="text-muted" style="font-size:11px;">Cout (PU)</span><br><strong>${(() => { const v = (r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((s,ln)=>s+(Number(ln.line_total)||0), 0) || r.total_pu; return fmtNum(v); })()}</strong></div>
-            <div style="text-align:center;"><span class="text-muted" style="font-size:11px;">Articles</span><br>${r.lines_count || 0} <span class="text-muted" style="font-size:11px;">(${r.linked_count || 0} lies / ${Math.max((r.lines_count||0)-(r.linked_count||0),0)} non lies)</span></div>
+            <div style="text-align:right;"><span class="text-muted" style="font-size:11px;">Co?t (PU)</span><br><strong>${(() => { const v = (r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((s,ln)=>s+(Number(ln.line_total)||0), 0) || r.total_pu; return fmtNum(v); })()}</strong></div>
+            <div style="text-align:center;"><span class="text-muted" style="font-size:11px;">Articles</span><br>${r.lines_count || 0} <span class="text-muted" style="font-size:11px;">(${r.linked_count || 0} li?s / ${Math.max((r.lines_count||0)-(r.linked_count||0),0)} non li?s)</span></div>
             <div class="text-muted" style="font-size:11px;text-align:right;">${r.remark ? escapeHtml(r.remark).slice(0,40) : ''}</div>
           </div>
           ${rOpen ? `
             <div style="padding:8px 0 4px 18px;">
-              <div class="text-muted" style="font-size:12px;">${r.hours_per_unit != null ? `Heures/unite: ${fmtNum(r.hours_per_unit)} ? ` : ''}${r.unit_code ? `Unite: ${escapeHtml(r.unit_code)} ? ` : ''}Cout total: ${fmtNum((r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((s,ln)=>s+(Number(ln.line_total)||0), 0) || r.total_pu)}${r.remark ? ` ? Remarque: ${escapeHtml(r.remark)}` : ''}</div>
+              <div class="text-muted" style="font-size:12px;">${r.hours_per_unit != null ? `Heures/unite: ${fmtNum(r.hours_per_unit)} ? ` : ''}${r.unit_code ? `Unite: ${escapeHtml(r.unit_code)} ? ` : ''}Co?t total: ${fmtNum((r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((s,ln)=>s+(Number(ln.line_total)||0), 0) || r.total_pu)}${r.remark ? ` ? Remarque: ${escapeHtml(r.remark)}` : ''}</div>
               ${renderRatioLines(r)}
             </div>` : ''}
         </div>`;
@@ -227,7 +256,7 @@ export function createChiffrageRatiosPage() {
       <div class="page-header" style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;">
         <div>
           <h1>Chiffrage - Ratios</h1>
-          <p class="text-muted">Ratios importes depuis l'onglet "Ratios" (Outils chiffrage). Chaque ratio contient une serie d'articles.</p>
+          <p class="text-muted">Ratios import?s depuis l'onglet "Ratios" (Outils chiffrage). Chaque ratio contient une s?rie d'articles.</p>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button class="btn btn-secondary" id="ratio-refresh">Actualiser</button>
@@ -239,7 +268,7 @@ export function createChiffrageRatiosPage() {
         <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;">
           <label class="form-group" style="margin:0;min-width:260px;"><span style="font-size:12px;">Recherche</span><input class="form-input" id="ratio-q" value="${escapeHtml(state.q)}" placeholder="Code, titre, groupe..."></label>
           <button class="btn btn-secondary" id="ratio-search">Filtrer</button>
-          <div class="text-muted" style="font-size:12px;margin-left:auto;">${state.total} ratio(s) ? ${totalLines} ligne(s) ? ${totalLinked} liee(s) catalogue</div>
+          <div class="text-muted" style="font-size:12px;margin-left:auto;">${state.total} ratio(s) ? ${totalLines} ligne(s) ? ${totalLinked} li?e(s) catalogue</div>
         </div>
       </div>
 
@@ -247,10 +276,10 @@ export function createChiffrageRatiosPage() {
         ${state.loading ? '<div class="empty-state">Chargement...</div>' : ''}
         ${(!state.loading && state.items.length) ? `
           <div style="display:grid;grid-template-columns:minmax(120px,160px) minmax(180px,1fr) 90px 110px 120px 140px 110px;gap:8px;padding:6px 10px;border-bottom:1px solid var(--color-border,#e5e7eb);font-size:11px;color:var(--color-text-muted,#64748b);font-weight:600;">
-            <div>Code</div><div>Ratio</div><div>Unite</div><div>Heures/u</div><div style="text-align:right;">Cout (PU)</div><div style="text-align:center;">Articles / liaison</div><div style="text-align:right;">Remarque</div>
+            <div>Code</div><div>Ratio</div><div>Unite</div><div>Heures/u</div><div style="text-align:right;">Co?t (PU)</div><div style="text-align:center;">Articles / liaison</div><div style="text-align:right;">Remarque</div>
           </div>` : ''}
         ${state.error ? `<div class="text-danger" style="padding:8px 0;">${escapeHtml(state.error)}</div>` : ''}
-        ${(!state.loading && !state.items.length) ? '<div class="empty-state">Aucun ratio importe. Utilisez ?Importer?.</div>' : ''}
+        ${(!state.loading && !state.items.length) ? '<div class="empty-state">Aucun ratio import?. Utilisez ? Importer ?.</div>' : ''}
         ${series.map(serie => {
           const sKey = `s:${serie.serie_code}`;
           const sOpen = !!state.expanded[sKey];
@@ -264,35 +293,46 @@ export function createChiffrageRatiosPage() {
                 <div class="text-muted" style="font-weight:500;">${serie.ratioCount} ratio(s)</div>
               </div>
               ${sOpen ? `<div style="padding:6px 8px 8px 8px;">
-                ${serie.subs.map(sub => {
-                  const subKey = `sub:${serie.serie_code}:${sub.sub_code}`;
-                  const subOpen = !!state.expanded[subKey];
-                  const subRatioCount = sub.groups.reduce((a,g)=>a+g.items.length,0);
-                  const subLabel = (sub.sub_code && sub.sub_code !== '(sans-sous-groupe)')
-                    ? `${(sub.sub_short || sub.sub_code.replace(/^\d{2}/,''))} - ${sub.sub_label || ''}`
-                    : 'Sans sous-groupe';
-                  return `
-                    <div style="border:1px solid var(--color-border,#eef2f7);border-radius:6px;margin:6px 0;overflow:hidden;">
-                      <div data-toggle="${escapeHtml(subKey)}" style="padding:8px 10px;background:var(--color-bg-tertiary,#f3f4f6);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
-                        <div><span aria-hidden="true">${subOpen ? '&#9662;' : '&#9656;'}</span> ${escapeHtml(subLabel)}</div>
-                        <div class="text-muted" style="font-weight:500;">${subRatioCount} ratio(s)</div>
-                      </div>
-                      ${subOpen ? `<div style="padding:4px 8px 8px 8px;">
-                        ${sub.groups.map(g => {
-                          const gKey = `g:${g.group_code || 'none'}`;
-                          const gOpen = !!state.expanded[gKey];
-                          return `
-                            <div style="border-top:1px solid var(--color-border,#eef2f7);padding:6px 0;">
-                              <div data-toggle="${escapeHtml(gKey)}" style="padding:6px 4px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
-                                <div><span aria-hidden="true">${gOpen ? '&#9662;' : '&#9656;'}</span> ${escapeHtml(g.group_code || '-')} ${escapeHtml(g.group_label || '')}</div>
-                                <div class="text-muted" style="font-weight:500;">${g.items.length} ratio(s)</div>
-                              </div>
-                              ${gOpen ? `<div style="padding:4px 0 4px 10px;">${g.items.map(renderRatioRow).join('')}</div>` : ''}
-                            </div>`;
-                        }).join('')}
-                      </div>` : ''}
-                    </div>`;
-                }).join('')}
+                ${(() => {
+                  const renderGroups = (groups, padLeft = 10) => groups.map(g => {
+                    const gKey = `g:${g.group_code || 'none'}`;
+                    const gOpen = !!state.expanded[gKey];
+                    return `
+                      <div style="border-top:1px solid var(--color-border,#eef2f7);padding:6px 0;">
+                        <div data-toggle="${escapeHtml(gKey)}" style="padding:6px 4px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
+                          <div><span aria-hidden="true">${gOpen ? '&#9662;' : '&#9656;'}</span> ${(() => {
+                            const gc = String(g.group_code || '-');
+                            const m = gc.match(/^([A-Z])(\d{4})/);
+                            const displayCode = m ? m[2] : gc;
+                            return `${escapeHtml(displayCode)} - ${escapeHtml(g.group_label || '')}`;
+                          })()}</div>
+                          <div class="text-muted" style="font-weight:500;">${g.items.length} ratio(s)</div>
+                        </div>
+                        ${gOpen ? `<div style="padding:4px 0 4px ${padLeft}px;">${g.items.map(renderRatioRow).join('')}</div>` : ''}
+                      </div>`;
+                  }).join('');
+
+                  const directSubs = serie.subs.filter(sub => sub.sub_code === '__serie_direct__');
+                  const normalSubs = serie.subs.filter(sub => sub.sub_code !== '__serie_direct__');
+                  const directHtml = directSubs.map(sub => renderGroups(sub.groups, 10)).join('');
+                  const subsHtml = normalSubs.map(sub => {
+                    const subKey = `sub:${serie.serie_code}:${sub.sub_code}`;
+                    const subOpen = !!state.expanded[subKey];
+                    const subRatioCount = sub.groups.reduce((a,g)=>a+g.items.length,0);
+                    const subLabel = (sub.sub_code && sub.sub_code !== '(sans-sous-groupe)')
+                      ? `${(sub.sub_short || sub.sub_code.replace(/^\d{2}/,''))} - ${sub.sub_label || ''}`
+                      : 'Sans sous-groupe';
+                    return `
+                      <div style="border:1px solid var(--color-border,#eef2f7);border-radius:6px;margin:6px 0;overflow:hidden;">
+                        <div data-toggle="${escapeHtml(subKey)}" style="padding:8px 10px;background:var(--color-bg-tertiary,#f3f4f6);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
+                          <div><span aria-hidden="true">${subOpen ? '&#9662;' : '&#9656;'}</span> ${escapeHtml(subLabel)}</div>
+                          <div class="text-muted" style="font-weight:500;">${subRatioCount} ratio(s)</div>
+                        </div>
+                        ${subOpen ? `<div style="padding:4px 8px 8px 8px;">${renderGroups(sub.groups, 10)}</div>` : ''}
+                      </div>`;
+                  }).join('');
+                  return directHtml + subsHtml;
+                })()}
               </div>` : ''}
             </div>`;
         }).join('')}

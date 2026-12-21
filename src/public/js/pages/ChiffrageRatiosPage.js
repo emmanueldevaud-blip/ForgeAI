@@ -130,7 +130,7 @@ export function createChiffrageRatiosPage() {
       let subLabel = h?.subLabel || '';
       let subShort = h?.subShort || (subCode ? subCode.replace(/^\d{2}/,'') : '');
       // 10/15/19 : garder le sous-niveau S1/S2/S3 (structure canonique)
-      // Regrouper par code ratio (G2020-xxx => G2020) plutôt que par group_code import?
+      // Regrouper par code ratio (G2020-xxx => G2020) plutôt que par group_code importé
       // car certains imports mettent plusieurs sous-codes sous le même group_code.
       const codeNorm = normalizeDimCode(r.code || '');
       const mCode = codeNorm.match(/^([A-Z]\d{4})/);

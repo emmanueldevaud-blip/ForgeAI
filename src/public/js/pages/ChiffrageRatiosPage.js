@@ -34,6 +34,20 @@ function ratioHierarchy(code, groupCode) {
   const mapLetterCode = (letter, digits) => {
     const l = String(letter || '').toUpperCase();
     const d = String(digits || '');
+    // S-codes ratios (S1110, S2020, S3000...) => 10S1 / 15S2 / 19S3
+    if (l === 'S') {
+      const serieNum = d.startsWith('1') ? '10' : d.startsWith('2') ? '15' : d.startsWith('3') ? '19' : '';
+      if (serieNum) {
+        const subNum = d.charAt(0); // 1/2/3
+        const ede = `${serieNum}S${d}`; // ex 10S1110
+        const hit = _RATIO_CODE_INDEX.get(ede);
+        if (hit) return hit;
+        const subCode = `${serieNum}S${subNum}`;
+        const subLabel = subCode === '10S1' ? '?tudes, surveillance de chantier et installations temporaires' : subCode === '15S2' ? 'Frais de personnel' : subCode === '19S3' ? 'Charges annexes' : '';
+        const serieLabel = serieNum === '10' ? 'Frais de mise en ?uvre' : serieNum === '15' ? 'Frais de personnel' : 'Charges annexes';
+        return { code: c, label: '', subCode, subLabel, subShort: `S${subNum}`, serieCode: serieNum, serieLabel };
+      }
+    }
     // 20G vs 60G disambiguation
     if (l === 'G') {
       const as20 = `20G${d}`;
@@ -328,9 +342,10 @@ export function createChiffrageRatiosPage() {
                           <div><span aria-hidden="true">${gOpen ? '&#9662;' : '&#9656;'}</span> ${(() => {
                             const gc = String(g.group_code || '-');
                             let displayCode = gc.replace(/-000$/, '');
-                            const m = gc.match(/^([A-Z])(\d{4})/); // A1010-000
+                            const m = gc.match(/^([A-Z])(\d{4})/); // A1010-000 / S1110-000
                             if (m) {
-                              displayCode = m[2];
+                              // S1110 => afficher 110 (3 derniers chiffres), sinon 1010 (4 chiffres)
+                              displayCode = (m[1].toUpperCase() === 'S') ? m[2].slice(-3) : m[2];
                             } else {
                               const m2 = gc.match(/^\d{2}[A-Z]\d(\d{3})$/); // 10S1110 -> 110
                               const m3 = gc.match(/^\d{2}[A-Z](\d{4})$/);   // 20G0110 -> 0110

@@ -147,37 +147,44 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
       if (!sub.groups.has(gk)) sub.groups.set(gk, { group_code: derivedGroupCode || '', group_label: groupLabel, items: [] });
       sub.groups.get(gk).items.push(r);
     }
-    // S'assurer que les séries canoniques 10/15/19/20/60 apparaissent au 1er niveau
-    for (const sc of (EDE_GROUPING || [])) {
-      if (!seriesMap.has(sc.code)) {
-        seriesMap.set(sc.code, { serie_code: sc.code, serie_label: sc.label || '', subs: new Map() });
-      }
-      const serie = seriesMap.get(sc.code);
-      // Pré-remplir les sous-groupes canoniques pour 10/15/19 (S1/S2/S3) + leurs codes
-      if (!['10','15','19'].includes(String(sc.code))) continue;
-      for (const sub of (sc.children || [])) {
-        if (!serie.subs.has(sub.code)) {
-          serie.subs.set(sub.code, { sub_code: sub.code, sub_label: sub.label || '', sub_short: sub.short || sub.code.replace(/^\d{2}/,''), groups: new Map() });
+    // S'assurer que les séries canoniques 10/15/19/20/60 apparaissent au 1er niveau (sauf en recherche)
+    const isFiltering = !!String(state.q || '').trim();
+    if (!isFiltering) {
+      for (const sc of (EDE_GROUPING || [])) {
+        if (!seriesMap.has(sc.code)) {
+          seriesMap.set(sc.code, { serie_code: sc.code, serie_label: sc.label || '', subs: new Map() });
         }
-        const subNode = serie.subs.get(sub.code);
-        for (const item of (sub.children || [])) {
-          // Clé au format ratio (S1110-000) pour éviter doublon avec les données importées
-          const m = String(item.code || '').match(/^\d{2}S(\d)(\d{3})$/);
-          const ratioGroupCode = m ? `S${m[1]}${m[2]}-000` : item.code;
-          if (!subNode.groups.has(ratioGroupCode) && !subNode.groups.has(item.code)) {
-            subNode.groups.set(ratioGroupCode, { group_code: ratioGroupCode, group_label: item.label || '', items: [] });
+        const serie = seriesMap.get(sc.code);
+        // Pré-remplir les sous-groupes canoniques pour 10/15/19 (S1/S2/S3) + leurs codes
+        if (!['10','15','19'].includes(String(sc.code))) continue;
+        for (const sub of (sc.children || [])) {
+          if (!serie.subs.has(sub.code)) {
+            serie.subs.set(sub.code, { sub_code: sub.code, sub_label: sub.label || '', sub_short: sub.short || sub.code.replace(/^\d{2}/,''), groups: new Map() });
+          }
+          const subNode = serie.subs.get(sub.code);
+          for (const item of (sub.children || [])) {
+            // Clé au format ratio (S1110-000) pour éviter doublon avec les données importées
+            const m = String(item.code || '').match(/^\d{2}S(\d)(\d{3})$/);
+            const ratioGroupCode = m ? `S${m[1]}${m[2]}-000` : item.code;
+            if (!subNode.groups.has(ratioGroupCode) && !subNode.groups.has(item.code)) {
+              subNode.groups.set(ratioGroupCode, { group_code: ratioGroupCode, group_label: item.label || '', items: [] });
+            }
           }
         }
       }
     }
-    const series = Array.from(seriesMap.values()).sort((a,b)=>String(a.serie_code).localeCompare(String(b.serie_code),'fr',{numeric:true,sensitivity:'base'}));
-    for (const s of series) {
-      s.subs = Array.from(s.subs.values()).sort((a,b)=>String(a.sub_code).localeCompare(String(b.sub_code),'fr',{numeric:true,sensitivity:'base'}));
-      for (const sub of s.subs) {
+
+    let series = Array.from(seriesMap.values()).sort((a,b)=>String(a.serie_code).localeCompare(String(b.serie_code),'fr',{numeric:true,sensitivity:'base'}));
+    for (const sr of series) {
+      sr.subs = Array.from(sr.subs.values()).sort((a,b)=>String(a.sub_code).localeCompare(String(b.sub_code),'fr',{numeric:true,sensitivity:'base'}));
+      for (const sub of sr.subs) {
         sub.groups = Array.from(sub.groups.values()).sort((a,b)=>String(a.group_code).localeCompare(String(b.group_code),'fr',{numeric:true,sensitivity:'base'}));
+        if (isFiltering) sub.groups = sub.groups.filter(g => (g.items || []).length > 0);
       }
-      s.ratioCount = s.subs.reduce((acc,sub)=>acc + sub.groups.reduce((a,g)=>a+g.items.length,0),0);
+      if (isFiltering) sr.subs = sr.subs.filter(sub => sub.groups.length > 0);
+      sr.ratioCount = sr.subs.reduce((acc,sub)=>acc + sub.groups.reduce((a,g)=>a+g.items.length,0),0);
     }
+    if (isFiltering) series = series.filter(sr => sr.ratioCount > 0);
     return series;
   }
 
@@ -265,16 +272,17 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
   function render() {
     if (!container) return;
     const series = grouped();
+    const isFiltering = !!String(state.q || '').trim();
     const totalLines = state.items.reduce((sum, r) => sum + (r.lines_count || 0), 0);
     const totalLinked = state.items.reduce((sum, r) => sum + (r.linked_count || 0), 0);
     const totalPages = Math.max(1, Math.ceil((state.total || 0) / (state.pageSize || 200)));
 
     const renderRatioRow = (r) => {
       const rKey = `r:${r.id}`;
-      const rOpen = !!state.expanded[rKey];
+      const rOpen = isFiltering || !!state.expanded[rKey];
       return `
         <div style="border-top:1px solid var(--color-border,#eef2f7);padding:8px 0;">
-          <div data-toggle="${escapeHtml(rKey)}" style="cursor:pointer;display:grid;grid-template-columns:minmax(120px,160px) minmax(220px,1.5fr) 90px 110px 120px 140px 110px;gap:8px;align-items:center;">
+          <div data-toggle="${escapeHtml(rKey)}" style="cursor:pointer;display:grid;grid-template-columns:minmax(120px,150px) minmax(260px,2fr) 90px 100px 120px 170px minmax(120px,1fr);gap:8px;align-items:center;">
             <div><span aria-hidden="true">${rOpen ? '&#9662;' : '&#9656;'}</span> <code>${escapeHtml(r.code || '')}</code></div>
             <div>
               <div>${escapeHtml(r.title || '-')}</div>
@@ -288,7 +296,7 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
           </div>
           ${rOpen ? `
             <div style="padding:8px 0 4px 18px;">
-              <div class="text-muted" style="font-size:12px;">${r.hours_per_unit != null ? `Heures/unite : ${fmtNum(r.hours_per_unit)} ? ` : ''}${r.unit_code ? `Unite : ${escapeHtml(r.unit_code)} ? ` : ''}Co?t total : ${fmtNum((r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((sum,ln)=>sum+(Number(ln.line_total)||0), 0) || r.total_pu)}${r.remark ? ` ? Remarque : ${escapeHtml(r.remark)}` : ''}</div>
+              <div class="text-muted" style="font-size:12px;">${r.hours_per_unit != null ? `Heures/unité : ${fmtNum(r.hours_per_unit)} ? ` : ''}${r.unit_code ? `Unite : ${escapeHtml(r.unit_code)} ? ` : ''}Coût total : ${fmtNum((r.total_pu != null && Number(r.total_pu) !== 0) ? r.total_pu : (r.lines||[]).reduce((sum,ln)=>sum+(Number(ln.line_total)||0), 0) || r.total_pu)}${r.remark ? ` ? Remarque : ${escapeHtml(r.remark)}` : ''}</div>
               ${renderRatioLines(r)}
             </div>` : ''}
         </div>`;
@@ -296,7 +304,7 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
 
     const renderGroups = (groups, padLeft = 10) => groups.map(g => {
       const gKey = `g:${g.group_code || 'none'}`;
-      const gOpen = !!state.expanded[gKey];
+      const gOpen = isFiltering || !!state.expanded[gKey];
       return `
         <div style="border-top:1px solid var(--color-border,#eef2f7);padding:6px 0;">
           <div data-toggle="${escapeHtml(gKey)}" style="padding:6px 4px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
@@ -335,41 +343,40 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
         <label class="sr-only" for="ratio-q">Rechercher</label>
         <input id="ratio-q" type="search" class="form-input" placeholder="Rechercher (code, titre, groupe)..." value="${escapeHtml(state.q)}" style="width:320px;min-width:220px;flex:0 1 320px;">
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;align-items:center;flex:0 0 auto;">
-          <button class="btn btn-secondary" id="ratio-refresh">Actualiser</button>
-          <button class="btn btn-primary" id="ratio-import-open">Importer</button>
+          <button class="btn btn-primary" id="ratio-import-open">Actualiser</button>
         </div>
       </div>
 
       ${state.loading ? '<div class="card"><div class="empty-state">Chargement...</div></div>' : ''}
       ${state.error ? `<div class="card"><div class="text-danger" style="padding:8px;">${escapeHtml(state.error)}</div></div>` : ''}
       ${(!state.loading && !state.error && state.items.length) ? `
-        <div class="card" style="padding:0;overflow:hidden;">
-          <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
-            <div style="display:grid;grid-template-columns:minmax(120px,160px) minmax(220px,1.5fr) 90px 110px 120px 140px 110px;gap:8px;padding:10px 12px;border-bottom:1px solid var(--color-border,#e5e7eb);font-size:11px;color:var(--color-text-muted,#64748b);font-weight:600;position:sticky;top:0;background:var(--color-bg-secondary,#f8fafc);z-index:1;">
-              <div>Code</div><div>Ratio</div><div>Unit?</div><div>Heures/u</div><div style="text-align:right;">Co?t (PU)</div><div style="text-align:center;">Articles / liaison</div><div style="text-align:right;">Remarque</div>
+        <div class="card" style="padding:0;overflow:hidden;width:100%;">
+          <div class="table-wrapper" style="max-height:calc(100vh - 280px);overflow:auto;width:100%;">
+            <div style="display:grid;grid-template-columns:minmax(120px,150px) minmax(260px,2fr) 90px 100px 120px 170px minmax(120px,1fr);gap:8px;padding:10px 12px;border-bottom:1px solid var(--color-border,#e5e7eb);font-size:11px;color:var(--color-text-muted,#64748b);font-weight:600;position:sticky;top:0;background:var(--color-bg-secondary,#f8fafc);z-index:1;">
+              <div>Code</div><div>Ratio</div><div>Unité</div><div>Heures/u</div><div style="text-align:right;">Coût (PU)</div><div style="text-align:center;">Articles / liaison</div><div style="text-align:right;">Remarque</div>
             </div>
-            <div style="padding:0 10px 10px 10px;">
+            <div style="padding:0 8px 8px 8px;width:100%;box-sizing:border-box;">
               ${series.map(serie => {
                 const sKey = `s:${serie.serie_code}`;
-                const sOpen = !!state.expanded[sKey];
+                const sOpen = isFiltering || !!state.expanded[sKey];
                 return `
                   <div style="border:1px solid var(--color-border,#e5e7eb);border-radius:8px;margin-top:10px;overflow:hidden;">
                     <div data-toggle="${escapeHtml(sKey)}" style="padding:10px 12px;background:var(--color-bg-secondary,#f8fafc);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:700;">
                       <div>
                         <span aria-hidden="true">${sOpen ? '&#9662;' : '&#9656;'}</span>
-                        ${escapeHtml(serie.serie_code === '(sans-serie)' ? 'Sans s?rie' : `${serie.serie_code} - ${serie.serie_label || ''}`)}
+                        ${escapeHtml(serie.serie_code === '(sans-serie)' ? 'Sans série' : `${serie.serie_code} - ${serie.serie_label || ''}`)}
                       </div>
                       <div class="text-muted" style="font-weight:500;">${serie.ratioCount} ratio(s)</div>
                     </div>
                     ${sOpen ? `<div style="padding:6px 8px 8px 8px;">
-                      ${(!serie.subs || !serie.subs.length) ? '<div class="text-muted" style="padding:8px 4px;">Aucun ratio dans cette s?rie.</div>' : ''}
+                      ${(!serie.subs || !serie.subs.length) ? '<div class="text-muted" style="padding:8px 4px;">Aucun ratio dans cette série.</div>' : ''}
                       ${(() => {
                         const directSubs = serie.subs.filter(sub => sub.sub_code === '__serie_direct__');
                         const normalSubs = serie.subs.filter(sub => sub.sub_code !== '__serie_direct__');
                         const directHtml = directSubs.map(sub => renderGroups(sub.groups, 10)).join('');
                         const subsHtml = normalSubs.map(sub => {
                           const subKey = `sub:${serie.serie_code}:${sub.sub_code}`;
-                          const subOpen = !!state.expanded[subKey];
+                          const subOpen = isFiltering || !!state.expanded[subKey];
                           const subRatioCount = sub.groups.reduce((a,g)=>a+g.items.length,0);
                           const subLabel = (sub.sub_code && sub.sub_code !== '(sans-sous-groupe)')
                             ? `${(sub.sub_short || sub.sub_code.replace(/^\d{2}/,''))} - ${sub.sub_label || ''}`
@@ -392,21 +399,21 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
           </div>
 
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;flex-wrap:wrap;border-top:1px solid var(--color-border,#e5e7eb);background:var(--color-bg-secondary,#f8fafc);">
-            <div class="text-muted" style="font-size:12px;">${state.total} ratio(s) ? ${totalLines} ligne(s) ? ${totalLinked} li?e(s) catalogue</div>
+            <div class="text-muted" style="font-size:12px;">${state.total} ratio(s) · ${totalLines} ligne(s) · ${totalLinked} liée(s) catalogue</div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <label class="text-muted" style="font-size:12px;">Taille page
                 <select id="ratio-page-size" class="form-input" style="width:90px;display:inline-block;margin-left:6px;">
                   ${[50,100,200,500].map(n => `<option value="${n}" ${Number(state.pageSize)===n?'selected':''}>${n}</option>`).join('')}
                 </select>
               </label>
-              <button class="btn btn-secondary btn-sm" id="ratio-prev" ${state.page <= 1 ? 'disabled' : ''}>Pr?c?dent</button>
+              <button class="btn btn-secondary btn-sm" id="ratio-prev" ${state.page <= 1 ? 'disabled' : ''}>Précédent</button>
               <span class="text-muted" style="font-size:12px;">Page ${state.page} / ${totalPages}</span>
               <button class="btn btn-secondary btn-sm" id="ratio-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant</button>
             </div>
           </div>
         </div>
         ` : ''}
-      ${(!state.loading && !state.error && !state.items.length) ? '<div class="card"><div class="empty-state">Aucun ratio import?. Utilisez ? Importer ?.</div></div>' : ''}
+      ${(!state.loading && !state.error && !state.items.length) ? '<div class="card"><div class="empty-state">Aucun ratio importé. Utilisez ? Importer ?.</div></div>' : ''}
 
       ${renderImportModal()}
     `;
@@ -415,7 +422,6 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
   }
 
   function bind() {
-    container.querySelector('#ratio-refresh')?.addEventListener('click', () => load());
     container.querySelector('#ratio-q')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { state.q = e.target.value?.trim() || ''; state.page = 1; load(); } });
     container.querySelector('#ratio-import-open')?.addEventListener('click', () => setState({ importOpen: true }));
     container.querySelector('#ratio-import-close')?.addEventListener('click', () => setState({ importOpen: false }));
@@ -432,6 +438,9 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
     async render() {
       container = document.createElement('div');
       container.className = 'page-content chiffrage-ratios-page';
+      container.style.maxWidth = '100%';
+      container.style.width = '100%';
+      container.style.padding = '12px 16px';
       render();
       await load();
       return container;

@@ -115,12 +115,7 @@ export function createChiffrageRatiosPage() {
       let subCode = h?.subCode || '(sans-sous-groupe)';
       let subLabel = h?.subLabel || '';
       let subShort = h?.subShort || (subCode ? subCode.replace(/^\d{2}/,'') : '');
-      // Pour 10/15/19 (S), pas de niveau sous-groupe s?par?: on rattache directement ? la s?rie
-      if (['10','15','19'].includes(String(serieCode))) {
-        subCode = '__serie_direct__';
-        subLabel = '';
-        subShort = '';
-      }
+      // 10/15/19 : garder le sous-niveau S1/S2/S3 (structure canonique)
       // Regrouper par code ratio (G2020-xxx => G2020) plut?t que par group_code import?
       // car certains imports mettent plusieurs sous-codes sous le m?me group_code.
       const codeNorm = normalizeDimCode(r.code || '');
@@ -137,6 +132,26 @@ export function createChiffrageRatiosPage() {
       const sub = serie.subs.get(subCode);
       if (!sub.groups.has(gk)) sub.groups.set(gk, { group_code: derivedGroupCode || '', group_label: groupLabel, items: [] });
       sub.groups.get(gk).items.push(r);
+    }
+    // S'assurer que les s?ries canoniques 10/15/19/20/60 apparaissent au 1er niveau
+    for (const sc of (EDE_GROUPING || [])) {
+      if (!seriesMap.has(sc.code)) {
+        seriesMap.set(sc.code, { serie_code: sc.code, serie_label: sc.label || '', subs: new Map() });
+      }
+      const serie = seriesMap.get(sc.code);
+      // Pr?-remplir les sous-groupes canoniques pour 10/15/19 (S1/S2/S3) + leurs codes
+      if (!['10','15','19'].includes(String(sc.code))) continue;
+      for (const sub of (sc.children || [])) {
+        if (!serie.subs.has(sub.code)) {
+          serie.subs.set(sub.code, { sub_code: sub.code, sub_label: sub.label || '', sub_short: sub.short || sub.code.replace(/^\d{2}/,''), groups: new Map() });
+        }
+        const subNode = serie.subs.get(sub.code);
+        for (const item of (sub.children || [])) {
+          if (!subNode.groups.has(item.code)) {
+            subNode.groups.set(item.code, { group_code: item.code, group_label: item.label || '', items: [] });
+          }
+        }
+      }
     }
     const series = Array.from(seriesMap.values()).sort((a,b)=>String(a.serie_code).localeCompare(String(b.serie_code),'fr',{numeric:true,sensitivity:'base'}));
     for (const s of series) {
@@ -302,6 +317,7 @@ export function createChiffrageRatiosPage() {
                 <div class="text-muted" style="font-weight:500;">${serie.ratioCount} ratio(s)</div>
               </div>
               ${sOpen ? `<div style="padding:6px 8px 8px 8px;">
+                ${(!serie.subs || !serie.subs.length) ? '<div class="text-muted" style="padding:8px 4px;">Aucun ratio dans cette s?rie.</div>' : ''}
                 ${(() => {
                   const renderGroups = (groups, padLeft = 10) => groups.map(g => {
                     const gKey = `g:${g.group_code || 'none'}`;
@@ -311,8 +327,16 @@ export function createChiffrageRatiosPage() {
                         <div data-toggle="${escapeHtml(gKey)}" style="padding:6px 4px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
                           <div><span aria-hidden="true">${gOpen ? '&#9662;' : '&#9656;'}</span> ${(() => {
                             const gc = String(g.group_code || '-');
-                            const m = gc.match(/^([A-Z])(\d{4})/);
-                            const displayCode = m ? m[2] : gc.replace(/-000$/, '');
+                            let displayCode = gc.replace(/-000$/, '');
+                            const m = gc.match(/^([A-Z])(\d{4})/); // A1010-000
+                            if (m) {
+                              displayCode = m[2];
+                            } else {
+                              const m2 = gc.match(/^\d{2}[A-Z]\d(\d{3})$/); // 10S1110 -> 110
+                              const m3 = gc.match(/^\d{2}[A-Z](\d{4})$/);   // 20G0110 -> 0110
+                              if (m2) displayCode = m2[1];
+                              else if (m3) displayCode = m3[1];
+                            }
                             // label canonique si dispo, sinon label import? nettoy?
                             const h = ratioHierarchy(gc, gc);
                             let label = (h && h.label) ? h.label : (g.group_label || '');
@@ -343,7 +367,7 @@ export function createChiffrageRatiosPage() {
                           <div><span aria-hidden="true">${subOpen ? '&#9662;' : '&#9656;'}</span> ${escapeHtml(subLabel)}</div>
                           <div class="text-muted" style="font-weight:500;">${subRatioCount} ratio(s)</div>
                         </div>
-                        ${subOpen ? `<div style="padding:4px 8px 8px 8px;">${renderGroups(sub.groups, 10)}</div>` : ''}
+                        ${subOpen ? `<div style="padding:4px 8px 8px 8px;">${sub.groups.length ? renderGroups(sub.groups, 10) : '<div class="text-muted" style="padding:8px 4px;">Aucun ratio dans ce sous-groupe.</div>'}</div>` : ''}
                       </div>`;
                   }).join('');
                   return directHtml + subsHtml;

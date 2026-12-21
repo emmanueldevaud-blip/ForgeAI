@@ -225,9 +225,9 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
     if (state.error) return `<div class="alert alert-danger">${escapeHtml(state.error)}</div>`;
     if (!items.length) return '<div class="empty-state">Aucun projet avec les 3 sources.</div>';
     return `
-      <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
+      <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;;width:100%;border:1px solid var(--color-border,#e5e7eb);border-radius:8px;background:var(--color-bg-primary,#fff)">
         <table class="users-table" style="min-width:1500px;">
-          <thead>
+          <thead style="position:sticky;top:0;background:var(--color-bg-secondary,#f8fafc);z-index:2;">
             <tr>
               <th>Projet</th><th>Geo</th><th>Typologie</th><th>Statut</th>
               <th style="background:var(--color-bg-secondary,#f8fafc);">Budget EDE (r\u00e9f.)</th>

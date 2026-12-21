@@ -448,7 +448,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
                 <h3 style="margin:16px 0 8px;font-size:15px;">Aper??u des lignes ?? ajouter (${Math.min(sample.length, 20)} / ${s.to_create || 0})</h3>
                 <div class="table-responsive">
                   <table class="table">
-                    <thead><tr>
+                    <thead style="position:sticky;top:0;background:var(--color-bg-secondary,#f8fafc);z-index:2;"><tr>
                       <th>Project No.</th><th>Project Name</th><th>Dim. Code</th><th>Item Description</th><th>Qty</th><th>UOM</th><th>Unit Price</th><th>Total</th>
                     </tr></thead>
                     <tbody>
@@ -493,7 +493,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
           <button type="button" class="btn btn-sm btn-primary" id="ede-group-toggle">Groupé par projet</button>
           <span class="text-muted" style="font-size:12px;">${state.projectTotal} projet(s)</span>
         </div>
-        <div class="table-wrapper" style="max-height:calc(100vh - 340px);overflow:auto;">
+        <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;width:100%;border:1px solid var(--color-border,#e5e7eb);border-radius:8px;background:var(--color-bg-primary,#fff);">
           <table class="users-table" style="width:100%;table-layout:fixed;min-width:0;">
             <colgroup>${COLUMNS.map(c => `<col style="width:${c.width || 'auto'};">`).join('')}</colgroup>
             <thead>

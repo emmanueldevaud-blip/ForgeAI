@@ -360,7 +360,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
                 <h3 style="margin:16px 0 8px;font-size:15px;">Aper\u00e7u des lignes \u00e0 ajouter (${Math.min(sample.length, 20)} / ${s.to_create || 0})</h3>
                 <div class="table-responsive">
                   <table class="table">
-                    <thead><tr>
+                    <thead style="position:sticky;top:0;background:var(--color-bg-secondary,#f8fafc);z-index:2;"><tr>
                       <th>N° de Projet</th><th>Code</th><th>Code Hub</th><th>Description</th><th>Quantité</th><th>Unité</th><th>Coût total</th>
                     </tr></thead>
                     <tbody>
@@ -404,7 +404,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
           <button type="button" class="btn btn-sm btn-primary" id="cost-group-toggle">Groupé par projet</button>
           <span class="text-muted" style="font-size:12px;">${state.projectTotal} projet(s)</span>
         </div>
-        <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
+        <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;;width:100%;border:1px solid var(--color-border,#e5e7eb);border-radius:8px;background:var(--color-bg-primary,#fff)">
           <table class="users-table">
             <thead>
               <tr>

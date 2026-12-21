@@ -452,27 +452,27 @@ class QuotingModule(BaseModule):
             "order": self.info.order,
             "children": [
                 {
-                    "name": "Projets",
-                    "icon": "calculator",
-                    "route": "/chiffrage/projects",
-                    "order": 1,
-                },
-                {
-                    "name": "Comparaison",
-                    "icon": "chart",
-                    "route": "/chiffrage/comparaison",
-                    "order": 2,
-                },
-                {
                     "name": "Articles",
                     "icon": "bookmark",
                     "route": "/chiffrage/standards",
-                    "order": 3,
+                    "order": 1,
                 },
                 {
                     "name": "Ratios",
                     "icon": "percent",
                     "route": "/chiffrage/ratios",
+                    "order": 2,
+                },
+                {
+                    "name": "Projets",
+                    "icon": "calculator",
+                    "route": "/chiffrage/projects",
+                    "order": 3,
+                },
+                {
+                    "name": "Comparaison",
+                    "icon": "chart",
+                    "route": "/chiffrage/comparaison",
                     "order": 4,
                 },
                 {

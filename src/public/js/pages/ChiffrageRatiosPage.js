@@ -93,7 +93,7 @@ function ratioHierarchy(code, groupCode) {
   return null;
 }
 
-export function createChiffrageRatiosPage() {
+export function createChiffrageRatiosPage({ embedded = false } = {}) {
   let container = null;
   let state = {
     loading: false,
@@ -322,30 +322,31 @@ export function createChiffrageRatiosPage() {
     }).join('');
 
     container.innerHTML = `
-      <div class="page-header">
+      ${embedded ? '' : `<div class="page-header">
         <div class="page-header-left">
           <h1>Ratios</h1>
         </div>
         <div class="page-header-right">
           <span class="page-info">${state.total} ratio(s)</span>
         </div>
-      </div>
+      </div>`}
 
       <div class="users-toolbar" style="display:flex;flex-wrap:nowrap;gap:8px;align-items:center;overflow-x:auto;margin-bottom:16px;">
         <label class="sr-only" for="ratio-q">Rechercher</label>
         <input id="ratio-q" type="search" class="form-input" placeholder="Rechercher (code, titre, groupe)..." value="${escapeHtml(state.q)}" style="width:320px;min-width:220px;flex:0 1 320px;">
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;align-items:center;flex:0 0 auto;">
+          <span class="text-muted" style="font-size:12px;margin-right:8px;">${state.total} ratio(s)</span>
           <button class="btn btn-secondary" id="ratio-refresh">Actualiser</button>
           <button class="btn btn-primary" id="ratio-import-open">Importer</button>
         </div>
       </div>
 
-      <div class="card" style="overflow-x:auto;">
-        ${state.loading ? '<div class="empty-state">Chargement...</div>' : ''}
-        ${state.error ? `<div class="text-danger" style="padding:8px 0;">${escapeHtml(state.error)}</div>` : ''}
-        ${(!state.loading && !state.error && state.items.length) ? `
+      ${state.loading ? '<div class="card"><div class="empty-state">Chargement...</div></div>' : ''}
+      ${state.error ? `<div class="card"><div class="text-danger" style="padding:8px;">${escapeHtml(state.error)}</div></div>` : ''}
+      ${(!state.loading && !state.error && state.items.length) ? `
+        <div class="card" style="padding:0;overflow:hidden;">
           <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
-            <div style="display:grid;grid-template-columns:minmax(120px,160px) minmax(220px,1.5fr) 90px 110px 120px 140px 110px;gap:8px;padding:8px 10px;border-bottom:1px solid var(--color-border,#e5e7eb);font-size:11px;color:var(--color-text-muted,#64748b);font-weight:600;position:sticky;top:0;background:var(--color-bg-primary,#fff);z-index:1;">
+            <div style="display:grid;grid-template-columns:minmax(120px,160px) minmax(220px,1.5fr) 90px 110px 120px 140px 110px;gap:8px;padding:10px 12px;border-bottom:1px solid var(--color-border,#e5e7eb);font-size:11px;color:var(--color-text-muted,#64748b);font-weight:600;position:sticky;top:0;background:var(--color-bg-secondary,#f8fafc);z-index:1;">
               <div>Code</div><div>Ratio</div><div>Unit?</div><div>Heures/u</div><div style="text-align:right;">Co?t (PU)</div><div style="text-align:center;">Articles / liaison</div><div style="text-align:right;">Remarque</div>
             </div>
             <div style="padding:0 10px 10px 10px;">
@@ -391,7 +392,7 @@ export function createChiffrageRatiosPage() {
             </div>
           </div>
 
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 4px;flex-wrap:wrap;border-top:1px solid var(--color-border,#e5e7eb);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;flex-wrap:wrap;border-top:1px solid var(--color-border,#e5e7eb);background:var(--color-bg-secondary,#f8fafc);">
             <div class="text-muted" style="font-size:12px;">${state.total} ratio(s) ? ${totalLines} ligne(s) ? ${totalLinked} li?e(s) catalogue</div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <label class="text-muted" style="font-size:12px;">Taille page
@@ -404,9 +405,9 @@ export function createChiffrageRatiosPage() {
               <button class="btn btn-secondary btn-sm" id="ratio-next" ${state.page >= totalPages ? 'disabled' : ''}>Suivant</button>
             </div>
           </div>
+        </div>
         ` : ''}
-        ${(!state.loading && !state.error && !state.items.length) ? '<div class="empty-state">Aucun ratio import?. Utilisez ? Importer ?.</div>' : ''}
-      </div>
+      ${(!state.loading && !state.error && !state.items.length) ? '<div class="card"><div class="empty-state">Aucun ratio import?. Utilisez ? Importer ?.</div></div>' : ''}
 
       ${renderImportModal()}
     `;

@@ -3,6 +3,7 @@ import { createChiffrageNomenclaturePage } from './ChiffrageNomenclaturePage.js'
 import { createChiffrageCostDetailsPage } from './ChiffrageCostDetailsPage.js';
 import { createChiffrageBudgetEdePage } from './ChiffrageBudgetEdePage.js';
 import { createChiffrageBudgetAnalysisPage } from './ChiffrageBudgetAnalysisPage.js';
+import { createChiffrageRatiosPage } from './ChiffrageRatiosPage.js';
 import { Table } from '../components/Table.js';
 import { toast } from '../components/Toast.js';
 
@@ -45,6 +46,7 @@ export function createChiffrageProjectsPage() {
   let costPage = null;
   let edePage = null;
   let analysisPage = null;
+  let ratiosPage = null;
   let projectsTable = null;
   let state = {
     common: { q: '', project_no: '' },
@@ -552,6 +554,14 @@ export function createChiffrageProjectsPage() {
     host.replaceWith(el);
   }
 
+  async function mountRatiosTab() {
+    const host = container?.querySelector('#ratios-tab-host');
+    if (!host) return;
+    if (!ratiosPage) ratiosPage = createChiffrageRatiosPage({ embedded: true });
+    const el = await ratiosPage.render();
+    host.replaceWith(el);
+  }
+
   function render() {
     if (!container) return;
     container.innerHTML = `
@@ -569,6 +579,7 @@ export function createChiffrageProjectsPage() {
         <button role="tab" class="admin-tab" data-tab="ede" aria-selected="${state.activeTab === 'ede'}">Budget EDE</button>
         <button role="tab" class="admin-tab" data-tab="budgets" aria-selected="${state.activeTab === 'budgets'}">Budget PMC</button>
         <button role="tab" class="admin-tab" data-tab="couts" aria-selected="${state.activeTab === 'couts'}">Coût réel PMC</button>
+        <button role="tab" class="admin-tab" data-tab="ratios" aria-selected="${state.activeTab === 'ratios'}">Ratios</button>
         <button role="tab" class="admin-tab" data-tab="analyse" aria-selected="${state.activeTab === 'analyse'}">Analyse</button>
       </div>
 
@@ -595,7 +606,7 @@ export function createChiffrageProjectsPage() {
       ` : ''}
 
       <div data-tab-content>
-        ${state.activeTab === 'projets' ? renderProjectsTab() : (state.activeTab === 'budgets' ? '<div id="budget-tab-host"></div>' : (state.activeTab === 'couts' ? '<div id="cost-tab-host"></div>' : (state.activeTab === 'ede' ? '<div id="ede-tab-host"></div>' : '<div id="analysis-tab-host"></div>')))}
+        ${state.activeTab === 'projets' ? renderProjectsTab() : (state.activeTab === 'budgets' ? '<div id="budget-tab-host"></div>' : (state.activeTab === 'couts' ? '<div id="cost-tab-host"></div>' : (state.activeTab === 'ede' ? '<div id="ede-tab-host"></div>' : (state.activeTab === 'ratios' ? '<div id="ratios-tab-host"></div>' : '<div id="analysis-tab-host"></div>'))))}
       </div>
     `;
 
@@ -631,6 +642,8 @@ export function createChiffrageProjectsPage() {
       mountCostTab();
     } else if (state.activeTab === 'ede') {
       mountEdeTab();
+    } else if (state.activeTab === 'ratios') {
+      mountRatiosTab();
     } else if (state.activeTab === 'analyse') {
       mountAnalysisTab();
     }
@@ -844,11 +857,12 @@ export function createChiffrageProjectsPage() {
       state.activeTab = (tab === 'budgets' || tab === 'budget') ? 'budgets'
         : ((tab === 'couts' || tab === 'cout-reel' || tab === 'costs') ? 'couts'
         : ((tab === 'ede' || tab === 'budget-ede') ? 'ede'
-        : ((tab === 'analyse' || tab === 'analysis') ? 'analyse' : 'projets')));
+        : ((tab === 'ratios' || tab === 'ratio') ? 'ratios'
+        : ((tab === 'analyse' || tab === 'analysis') ? 'analyse' : 'projets'))));
       render();
       if (state.activeTab === 'projets') await load();
       return container;
     },
-    unmount() { container = null; budgetPage = null; costPage = null; edePage = null; analysisPage = null; }
+    unmount() { container = null; budgetPage = null; costPage = null; edePage = null; analysisPage = null; ratiosPage = null; }
   };
 }

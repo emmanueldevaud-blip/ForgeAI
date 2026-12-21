@@ -61,6 +61,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
     { key: 'project_number', label: 'N? de Projet' },
     { key: 'proj_dim_code', label: 'Code', render: (r) => `<code>${escapeHtml(r.proj_dim_code || '-')}</code>` },
     { key: 'item_code', label: 'Code Hub' },
+    { key: 'transaction_description', label: 'Description' },
     { key: 'quantity', label: 'Quantit?', num: true, render: (r) => fmtNum(r.quantity) },
     { key: 'unit_cost', label: 'Unit?', num: true, render: (r) => fmtNum(r.unit_cost) },
     { key: 'extended_cost', label: 'Co?t total', num: true, render: (r) => fmtNum(r.extended_cost) },
@@ -202,7 +203,6 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
                 <span style="display:inline-flex;align-items:center;gap:8px;">
                   <span aria-hidden="true">${cOpen ? '\u25BE' : '\u25B8'}</span>
                   <code>${escapeHtml(code.code)}</code>
-                  <span>${escapeHtml(code.name || getGroupingInfo(code.code).label || '')}</span>
                   <span class="text-muted" style="font-weight:500;">(${code.rows.length} ligne(s))</span>
                 </span>
               </td>

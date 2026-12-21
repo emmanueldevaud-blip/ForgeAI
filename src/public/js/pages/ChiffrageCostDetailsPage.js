@@ -58,13 +58,12 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
   function setState(p) { state = { ...state, ...p }; render(); }
 
   const COLUMNS = [
-    { key: 'project_number', label: 'N° de Projet' },
+    { key: 'project_number', label: 'N? de Projet' },
     { key: 'proj_dim_code', label: 'Code', render: (r) => `<code>${escapeHtml(r.proj_dim_code || '-')}</code>` },
     { key: 'item_code', label: 'Code Hub' },
-    { key: 'transaction_description', label: 'Description' },
-    { key: 'quantity', label: 'Quantité', num: true, render: (r) => fmtNum(r.quantity) },
-    { key: 'unit_cost', label: 'Unité', num: true, render: (r) => fmtNum(r.unit_cost) },
-    { key: 'extended_cost', label: 'Coût total', num: true, render: (r) => fmtNum(r.extended_cost) },
+    { key: 'quantity', label: 'Quantit?', num: true, render: (r) => fmtNum(r.quantity) },
+    { key: 'unit_cost', label: 'Unit?', num: true, render: (r) => fmtNum(r.unit_cost) },
+    { key: 'extended_cost', label: 'Co?t total', num: true, render: (r) => fmtNum(r.extended_cost) },
   ];
 
   function sortRows(rows) {

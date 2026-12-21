@@ -335,7 +335,6 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
         <label class="sr-only" for="ratio-q">Rechercher</label>
         <input id="ratio-q" type="search" class="form-input" placeholder="Rechercher (code, titre, groupe)..." value="${escapeHtml(state.q)}" style="width:320px;min-width:220px;flex:0 1 320px;">
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;align-items:center;flex:0 0 auto;">
-          <span class="text-muted" style="font-size:12px;margin-right:8px;">${state.total} ratio(s)</span>
           <button class="btn btn-secondary" id="ratio-refresh">Actualiser</button>
           <button class="btn btn-primary" id="ratio-import-open">Importer</button>
         </div>
@@ -432,7 +431,7 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
   return {
     async render() {
       container = document.createElement('div');
-      container.className = 'page chiffrage-ratios-page';
+      container.className = 'page-content chiffrage-ratios-page';
       render();
       await load();
       return container;

@@ -138,7 +138,7 @@ export function createChiffrageBudgetEdePage({ embedded = false, getCommonFilter
         <tr class="group-row group-row-project" data-toggle-key="${escapeHtml(key)}" data-project-no="${escapeHtml(proj.project_no || '')}" style="cursor:pointer;background:var(--color-bg-secondary,#f8fafc);font-weight:700;">
           <td colspan="8">
             <span style="display:inline-flex;align-items:center;gap:8px;">
-              <span aria-hidden="true">${pOpen ? '▾' : '▸'}</span>
+              <span aria-hidden="true">${pOpen ? '\u25BE' : '\u25B8'}</span>
               <span>${escapeHtml(proj.project_no || '(sans projet)')}${proj.project_name ? ` — ${escapeHtml(proj.project_name)}` : ''}</span>
               <span class="text-muted" style="font-weight:500;">(${Number(proj.lines_count || 0)} ligne(s))</span>
               ${loadingLines ? '<span class="text-muted" style="font-weight:400;">Chargement...</span>' : ''}

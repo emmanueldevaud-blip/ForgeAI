@@ -137,7 +137,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
         <tr class="group-row group-row-project" data-toggle-key="${escapeHtml(key)}" data-project-no="${escapeHtml(proj.project_no || '')}" style="cursor:pointer;background:var(--color-bg-secondary,#f8fafc);font-weight:700;">
           <td colspan="${colCount - 1}">
             <span style="display:inline-flex;align-items:center;gap:8px;">
-              <span aria-hidden="true">${pOpen ? '▾' : '▸'}</span>
+              <span aria-hidden="true">${pOpen ? '\u25BE' : '\u25B8'}</span>
               <span>${escapeHtml(proj.project_no || '(sans projet)')}${proj.project_name ? ` — ${escapeHtml(proj.project_name)}` : ''}</span>
               <span class="text-muted" style="font-weight:500;">(${Number(proj.lines_count || 0)} ligne(s))</span>
               ${loadingLines ? '<span class="text-muted" style="font-weight:400;">Chargement...</span>' : ''}
@@ -166,7 +166,7 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
           <tr class="group-row group-row-serie" data-toggle-key="${escapeHtml(serie.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f3f4f6);font-weight:600;">
             <td colspan="${colCount - 1}" style="padding-left:28px;">
               <span style="display:inline-flex;align-items:center;gap:8px;">
-                <span aria-hidden="true">${sOpen ? '▾' : '▸'}</span>
+                <span aria-hidden="true">${sOpen ? '\u25BE' : '\u25B8'}</span>
                 <span>${escapeHtml(serieLabel(serie.serie, serie.rows))}</span>
                 <span class="text-muted" style="font-weight:500;">(${serie.rows.length} ligne(s))</span>
               </span>
@@ -174,21 +174,34 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
             <td style="white-space:nowrap;text-align:right;">${fmtNum(serieTotal)}</td>
           </tr>`);
         if (!sOpen) continue;
-        const byCode = new Map();
+
+        const bySub = new Map();
         for (const r of serie.rows) {
-          const cKey = groupKeyCode(r);
-          if (!byCode.has(cKey)) byCode.set(cKey, { key: cKey, code: r.proj_dim_code || '(sans code)', name: r.project_dimension_name || r.transaction_description || '', rows: [] });
-          byCode.get(cKey).rows.push(r);
+          const gi = getGroupingInfo(r.proj_dim_code || '');
+          const subCode = gi.subCode || '(sans-sous-groupe)';
+          const subLabel = (gi.subShort || gi.subCode?.replace(/^\d{2}/,'')) ? `${(gi.subShort || gi.subCode.replace(/^\d{2}/,''))} - ${gi.subLabel || ''}` : '(Sans sous-groupe)';
+          const key = `${serie.key}::sub::${subCode}`;
+          if (!bySub.has(key)) bySub.set(key, { key, subCode, subLabel, rows: [] });
+          bySub.get(key).rows.push(r);
         }
-        for (const code of Array.from(byCode.values()).sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''), 'fr', {numeric:true, sensitivity:'base'}))) {
-          const cOpen = isExpanded(code.key);
-          const codeTotal = code.rows.reduce((a,r)=>a+(Number(r.extended_cost)||0),0);
-          out.push(`
+        const subValues = Array.from(bySub.values()).sort((a,b)=>String(a.subCode||'').localeCompare(String(b.subCode||''), 'fr', {numeric:true,sensitivity:'base'}));
+        const showSubLevel = !(subValues.length === 1 && (subValues[0].subCode === '(sans-sous-groupe)' || !subValues[0].subCode));
+
+        const renderCodeGroups = (rows, padLeft) => {
+          const byCode = new Map();
+          for (const r of rows) {
+            const cKey = groupKeyCode(r);
+            if (!byCode.has(cKey)) byCode.set(cKey, { key: cKey, code: r.proj_dim_code || '(sans code)', name: r.project_dimension_name || r.transaction_description || '', rows: [] });
+            byCode.get(cKey).rows.push(r);
+          }
+          for (const code of Array.from(byCode.values()).sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''), 'fr', {numeric:true, sensitivity:'base'}))) {
+            const cOpen = isExpanded(code.key);
+            const codeTotal = code.rows.reduce((a,r)=>a+(Number(r.extended_cost)||0),0);
+            out.push(`
             <tr class="group-row group-row-code" data-toggle-key="${escapeHtml(code.key)}" style="cursor:pointer;font-weight:600;">
-              <td colspan="${colCount - 1}" style="padding-left:48px;">
+              <td colspan="${colCount - 1}" style="padding-left:${padLeft}px;">
                 <span style="display:inline-flex;align-items:center;gap:8px;">
-                  <span aria-hidden="true">${cOpen ? '▾' : '▸'}</span>
-                  ${(() => { const gi = getGroupingInfo(code.code); const sub = (gi.subCode && gi.subLabel) ? ((gi.subShort||gi.subCode.replace(/^\d{2}/,'')) + ' - ' + gi.subLabel) : ''; return sub ? `<span class="text-muted" style="font-weight:600;">${escapeHtml(sub)}</span><span class="text-muted">/</span>` : ''; })()}
+                  <span aria-hidden="true">${cOpen ? '\u25BE' : '\u25B8'}</span>
                   <code>${escapeHtml(code.code)}</code>
                   <span>${escapeHtml(code.name || getGroupingInfo(code.code).label || '')}</span>
                   <span class="text-muted" style="font-weight:500;">(${code.rows.length} ligne(s))</span>
@@ -196,16 +209,40 @@ export function createChiffrageCostDetailsPage({ embedded = false, getCommonFilt
               </td>
               <td style="white-space:nowrap;text-align:right;">${fmtNum(codeTotal)}</td>
             </tr>`);
-          if (!cOpen) continue;
-          for (const r of code.rows) {
-            out.push(`
+            if (!cOpen) continue;
+            for (const r of code.rows) {
+              out.push(`
               <tr class="group-row-detail">
-                ${COLUMNS.map((c, i) => `<td style="${i===0 ? 'padding-left:68px;' : ''}">${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
+                ${COLUMNS.map((c, i) => `<td style="${i===0 ? `padding-left:${padLeft + 20}px;` : ''}">${c.render ? c.render(r) : escapeHtml(r[c.key] ?? '-')}</td>`).join('')}
               </tr>`);
+            }
+          }
+        };
+
+        if (!showSubLevel) {
+          renderCodeGroups(serie.rows, 48);
+        } else {
+          for (const sub of subValues) {
+            const subOpen = isExpanded(sub.key);
+            const subTotal = sub.rows.reduce((a,r)=>a+(Number(r.extended_cost)||0),0);
+            out.push(`
+          <tr class="group-row group-row-sub" data-toggle-key="${escapeHtml(sub.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f6f7f9);font-weight:600;">
+            <td colspan="${colCount - 1}" style="padding-left:44px;">
+              <span style="display:inline-flex;align-items:center;gap:8px;">
+                <span aria-hidden="true">${subOpen ? '\u25BE' : '\u25B8'}</span>
+                <span>${escapeHtml(sub.subLabel)}</span>
+                <span class="text-muted" style="font-weight:500;">(${sub.rows.length} ligne(s))</span>
+              </span>
+            </td>
+            <td style="white-space:nowrap;text-align:right;">${fmtNum(subTotal)}</td>
+          </tr>`);
+            if (!subOpen) continue;
+            renderCodeGroups(sub.rows, 64);
           }
         }
       }
     }
+
     return out.join('');
   }
 

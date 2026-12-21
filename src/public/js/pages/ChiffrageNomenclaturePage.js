@@ -1,5 +1,6 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
 import { toast } from '../components/Toast.js';
+import { formatSerieLabel, formatSubLabel, getGroupingInfo, normalizeDimCode } from '../utils/chiffrageGrouping.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -100,36 +101,10 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
 
 
   function serieLabel(serie, rows) {
-    const map = {
-      '01': 'Immobilier / Propriété',
-      '10': 'Support projet',
-      '15': 'Support personnel',
-      '19': 'Charges annexes',
-      '20': 'Aménagements extérieurs / VRD',
-      '30': 'Résidence',
-      '31': 'Résidence (logement)',
-      '32': 'Logement – rénovation majeure',
-      '35': 'Résidence / Bâtiment services',
-      '38': 'Logements / Bureaux',
-      '40': 'Bâtiment de bureaux',
-      '43': 'Bâtiment de services',
-      '50': 'Entrepôt',
-      '60': 'Salle du Royaume / Bâtiment',
-      '61': "Salle d'assemblées",
-      '70': 'Autres bâtiments',
-      '99': 'Risques',
-    };
-    const s = String(serie || '').trim();
-    // Use full dimension path only when it contains area\...\subelement (real area name)
-    for (const r of (rows || [])) {
-      const dn = String(r.project_dimension_name || '').trim();
-      if (dn && dn.includes('\\')) {
-        const area = dn.split('\\')[0].trim();
-        if (area) return `${s} — ${area}`;
-      }
-    }
-    const name = map[s];
-    return name ? `${s} — ${name}` : `Série ${s}`;
+    // Canonical EDE grouping
+    const fromCode = rows && rows[0] ? (rows[0].project_dim_code || rows[0].project_dim_code || rows[0].proj_dim_code || '') : '';
+    const bySerie = formatSerieLabel(String(serie || '').trim() || fromCode);
+    return bySerie;
   }
   function getProjectGroups(rows) {
     const byProject = new Map();
@@ -204,8 +179,9 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
               <td colspan="8" style="padding-left:48px;">
                 <span style="display:inline-flex;align-items:center;gap:8px;">
                   <span aria-hidden="true">${cOpen ? '▾' : '▸'}</span>
+                  ${(() => { const gi = getGroupingInfo(code.code); const sub = (gi.subCode && gi.subLabel) ? ((gi.subShort||gi.subCode.replace(/^\d{2}/,'')) + ' - ' + gi.subLabel) : ''; return sub ? `<span class="text-muted" style="font-weight:600;">${escapeHtml(sub)}</span><span class="text-muted">/</span>` : ''; })()}
                   <code>${escapeHtml(code.code)}</code>
-                  <span>${escapeHtml(code.name || '')}</span>
+                  <span>${escapeHtml(code.name || getGroupingInfo(code.code).label || '')}</span>
                   <span class="text-muted" style="font-weight:500;">(${code.rows.length} ligne(s))</span>
                 </span>
               </td>

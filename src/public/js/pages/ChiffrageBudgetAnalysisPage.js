@@ -301,7 +301,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
       <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;">
         <table class="users-table" style="min-width:1100px;">
           <thead><tr>
-            <th>Groupe (2 car.)</th><th>Nb projets</th>
+            <th>Groupe</th><th>Nb projets</th>
             <th style="background:var(--color-bg-secondary,#f8fafc);">Budget EDE</th>
             <th>Budget PMC</th><th>\u00c9cart PMC</th>
             <th>Co\u00fbt r\u00e9el</th><th>\u00c9cart Co\u00fbt r\u00e9el</th>
@@ -313,7 +313,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
               const barColor = r.delta_cost>0 ? 'var(--color-danger,#dc2626)' : 'var(--color-success,#16a34a)';
               const indicator = r.isM2 ? (r.group==='60' ? 'Groupe m\u00b2 b\u00e2timent' : 'Groupe m\u00b2 ext\u00e9rieur') : (r.share_cost===null?'-':(escapeHtml(fmtPlainPct(r.share_cost))+' du 20+60 (co\u00fbt)'));
               return `<tr>
-                <td><strong>Groupe ${escapeHtml(r.group)}</strong></td>
+                <td><strong>Groupe ${escapeHtml(formatSerieLabel(r.group))}</strong></td>
                 <td>${r.projects.size}</td>
                 ${refCell(r.ede)}
                 ${moneyCell(r.pmc)}
@@ -480,7 +480,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
       <tr class="analysis-group-row" data-toggle-group="${escapeHtml(gKey)}" style="cursor:pointer;background:var(--color-bg-tertiary,#eef2f7);">
         <td style="padding-left:20px;font-weight:700;">
           <span style="display:inline-block;width:18px;">${gCollapsed ? '\u25b8' : '\u25be'}</span>
-          Groupe ${escapeHtml(g.key)}${sInfo}
+          Groupe ${escapeHtml(formatSerieLabel(g.key))}${sInfo}
           <span class="text-muted" style="font-weight:400;margin-left:8px;">(${g.lines.length} poste${g.lines.length > 1 ? 's' : ''})</span>
         </td>
         ${refCell(sub.ede)}

@@ -14,7 +14,7 @@ import { createChiffrageProjectDetailPage } from './pages/ChiffrageProjectDetail
 import { createChiffrageVersionDetailPage } from './pages/ChiffrageVersionDetailPage.js?v=1';
 import { createChiffrageComparisonPage } from './pages/ChiffrageComparisonPage.js?v=1';
 import { createChiffrageStandardsPage } from './pages/ChiffrageStandardsPage.js?v=1';
-import { createChiffrageRatiosPage } from './pages/ChiffrageRatiosPage.js?v=5';
+import { createChiffrageRatiosPage } from './pages/ChiffrageRatiosPage.js?v=6';
 import { createChiffrageReferencesPage } from './pages/ChiffrageReferencesPage.js?v=1';
 import { createChiffrageAnalyticsPage } from './pages/ChiffrageAnalyticsPage.js?v=1';
 import { createBuildingRefsPage } from './pages/BuildingRefsPage.js';

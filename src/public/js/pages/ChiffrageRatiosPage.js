@@ -1,5 +1,6 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
 import { toast } from '../components/Toast.js';
+import { EDE_GROUPING, normalizeDimCode } from '../utils/chiffrageGrouping.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -14,6 +15,45 @@ function fmtNum(v) {
   const n = Number(v);
   if (Number.isNaN(n)) return String(v);
   return n.toLocaleString('fr-FR', { maximumFractionDigits: 4 });
+}
+
+const _RATIO_CODE_INDEX = (() => {
+  const m = new Map();
+  for (const serie of EDE_GROUPING) {
+    for (const sub of (serie.children || [])) {
+      for (const item of (sub.children || [])) {
+        m.set(normalizeDimCode(item.code), { ...item, subCode: sub.code, subLabel: sub.label, serieCode: serie.code, serieLabel: serie.label });
+      }
+    }
+  }
+  return m;
+})();
+
+function ratioHierarchy(code, groupCode) {
+  const c = normalizeDimCode(code);
+  // ratio codes like A1010-001 -> map to 60A1010; 10S1010-like would map to 10S1110? keep fallback
+  const m = c.match(/^([A-Z])(\d{4})/);
+  if (m) {
+    const ede = `60${m[1]}${m[2]}`;
+    const hit = _RATIO_CODE_INDEX.get(ede);
+    if (hit) return hit;
+    return { code: c, label: '', subCode: `60${m[1]}`, subLabel: '', serieCode: '60', serieLabel: 'Salle du Royaume' };
+  }
+  const m2 = c.match(/^(\d{2})([A-Z])(\d{4})/);
+  if (m2) {
+    const ede = `${m2[1]}${m2[2]}${m2[3]}`;
+    const hit = _RATIO_CODE_INDEX.get(ede);
+    if (hit) return hit;
+  }
+  // fallback by groupCode A1010-000
+  const gc = normalizeDimCode(groupCode);
+  const mg = gc.match(/^([A-Z])(\d{4})/);
+  if (mg) {
+    const ede = `60${mg[1]}${mg[2]}`;
+    const hit = _RATIO_CODE_INDEX.get(ede);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 export function createChiffrageRatiosPage() {
@@ -46,11 +86,24 @@ export function createChiffrageRatiosPage() {
   function grouped() {
     const map = new Map();
     for (const r of state.items) {
+      const h = ratioHierarchy(r.code, r.group_code);
       const gk = r.group_code || '__nogroup__';
-      if (!map.has(gk)) map.set(gk, { group_code: r.group_code || '', group_label: r.group_label || 'Sans groupe', items: [] });
+      if (!map.has(gk)) map.set(gk, {
+        group_code: r.group_code || '',
+        group_label: r.group_label || 'Sans groupe',
+        serie_code: h?.serieCode || '',
+        serie_label: h?.serieLabel || '',
+        sub_code: h?.subCode || '',
+        sub_label: h?.subLabel || '',
+        items: [],
+      });
       map.get(gk).items.push(r);
     }
-    return Array.from(map.values());
+    return Array.from(map.values()).sort((a,b) => {
+      const ka = `${a.serie_code}|${a.sub_code}|${a.group_code}`;
+      const kb = `${b.serie_code}|${b.sub_code}|${b.group_code}`;
+      return ka.localeCompare(kb);
+    });
   }
 
   function toggle(key) { setState({ expanded: { ...state.expanded, [key]: !state.expanded[key] } }); }
@@ -174,7 +227,12 @@ export function createChiffrageRatiosPage() {
           return `
             <div style="border:1px solid var(--color-border,#e5e7eb);border-radius:8px;margin-bottom:10px;overflow:hidden;">
               <div data-toggle="${escapeHtml(gKey)}" style="padding:10px 12px;background:var(--color-bg-secondary,#f8fafc);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:700;">
-                <div><span aria-hidden="true">${gOpen ? '&#9662;' : '&#9656;'}</span> ${escapeHtml(g.group_code || '?')} ${escapeHtml(g.group_label || '')}</div>
+                <div>
+                  <span aria-hidden="true">${gOpen ? '&#9662;' : '&#9656;'}</span>
+                  ${g.serie_code ? `<span class="text-muted" style="font-weight:600;">${escapeHtml(g.serie_code)} - ${escapeHtml(g.serie_label || '')}</span> <span class="text-muted">/</span> ` : ''}
+                  ${g.sub_code ? `<span class="text-muted" style="font-weight:600;">${escapeHtml(g.sub_code)} - ${escapeHtml(g.sub_label || '')}</span> <span class="text-muted">/</span> ` : ''}
+                  ${escapeHtml(g.group_code || '-')} ${escapeHtml(g.group_label || '')}
+                </div>
                 <div class="text-muted" style="font-weight:500;">${g.items.length} ratio(s)</div>
               </div>
               ${gOpen ? `<div style="padding:8px 10px;">

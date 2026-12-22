@@ -188,7 +188,35 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
     return series;
   }
 
-  function toggle(key) { setState({ expanded: { ...state.expanded, [key]: !state.expanded[key] } }); }
+  function toggle(key) { state._focusKey = key; setState({ expanded: { ...state.expanded, [key]: !state.expanded[key] } }); }
+
+  function allExpandableKeys() {
+    const keys = [];
+    const series = grouped();
+    for (const serie of series) {
+      keys.push(`s:${serie.serie_code}`);
+      for (const sub of (serie.subs || [])) {
+        if (sub.sub_code !== '__serie_direct__') keys.push(`sub:${serie.serie_code}:${sub.sub_code}`);
+        for (const g of (sub.groups || [])) {
+          keys.push(`g:${g.group_code || 'none'}`);
+          for (const r of (g.items || [])) keys.push(`r:${r.id}`);
+        }
+      }
+    }
+    return keys;
+  }
+
+  function toggleAllExpanded() {
+    const keys = allExpandableKeys();
+    const allOpen = keys.length > 0 && keys.every(k => !!state.expanded[k]);
+    if (allOpen) {
+      setState({ expanded: {} });
+    } else {
+      const next = { ...state.expanded };
+      keys.forEach(k => { next[k] = true; });
+      setState({ expanded: next });
+    }
+  }
 
   async function onFile(file) {
     if (!file) return;
@@ -271,6 +299,11 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
 
   function render() {
     if (!container) return;
+    const prevScrollEl = container.querySelector('.table-wrapper');
+    const prevScrollTop = prevScrollEl?.scrollTop || 0;
+    const prevScrollLeft = prevScrollEl?.scrollLeft || 0;
+    const focusKey = state._focusKey || null;
+    state._focusKey = null;
     const series = grouped();
     const isFiltering = !!String(state.q || '').trim();
     const totalLines = state.items.reduce((sum, r) => sum + (r.lines_count || 0), 0);
@@ -282,7 +315,7 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
       const rOpen = isFiltering || !!state.expanded[rKey];
       return `
         <div style="border-top:1px solid var(--color-border,#eef2f7);padding:8px 0;">
-          <div data-toggle="${escapeHtml(rKey)}" style="cursor:pointer;display:grid;grid-template-columns:minmax(120px,150px) minmax(260px,2fr) 90px 100px 120px 170px minmax(120px,1fr);gap:8px;align-items:center;">
+          <div data-toggle="${escapeHtml(rKey)}" tabindex="0" style="cursor:pointer;display:grid;grid-template-columns:minmax(120px,150px) minmax(260px,2fr) 90px 100px 120px 170px minmax(120px,1fr);gap:8px;align-items:center;">
             <div><span aria-hidden="true">${rOpen ? '&#9662;' : '&#9656;'}</span> <code>${escapeHtml(r.code || '')}</code></div>
             <div>
               <div>${escapeHtml(r.title || '-')}</div>
@@ -307,7 +340,7 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
       const gOpen = isFiltering || !!state.expanded[gKey];
       return `
         <div style="border-top:1px solid var(--color-border,#eef2f7);padding:6px 0;">
-          <div data-toggle="${escapeHtml(gKey)}" style="padding:6px 4px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
+          <div data-toggle="${escapeHtml(gKey)}" tabindex="0" style="padding:6px 4px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
             <div><span aria-hidden="true">${gOpen ? '&#9662;' : '&#9656;'}</span> ${(() => {
               const gc = String(g.group_code || '-');
               const m = gc.match(/^([A-Z])(\d{4})/);
@@ -343,6 +376,7 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
         <label class="sr-only" for="ratio-q">Rechercher</label>
         <input id="ratio-q" type="search" class="form-input" placeholder="Rechercher (code, titre, groupe)..." value="${escapeHtml(state.q)}" style="width:320px;min-width:220px;flex:0 1 320px;">
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;align-items:center;flex:0 0 auto;">
+          <button class="btn btn-secondary" id="ratio-toggle-all">${(() => { const keys = allExpandableKeys(); const allOpen = keys.length > 0 && keys.every(k => !!state.expanded[k]); return allOpen ? 'Tout replier' : 'Tout d?plier'; })()}</button>
           <button class="btn btn-primary" id="ratio-import-open">Actualiser</button>
         </div>
       </div>
@@ -361,7 +395,7 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
                 const sOpen = isFiltering || !!state.expanded[sKey];
                 return `
                   <div style="border:1px solid var(--color-border,#e5e7eb);border-radius:8px;margin-top:10px;overflow:hidden;">
-                    <div data-toggle="${escapeHtml(sKey)}" style="padding:10px 12px;background:var(--color-bg-secondary,#f8fafc);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:700;">
+                    <div data-toggle="${escapeHtml(sKey)}" tabindex="0" style="padding:10px 12px;background:var(--color-bg-secondary,#f8fafc);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:700;">
                       <div>
                         <span aria-hidden="true">${sOpen ? '&#9662;' : '&#9656;'}</span>
                         ${escapeHtml(serie.serie_code === '(sans-serie)' ? 'Sans série' : `${serie.serie_code} - ${serie.serie_label || ''}`)}
@@ -383,7 +417,7 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
                             : 'Sans sous-groupe';
                           return `
                             <div style="border:1px solid var(--color-border,#eef2f7);border-radius:6px;margin:6px 0;overflow:hidden;">
-                              <div data-toggle="${escapeHtml(subKey)}" style="padding:8px 10px;background:var(--color-bg-tertiary,#f3f4f6);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
+                              <div data-toggle="${escapeHtml(subKey)}" tabindex="0" style="padding:8px 10px;background:var(--color-bg-tertiary,#f3f4f6);cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;">
                                 <div><span aria-hidden="true">${subOpen ? '&#9662;' : '&#9656;'}</span> ${escapeHtml(subLabel)}</div>
                                 <div class="text-muted" style="font-weight:500;">${subRatioCount} ratio(s)</div>
                               </div>
@@ -419,10 +453,17 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
     `;
 
     bind();
+    const newScroll = container.querySelector('.table-wrapper');
+    if (newScroll) { newScroll.scrollTop = prevScrollTop; newScroll.scrollLeft = prevScrollLeft; }
+    if (focusKey) {
+      const row = container.querySelector(`[data-toggle="${CSS.escape(focusKey)}"]`);
+      if (row) { row.focus?.(); row.scrollIntoView({ block: 'nearest' }); }
+    }
   }
 
   function bind() {
     container.querySelector('#ratio-q')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { state.q = e.target.value?.trim() || ''; state.page = 1; load(); } });
+    container.querySelector('#ratio-toggle-all')?.addEventListener('click', () => toggleAllExpanded());
     container.querySelector('#ratio-import-open')?.addEventListener('click', () => setState({ importOpen: true }));
     container.querySelector('#ratio-import-close')?.addEventListener('click', () => setState({ importOpen: false }));
     container.querySelector('#ratio-import-overlay')?.addEventListener('click', (e) => { if (e.target?.id === 'ratio-import-overlay') setState({ importOpen: false }); });
@@ -431,7 +472,10 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
     container.querySelector('#ratio-prev')?.addEventListener('click', () => { if (state.page > 1) { state.page -= 1; load(); } });
     container.querySelector('#ratio-next')?.addEventListener('click', () => { const totalPages = Math.max(1, Math.ceil((state.total || 0) / (state.pageSize || 200))); if (state.page < totalPages) { state.page += 1; load(); } });
     container.querySelector('#ratio-page-size')?.addEventListener('change', (e) => { state.pageSize = Number(e.target.value) || 200; state.page = 1; load(); });
-    container.querySelectorAll('[data-toggle]').forEach(el => el.addEventListener('click', () => toggle(el.getAttribute('data-toggle'))));
+    container.querySelectorAll('[data-toggle]').forEach(el => {
+      el.addEventListener('click', () => toggle(el.getAttribute('data-toggle')));
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(el.getAttribute('data-toggle')); } });
+    });
   }
 
   return {

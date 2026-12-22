@@ -1,8 +1,8 @@
 import { chiffrageApi } from '../services/chiffrageApi.js';
-import { createChiffrageNomenclaturePage } from './ChiffrageNomenclaturePage.js?v=4';
-import { createChiffrageCostDetailsPage } from './ChiffrageCostDetailsPage.js?v=6';
-import { createChiffrageBudgetEdePage } from './ChiffrageBudgetEdePage.js?v=4';
-import { createChiffrageBudgetAnalysisPage } from './ChiffrageBudgetAnalysisPage.js?v=4';
+import { createChiffrageNomenclaturePage } from './ChiffrageNomenclaturePage.js?v=5';
+import { createChiffrageCostDetailsPage } from './ChiffrageCostDetailsPage.js?v=7';
+import { createChiffrageBudgetEdePage } from './ChiffrageBudgetEdePage.js?v=5';
+import { createChiffrageBudgetAnalysisPage } from './ChiffrageBudgetAnalysisPage.js?v=5';
 import { Table } from '../components/Table.js';
 import { toast } from '../components/Toast.js';
 

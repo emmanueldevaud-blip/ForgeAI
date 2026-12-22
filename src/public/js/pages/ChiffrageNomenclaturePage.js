@@ -94,7 +94,15 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
   function groupKeySerie(r) { const code = String(r.project_dim_code || '').trim(); const serie = code.match(/^(\d{2})/)?.[1] || code.slice(0,2) || '(sans série)'; return `${groupKeyProject(r)}::s::${serie}`; }
   function groupKeyCode(r) { return `${groupKeySerie(r)}::c::${r.project_dim_code || '(sans code)'}`; }
   function isExpanded(key) { return !!state.expanded[key]; }
-  function toggleExpanded(key) { state.expanded = { ...state.expanded, [key]: !state.expanded[key] }; }
+  let _allExpandableKeys = [];
+  let _focusKey = null;
+  function toggleExpanded(key) { _focusKey = key; state.expanded = { ...state.expanded, [key]: !state.expanded[key] }; }
+  function toggleAllExpanded() {
+    const allOpen = _allExpandableKeys.length > 0 && _allExpandableKeys.every(k => !!state.expanded[k]);
+    if (allOpen) { state.expanded = {}; }
+    else { const next = { ...state.expanded }; _allExpandableKeys.forEach(k => { next[k] = true; }); state.expanded = next; }
+    render();
+  }
 
   function sumRows(rows, field) { return rows.reduce((acc, r) => acc + (Number(r?.[field]) || 0), 0); }
   function fmtGroupMoney(v) { const n = Number(v || 0); return n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -154,6 +162,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
       }
       for (const serie of Array.from(bySerie.values()).sort((a,b)=>String(a.serie||'').localeCompare(String(b.serie||''), 'fr', {numeric:true, sensitivity:'base'}))) {
         const sOpen = isExpanded(serie.key);
+        _allExpandableKeys.push(serie.key);
         out.push(`
           <tr class="group-row group-row-serie" data-toggle-key="${escapeHtml(serie.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f3f4f6);font-weight:600;">
             <td colspan="8" style="padding-left:28px;">
@@ -188,6 +197,8 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
           }
           for (const code of Array.from(byCode.values()).sort((a,b)=>String(a.code||'').localeCompare(String(b.code||''), 'fr', {numeric:true, sensitivity:'base'}))) {
             const cOpen = isExpanded(code.key);
+            _allExpandableKeys.push(code.key);
+            _allExpandableKeys.push(code.key);
             out.push(`
             <tr class="group-row group-row-code" data-toggle-key="${escapeHtml(code.key)}" style="cursor:pointer;font-weight:600;">
               <td colspan="8" style="padding-left:${padLeft}px;">
@@ -223,6 +234,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
         } else {
           for (const sub of subValues) {
             const subOpen = isExpanded(sub.key);
+        _allExpandableKeys.push(sub.key);
             out.push(`
           <tr class="group-row group-row-sub" data-toggle-key="${escapeHtml(sub.key)}" style="cursor:pointer;background:var(--color-bg-tertiary,#f6f7f9);font-weight:600;">
             <td colspan="8" style="padding-left:44px;">
@@ -392,6 +404,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
         <div style="display:flex;gap:8px;align-items:center;margin:0 0 8px 0;flex-wrap:wrap;">
           <span class="text-muted" style="font-size:12px;">Affichage :</span>
           <button type="button" class="btn btn-sm btn-primary" id="budget-group-toggle">Groupé par projet</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="budget-toggle-all">${(_allExpandableKeys.length>0 && _allExpandableKeys.every(k=>!!state.expanded[k])) ? 'Tout replier' : 'Tout d?plier'}</button>
           <span class="text-muted" style="font-size:12px;">${state.projectTotal} projet(s)</span>
         </div>
         <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;;width:100%;border:1px solid var(--color-border,#e5e7eb);border-radius:8px;background:var(--color-bg-primary,#fff)">
@@ -443,8 +456,28 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
     return Array.from(set).sort((a,b) => a.localeCompare(b, 'fr', {numeric:true}));
   }
 
+  let _savedScrollTop = 0;
+  let _savedScrollLeft = 0;
+  function saveScroll() {
+    const el = container?.querySelector('.table-wrapper');
+    _savedScrollTop = el?.scrollTop || 0;
+    _savedScrollLeft = el?.scrollLeft || 0;
+  }
+  function restoreScroll() {
+    const el = container?.querySelector('.table-wrapper');
+    if (el) { el.scrollTop = _savedScrollTop; el.scrollLeft = _savedScrollLeft; }
+    if (_focusKey) {
+      const row = container?.querySelector(`[data-toggle-key="${CSS.escape(_focusKey)}"]`);
+      if (row) { row.scrollIntoView({ block: 'nearest' }); }
+      _focusKey = null;
+    }
+  }
   function render() {
     if (!container) return;
+    _allExpandableKeys = [];
+    const _prevScrollEl = container.querySelector('.table-wrapper');
+    const _prevScrollTop = _prevScrollEl?.scrollTop || 0;
+    const _prevScrollLeft = _prevScrollEl?.scrollLeft || 0;
     const rows = state.items || [];
     const totalPages = Math.max(1, Math.ceil((state.total || 0) / state.pageSize));
     const projectNoOptions = getProjectNoOptions();
@@ -503,9 +536,17 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
     `;
 
     bind();
+    const newScroll = container.querySelector('.table-wrapper');
+    if (newScroll) { newScroll.scrollTop = _prevScrollTop; newScroll.scrollLeft = _prevScrollLeft; }
+    if (_focusKey) {
+      const row = container.querySelector(`[data-toggle-key="${CSS.escape(_focusKey)}"]`);
+      if (row) { row.scrollIntoView({ block: 'nearest' }); }
+      _focusKey = null;
+    }
   }
 
   function bind() {
+        container.querySelector('#budget-toggle-all')?.addEventListener('click', () => toggleAllExpanded());
     container.querySelector('#budget-group-toggle')?.addEventListener('click', async () => {
       state.grouped = !state.grouped;
       state.page = 1;
@@ -516,6 +557,8 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
       await load();
     });
     container.querySelectorAll('[data-toggle-key]').forEach(row => {
+      if (!row.hasAttribute('tabindex')) row.setAttribute('tabindex', '0');
+      row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } });
       row.addEventListener('click', () => {
         const key = row.getAttribute('data-toggle-key');
         toggleExpanded(key);

@@ -214,6 +214,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
           <span class="badge" style="background:var(--color-bg-tertiary,#eef2ff);color:var(--color-text-primary,#3730a3);">${summary.projects || 0} projet(s)</span>
           <span class="badge" style="background:var(--color-bg-tertiary,#f3f4f6);color:var(--color-text-primary,#374151);">${summary.lines || 0} ligne(s)</span>
           <button class="btn btn-secondary btn-sm" id="analysis-export">Exporter Excel</button>
+          <button class="btn btn-secondary btn-sm" id="analysis-toggle-all">${Object.values(state.collapsed||{}).some(Boolean) ? 'Tout d?plier' : 'Tout replier'}</button>
           <button class="btn btn-secondary btn-sm" id="analysis-refresh" ${state.loading ? 'disabled' : ''}>${state.loading ? 'Chargement...' : 'Actualiser'}</button>
         </div>
       </div>`;
@@ -589,8 +590,12 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
     }
   }
 
+  let _analysisFocusKey = null;
   function render() {
     if (!container) return;
+    const _prevScrollEl = container.querySelector('.table-wrapper');
+    const _prevScrollTop = _prevScrollEl?.scrollTop || 0;
+    const _prevScrollLeft = _prevScrollEl?.scrollLeft || 0;
     const body = state.view === 'kpi' ? renderKpiTable() : (state.view === 'top' ? renderTopTable() : renderDetailTable());
     container.innerHTML = `
       <div class="page-container">
@@ -611,9 +616,37 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
         ${renderDrilldown()}
       </div>`;
     bind();
+    const newScroll = container.querySelector('.table-wrapper');
+    if (newScroll) { newScroll.scrollTop = _prevScrollTop; newScroll.scrollLeft = _prevScrollLeft; }
+    if (_analysisFocusKey) {
+      const row = container.querySelector(`[data-toggle-group="${CSS.escape(_analysisFocusKey)}"]`);
+      if (row) { row.scrollIntoView({ block: 'nearest' }); }
+      _analysisFocusKey = null;
+    }
+  }
+
+  function toggleAllAnalysisGroups() {
+    const hasCollapsed = Object.values(state.collapsed || {}).some(Boolean);
+    if (!hasCollapsed) {
+      // collapse all: expand nothing by collapsing every known key (collect after a full-expand pass)
+      const prev = { ...state.collapsed };
+      state.collapsed = {};
+      render();
+      const keys = Array.from(container?.querySelectorAll('[data-toggle-group]') || []).map(r => r.getAttribute('data-toggle-group')).filter(Boolean);
+      const next = {};
+      keys.forEach(k => { next[k] = true; });
+      state.collapsed = next;
+      render();
+      // if no keys, restore
+      if (!keys.length) { state.collapsed = prev; render(); }
+    } else {
+      state.collapsed = {};
+      render();
+    }
   }
 
   function bind() {
+    container.querySelector('#analysis-toggle-all')?.addEventListener('click', () => toggleAllAnalysisGroups());
     container.querySelector('#analysis-refresh')?.addEventListener('click', async () => { await load(); });
     const qEl = container.querySelector('#analysis-q');
     qEl?.addEventListener('input', (e) => { state.filters.q = e.target.value; const pos=e.target.selectionStart; render(); const n=container.querySelector('#analysis-q'); if(n){n.focus(); if(pos!=null&&n.setSelectionRange) n.setSelectionRange(pos,pos);} });
@@ -658,9 +691,14 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
         if (e.target.closest('button')) return;
         e.stopPropagation();
         const key = row.getAttribute('data-toggle-group');
+        _analysisFocusKey = key;
         state.collapsed = { ...state.collapsed, [key]: !state.collapsed[key] };
         render();
       });
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+      });
+      if (!row.hasAttribute('tabindex')) row.setAttribute('tabindex', '0');
     });
 
     container.querySelectorAll('[data-drill-project][data-drill-code]').forEach(btn => {

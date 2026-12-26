@@ -166,6 +166,16 @@ class SportGoal(Base):
     unit: Mapped[str | None] = mapped_column(String(30), nullable=True)
     target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="active", nullable=False, index=True)
+    # Saison 2027 / coaching trail
+    priority: Mapped[str | None] = mapped_column(String(2), nullable=True, index=True)  # A/B/C
+    race_type: Mapped[str | None] = mapped_column(String(30), nullable=True)  # trail/ultra/road/other
+    distance_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    elevation_gain_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    elevation_loss_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    objective_kind: Mapped[str | None] = mapped_column(String(30), nullable=True)  # performance/preparation
+    season_year: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    is_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
@@ -322,6 +332,148 @@ class SportRecommendation(Base):
     athlete: Mapped["SportAthlete"] = relationship("SportAthlete")
     objective: Mapped["SportGoal | None"] = relationship("SportGoal")
     execution: Mapped["SportAgentExecution | None"] = relationship("SportAgentExecution")
+
+
+
+class SportTrainingPlan(Base):
+    """Plan d'entraînement annuel/hebdomadaire (trail/ultra), adaptatif."""
+
+    __tablename__ = "sport_training_plans"
+    __table_args__ = (
+        Index("ix_sport_training_plans_athlete_season", "athlete_id", "season_year"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    athlete_id: Mapped[int] = mapped_column(ForeignKey("sport_athletes.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False, default="Plan saison")
+    season_year: Mapped[int] = mapped_column(Integer, nullable=False, default=2027, index=True)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="active", index=True)  # draft/active/archived
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    availability_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    focus_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    goal_ids_json: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    generated_from_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    athlete: Mapped[SportAthlete] = relationship("SportAthlete")
+    cycles: Mapped[list["SportTrainingCycle"]] = relationship("SportTrainingCycle", back_populates="plan", cascade="all, delete-orphan", order_by="SportTrainingCycle.start_date")
+    weeks: Mapped[list["SportTrainingWeek"]] = relationship("SportTrainingWeek", back_populates="plan", cascade="all, delete-orphan", order_by="SportTrainingWeek.week_start")
+    sessions: Mapped[list["SportTrainingSession"]] = relationship("SportTrainingSession", back_populates="plan", cascade="all, delete-orphan")
+    adaptations: Mapped[list["SportPlanAdaptation"]] = relationship("SportPlanAdaptation", back_populates="plan", cascade="all, delete-orphan", order_by="SportPlanAdaptation.created_at.desc()")
+
+
+class SportTrainingCycle(Base):
+    __tablename__ = "sport_training_cycles"
+    __table_args__ = (
+        Index("ix_sport_training_cycles_plan_dates", "plan_id", "start_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("sport_training_plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    objective_goal_id: Mapped[int | None] = mapped_column(ForeignKey("sport_goals.id", ondelete="SET NULL"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    cycle_type: Mapped[str] = mapped_column(String(30), nullable=False, default="meso")  # macro/meso
+    phase: Mapped[str] = mapped_column(String(40), nullable=False, default="development")  # base/development/load/assimilation/specific/peak/taper/recovery
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    focus_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    plan: Mapped[SportTrainingPlan] = relationship("SportTrainingPlan", back_populates="cycles")
+    objective: Mapped[SportGoal | None] = relationship("SportGoal")
+
+
+class SportTrainingWeek(Base):
+    __tablename__ = "sport_training_weeks"
+    __table_args__ = (
+        Index("ix_sport_training_weeks_plan_start", "plan_id", "week_start"),
+        Index("uq_sport_training_week_plan_start", "plan_id", "week_start", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("sport_training_plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    cycle_id: Mapped[int | None] = mapped_column(ForeignKey("sport_training_cycles.id", ondelete="SET NULL"), nullable=True, index=True)
+    week_start: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    week_end: Mapped[date] = mapped_column(Date, nullable=False)
+    phase: Mapped[str] = mapped_column(String(40), nullable=False, default="development")
+    target_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_dplus_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_sessions_run: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    target_sessions_strength: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    load_target: Mapped[float | None] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="planned")  # planned/current/completed/adapted
+    locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    plan: Mapped[SportTrainingPlan] = relationship("SportTrainingPlan", back_populates="weeks")
+    cycle: Mapped[SportTrainingCycle | None] = relationship("SportTrainingCycle")
+    sessions: Mapped[list["SportTrainingSession"]] = relationship("SportTrainingSession", back_populates="week", cascade="all, delete-orphan", order_by="SportTrainingSession.planned_date")
+
+
+class SportTrainingSession(Base):
+    __tablename__ = "sport_training_sessions"
+    __table_args__ = (
+        Index("ix_sport_training_sessions_plan_date", "plan_id", "planned_date"),
+        Index("ix_sport_training_sessions_week_date", "week_id", "planned_date"),
+        Index("ix_sport_training_sessions_actual", "actual_activity_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("sport_training_plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    week_id: Mapped[int] = mapped_column(ForeignKey("sport_training_weeks.id", ondelete="CASCADE"), nullable=False, index=True)
+    planned_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    sport_type: Mapped[str] = mapped_column(String(30), nullable=False, default="run")  # run/strength/mobility/other
+    session_type: Mapped[str] = mapped_column(String(40), nullable=False, default="ef")  # ef/threshold/hills/downhill/long_run/back_to_back/strength/recovery/mobility/race_specific/taper
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    objective: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    duration_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    distance_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    dplus_m: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    intensity_target: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    hr_zone_target: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    structure_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    nutrition_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="planned", index=True)  # planned/completed/skipped/moved/adapted/canceled
+    locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    actual_activity_id: Mapped[int | None] = mapped_column(ForeignKey("sport_activities.id", ondelete="SET NULL"), nullable=True)
+    actual_metrics_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    coach_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_adapted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    plan: Mapped[SportTrainingPlan] = relationship("SportTrainingPlan", back_populates="sessions")
+    week: Mapped[SportTrainingWeek] = relationship("SportTrainingWeek", back_populates="sessions")
+    actual_activity: Mapped[SportActivity | None] = relationship("SportActivity")
+
+
+class SportPlanAdaptation(Base):
+    __tablename__ = "sport_plan_adaptations"
+    __table_args__ = (
+        Index("ix_sport_plan_adaptations_plan_created", "plan_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("sport_training_plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    week_id: Mapped[int | None] = mapped_column(ForeignKey("sport_training_weeks.id", ondelete="SET NULL"), nullable=True, index=True)
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("sport_training_sessions.id", ondelete="SET NULL"), nullable=True, index=True)
+    trigger_type: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    trigger_source: Mapped[str] = mapped_column(String(40), nullable=False, default="system")  # system/user/garmin/agent
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    before_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    after_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    data_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    plan: Mapped[SportTrainingPlan] = relationship("SportTrainingPlan", back_populates="adaptations")
+    week: Mapped[SportTrainingWeek | None] = relationship("SportTrainingWeek")
+    session: Mapped[SportTrainingSession | None] = relationship("SportTrainingSession")
 
 
 class SportPublication(Base):

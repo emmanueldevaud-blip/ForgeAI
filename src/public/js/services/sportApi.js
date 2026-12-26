@@ -70,6 +70,34 @@ export async function getSportGoalsAnalysis() {
   return sportApi.get('/analysis/goals');
 }
 
+export async function getSportSeason(year = 2027) {
+  return sportApi.get(`/goals/season?year=${encodeURIComponent(year)}`);
+}
+
+export async function getTrainingPlan(seasonYear = 2027) {
+  return sportApi.get(`/training-plan?season_year=${encodeURIComponent(seasonYear)}`);
+}
+
+export async function generateTrainingPlan(data) {
+  return sportApi.post('/training-plan/generate', data);
+}
+
+export async function adaptTrainingPlan(planId, data = {}) {
+  return sportApi.post(`/training-plan/${encodeURIComponent(planId)}/adapt`, data);
+}
+
+export async function lockTrainingSession(sessionId, locked) {
+  return sportApi.patch(`/training-plan/sessions/${encodeURIComponent(sessionId)}/lock`, { locked });
+}
+
+export async function lockTrainingWeek(weekId, locked) {
+  return sportApi.patch(`/training-plan/weeks/${encodeURIComponent(weekId)}/lock`, { locked });
+}
+
+export async function updateSportGoal(goalId, data) {
+  return sportApi.patch(`/goals/${encodeURIComponent(goalId)}`, data);
+}
+
 export async function getInstagramAuthUrl() {
   return sportApi.get('/publications/meta/auth');
 }
@@ -250,7 +278,7 @@ export async function updateStudioDraft(publicationId, data) {
   return cmApi.patch(`/community-manager/studio/draft/${encodeURIComponent(publicationId)}`, data);
 }
 
-// V2 : Supprimer un brouillon non publi?
+// V2 : Supprimer un brouillon non publié
 export async function deleteStudioDraft(publicationId) {
   return cmApi.delete(`/community-manager/studio/draft/${encodeURIComponent(publicationId)}`);
 }
@@ -531,7 +559,7 @@ export async function getMetaReport(format = 'pdf', periodStart = null, periodEn
   const qs = new URLSearchParams({ format });
   if (periodStart) qs.append('period_start', periodStart);
   if (periodEnd) qs.append('period_end', periodEnd);
-  return sportApi.get(`/analytics/meta/reports/generate?${qs.toString()}`, {
+  return sportApi.get(`/analytics/meta/reports/generate·${qs.toString()}`, {
     headers: { Accept: format === 'pdf' ? 'application/pdf' : 'text/csv' },
     responseType: 'arraybuffer',
   });

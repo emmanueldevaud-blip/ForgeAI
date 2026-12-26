@@ -29,10 +29,15 @@ from app.schemas.sport import (
     SportObservationResponse,
     SportAthleteProfileResponse,
     SportHeartRateConfig,
+    SportPlanGenerateRequest,
+    SportPlanAdaptRequest,
+    SportSessionLockRequest,
+    SportWeekLockRequest,
 )
 from app.services.garmin import GarminServiceError, SportGarminConnectService
 from app.services.notifications.config_store import generate_and_save, save_vapid, vapid_status
 from app.services.sport import SportService
+from app.services.sport_planning import SportPlanningService
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +82,19 @@ async def get_sport_goal_write_service(
 ) -> SportService:
     return SportService(db, current_user)
 
+async def get_sport_planning_service(
+    current_user: User = Depends(require_permission("sport.access")),
+    db: AsyncSession = Depends(get_db),
+) -> SportPlanningService:
+    return SportPlanningService(db, current_user)
+
+async def get_sport_planning_write_service(
+    current_user: User = Depends(require_permission("sport.activities.write")),
+    db: AsyncSession = Depends(get_db),
+) -> SportPlanningService:
+    return SportPlanningService(db, current_user)
+
+
 
 async def get_sport_athlete(service: SportService = Depends(get_sport_service)):
     return await service.get_or_create_athlete()
@@ -85,6 +103,18 @@ async def get_sport_athlete(service: SportService = Depends(get_sport_service)):
 # Une seule generation IA a la fois par activite: evite les rafales de
 # relances quand l'utilisateur (ou le polling) reclique pendant la generation.
 _AI_ANALYSIS_RUNNING: set[int] = set()
+
+async def _run_plan_adaptation_after_sync(user_id: int, imported_count: int) -> None:
+    try:
+        async with get_db_context() as db:
+            user = await db.get(User, user_id)
+            if not user:
+                return
+            planning = SportPlanningService(db, user)
+            await planning.adapt_after_garmin_sync(imported_count)
+    except Exception:
+        logger.exception("Unable to run Sport plan adaptation after Garmin sync for user %s", user_id)
+
 
 
 async def _run_activity_ai_analysis(activity_id: int, user_id: int) -> None:
@@ -275,7 +305,7 @@ async def update_sport_goal(
     goal = await service.update_goal(goal_id, data)
     if not goal:
         raise HTTPException(status_code=404, detail="Objectif non trouvé")
-    # Événement « objectif mis à jour » : réveille l'Agent Sport (si activé).
+    # événement "objectif mis à jour" : réveille l'Agent Sport (si actif).
     from app.services.sport_agent.events import schedule_agent_event
 
     background_tasks.add_task(
@@ -285,7 +315,82 @@ async def update_sport_goal(
         "objective_updated",
         {"goal_id": goal.id, "goal_type": goal.goal_type, "status": goal.status},
     )
+    # Adaptation plan (si plan actif) - changement objectif/date/priorité
+    try:
+        planning = SportPlanningService(service.db, service.current_user)
+        await planning.adapt_after_goal_change(goal.id, f"{goal.name} ({goal.priority or 'sans priorité'})")
+    except Exception:
+        logger.exception("Sport plan adaptation after goal update failed for goal %s", goal_id)
     return goal
+
+
+@router.get("/goals/season")
+async def sport_season_goals(
+    year: int = Query(2027, ge=2020, le=2100),
+    planning: SportPlanningService = Depends(get_sport_planning_service),
+):
+    return await planning.season_summary(year)
+
+
+@router.get("/training-plan")
+async def get_training_plan(
+    season_year: int = Query(2027, ge=2020, le=2100),
+    planning: SportPlanningService = Depends(get_sport_planning_service),
+):
+    plan = await planning.get_active_plan_detail(season_year)
+    return plan or {"plan": None}
+
+
+@router.post("/training-plan/generate")
+async def generate_training_plan(
+    data: SportPlanGenerateRequest,
+    background_tasks: BackgroundTasks,
+    planning: SportPlanningService = Depends(get_sport_planning_write_service),
+):
+    try:
+        plan = await planning.generate_plan(data.model_dump())
+    except Exception as exc:
+        logger.exception("Sport training plan generation failed")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await planning.serialize_plan(plan)
+
+
+@router.post("/training-plan/{plan_id}/adapt")
+async def adapt_training_plan(
+    plan_id: int,
+    data: SportPlanAdaptRequest,
+    planning: SportPlanningService = Depends(get_sport_planning_write_service),
+):
+    try:
+        return await planning.adapt_plan(plan_id, trigger_type=data.trigger_type, trigger_source="user", reason=data.reason, window_days=data.window_days)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.patch("/training-plan/sessions/{session_id}/lock")
+async def lock_training_session(
+    session_id: int,
+    data: SportSessionLockRequest,
+    planning: SportPlanningService = Depends(get_sport_planning_write_service),
+):
+    try:
+        session = await planning.set_session_lock(session_id, data.locked)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"id": session.id, "locked": session.locked}
+
+
+@router.patch("/training-plan/weeks/{week_id}/lock")
+async def lock_training_week(
+    week_id: int,
+    data: SportWeekLockRequest,
+    planning: SportPlanningService = Depends(get_sport_planning_write_service),
+):
+    try:
+        week = await planning.set_week_lock(week_id, data.locked)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"id": week.id, "locked": week.locked}
 
 
 def _garmin_response(connection) -> GarminConnectionResponse:
@@ -357,6 +462,12 @@ async def sync_garmin(
                 service.current_user.id,
                 athlete.id,
             )
+        # Adaptation du plan d'entraînement (séances futures non verrouillées)
+        background_tasks.add_task(
+            _run_plan_adaptation_after_sync,
+            service.current_user.id,
+            int(result.get("imported_count") or 0),
+        )
     return result
 
 

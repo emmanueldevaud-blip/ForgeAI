@@ -214,7 +214,7 @@ export function createChiffrageBudgetAnalysisPage({ embedded = false, getCommonF
           <span class="badge" style="background:var(--color-bg-tertiary,#eef2ff);color:var(--color-text-primary,#3730a3);">${summary.projects || 0} projet(s)</span>
           <span class="badge" style="background:var(--color-bg-tertiary,#f3f4f6);color:var(--color-text-primary,#374151);">${summary.lines || 0} ligne(s)</span>
           <button class="btn btn-secondary btn-sm" id="analysis-export">Exporter Excel</button>
-          <button class="btn btn-secondary btn-sm" id="analysis-toggle-all">${Object.values(state.collapsed||{}).some(Boolean) ? 'Tout d?plier' : 'Tout replier'}</button>
+          <button class="btn btn-secondary btn-sm" id="analysis-toggle-all">${Object.values(state.collapsed||{}).some(Boolean) ? 'Tout déplier' : 'Tout replier'}</button>
           <button class="btn btn-secondary btn-sm" id="analysis-refresh" ${state.loading ? 'disabled' : ''}>${state.loading ? 'Chargement...' : 'Actualiser'}</button>
         </div>
       </div>`;

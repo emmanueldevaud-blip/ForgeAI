@@ -404,7 +404,7 @@ export function createChiffrageNomenclaturePage({ embedded = false, getCommonFil
         <div style="display:flex;gap:8px;align-items:center;margin:0 0 8px 0;flex-wrap:wrap;">
           <span class="text-muted" style="font-size:12px;">Affichage :</span>
           <button type="button" class="btn btn-sm btn-primary" id="budget-group-toggle">Groupé par projet</button>
-          <button type="button" class="btn btn-sm btn-secondary" id="budget-toggle-all">${(_allExpandableKeys.length>0 && _allExpandableKeys.every(k=>!!state.expanded[k])) ? 'Tout replier' : 'Tout d?plier'}</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="budget-toggle-all">${(_allExpandableKeys.length>0 && _allExpandableKeys.every(k=>!!state.expanded[k])) ? 'Tout replier' : 'Tout déplier'}</button>
           <span class="text-muted" style="font-size:12px;">${state.projectTotal} projet(s)</span>
         </div>
         <div class="table-wrapper" style="max-height:calc(100vh - 320px);overflow:auto;;width:100%;border:1px solid var(--color-border,#e5e7eb);border-radius:8px;background:var(--color-bg-primary,#fff)">

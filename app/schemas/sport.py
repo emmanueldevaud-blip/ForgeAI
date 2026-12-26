@@ -61,6 +61,15 @@ class SportGoalCreate(BaseModel):
     target_value: Optional[float] = None
     unit: Optional[str] = Field(None, max_length=30)
     target_date: Optional[date] = None
+    priority: Optional[str] = Field(None, pattern="^[ABC]$")
+    race_type: Optional[str] = Field(None, max_length=30)
+    distance_km: Optional[float] = Field(None, ge=0)
+    elevation_gain_m: Optional[float] = Field(None, ge=0)
+    elevation_loss_m: Optional[float] = Field(None, ge=0)
+    target_duration_seconds: Optional[int] = Field(None, ge=0)
+    objective_kind: Optional[str] = Field(None, max_length=30)
+    season_year: Optional[int] = Field(None, ge=2000, le=2100)
+    is_locked: bool = False
     metadata_json: dict[str, Any] = {}
 
 
@@ -79,6 +88,15 @@ class SportGoalUpdate(BaseModel):
     unit: Optional[str] = Field(None, max_length=30)
     target_date: Optional[date] = None
     status: Optional[str] = Field(None, max_length=30)
+    priority: Optional[str] = Field(None, pattern="^[ABC]$")
+    race_type: Optional[str] = Field(None, max_length=30)
+    distance_km: Optional[float] = Field(None, ge=0)
+    elevation_gain_m: Optional[float] = Field(None, ge=0)
+    elevation_loss_m: Optional[float] = Field(None, ge=0)
+    target_duration_seconds: Optional[int] = Field(None, ge=0)
+    objective_kind: Optional[str] = Field(None, max_length=30)
+    season_year: Optional[int] = Field(None, ge=2000, le=2100)
+    is_locked: Optional[bool] = None
     metadata_json: Optional[dict[str, Any]] = None
 
 
@@ -592,3 +610,137 @@ class CalendarGenerateRequest(BaseModel):
 class CalendarGenerateResponse(BaseModel):
     calendar: list[EditorialCalendarEntryResponse]
 
+
+
+# --------------------------------------------------------------------------- #
+# Plan d'entraînement 2027 (V1)
+# --------------------------------------------------------------------------- #
+
+
+class SportTrainingSessionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    plan_id: int
+    week_id: int
+    planned_date: date
+    sport_type: str
+    session_type: str
+    title: str
+    objective: str = ""
+    duration_min: Optional[int] = None
+    distance_km: Optional[float] = None
+    dplus_m: Optional[int] = None
+    intensity_target: Optional[str] = None
+    hr_zone_target: Optional[str] = None
+    structure_json: dict[str, Any] = Field(default_factory=dict)
+    nutrition_notes: Optional[str] = None
+    status: str
+    locked: bool = False
+    actual_activity_id: Optional[int] = None
+    actual_metrics_json: dict[str, Any] = Field(default_factory=dict)
+    coach_notes: Optional[str] = None
+    last_adapted_at: Optional[datetime] = None
+
+
+class SportTrainingWeekResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    plan_id: int
+    cycle_id: Optional[int] = None
+    week_start: date
+    week_end: date
+    phase: str
+    target_hours: Optional[float] = None
+    target_km: Optional[float] = None
+    target_dplus_m: Optional[float] = None
+    target_sessions_run: Optional[int] = None
+    target_sessions_strength: Optional[int] = None
+    load_target: Optional[float] = None
+    status: str
+    locked: bool = False
+    notes: Optional[str] = None
+    summary_json: dict[str, Any] = Field(default_factory=dict)
+    sessions: list[SportTrainingSessionResponse] = Field(default_factory=list)
+
+
+class SportTrainingCycleResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    plan_id: int
+    objective_goal_id: Optional[int] = None
+    name: str
+    cycle_type: str
+    phase: str
+    start_date: date
+    end_date: date
+    focus_json: dict[str, Any] = Field(default_factory=dict)
+
+
+class SportPlanAdaptationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    plan_id: int
+    week_id: Optional[int] = None
+    session_id: Optional[int] = None
+    trigger_type: str
+    trigger_source: str
+    reason: str
+    before_json: dict[str, Any] = Field(default_factory=dict)
+    after_json: dict[str, Any] = Field(default_factory=dict)
+    data_json: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class SportTrainingPlanResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    athlete_id: int
+    name: str
+    season_year: int
+    status: str
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    availability_json: dict[str, Any] = Field(default_factory=dict)
+    focus_json: dict[str, Any] = Field(default_factory=dict)
+    goal_ids_json: list[Any] = Field(default_factory=list)
+    generated_from_json: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+    updated_at: datetime
+
+
+class SportTrainingPlanDetailResponse(SportTrainingPlanResponse):
+    cycles: list[SportTrainingCycleResponse] = Field(default_factory=list)
+    weeks: list[SportTrainingWeekResponse] = Field(default_factory=list)
+    adaptations: list[SportPlanAdaptationResponse] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(default_factory=dict)
+
+
+class SportPlanGenerateRequest(BaseModel):
+    season_year: int = Field(2027, ge=2024, le=2100)
+    name: Optional[str] = Field(None, max_length=200)
+    availability_hours_min: float = Field(6, ge=2, le=20)
+    availability_hours_max: float = Field(8, ge=2, le=30)
+    run_sessions_per_week: int = Field(4, ge=2, le=7)
+    strength_sessions_per_week: int = Field(2, ge=0, le=5)
+    focus: list[str] = Field(default_factory=lambda: ["endurance", "dplus", "muscular_endurance", "downhill", "back_to_back"])
+    goal_ids: list[int] = Field(default_factory=list)
+    replace_existing: bool = False
+
+
+class SportPlanAdaptRequest(BaseModel):
+    trigger_type: str = Field("manual", max_length=60)
+    reason: Optional[str] = Field(None, max_length=2000)
+    window_days: int = Field(28, ge=7, le=90)
+
+
+class SportSessionLockRequest(BaseModel):
+    locked: bool
+
+
+class SportWeekLockRequest(BaseModel):
+    locked: bool

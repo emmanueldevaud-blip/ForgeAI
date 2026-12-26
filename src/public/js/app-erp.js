@@ -43,7 +43,8 @@ import { createSportDashboardPage } from './pages/SportDashboardPage.js?v=5';
 import { createSportActivitiesPage } from './pages/SportActivitiesPage.js?v=4';
 import { createSportGarminPage } from './pages/SportGarminPage.js?v=5';
 import { createSportHealthPage } from './pages/SportHealthPage.js?v=2';
-import { createSportGoalsPage } from './pages/SportGoalsPage.js?v=1';
+import { createSportGoalsPage } from './pages/SportGoalsPage.js?v=2';
+import { createSportTrainingPlanPage } from './pages/SportTrainingPlanPage.js?v=1';
 import { createAgendaPage } from './pages/AgendaPage.js?v=78';
 import { createAgendaSettingsPage } from './pages/AgendaSettingsPage.js?v=5';
 import { createAgendaImportPage } from './pages/AgendaImportPage.js?v=2';
@@ -120,6 +121,7 @@ let sportActivitiesPage = null;
 let sportGarminPage = null;
 let sportHealthPage = null;
 let sportGoalsPage = null;
+let sportTrainingPlanPage = null;
 
 let agendaPage = null;
 let agendaSettingsPage = null;
@@ -141,7 +143,7 @@ void (function() {
     createDomotiquePage, createDomotiqueDashboardPage, createSurveillancePage,
     createPhotosPage, createSouvenirsPage, createITAssetPage,
     createSportDashboardPage, createSportActivitiesPage, createSportGarminPage,
-    createSportHealthPage, createSportGoalsPage,
+    createSportHealthPage, createSportGoalsPage, createSportTrainingPlanPage,
     createBuildingsPage, createEquipmentPage, createEquipmentRefsPage,
     createDashboardPage, createMaintenanceRequestsPage, createMaintenanceWorkOrdersPage,
     createMaintenancePreventivePage, createMaintenanceProvidersPage, createMaintenanceContractsPage,
@@ -354,6 +356,9 @@ async function initializeApp() {
     .addRoute('/sport/goals', async (route) => {
       await showSportGoalsPage(route);
     }, { requiresAuth: true, permissions: ['sport.goals.read'], module: 'sport' })
+    .addRoute('/sport/plan', async (route) => {
+      await showSportTrainingPlanPage(route);
+    }, { requiresAuth: true, permissions: ['sport.access'], module: 'sport' })
     .addRoute('/sport/garmin', async (route) => {
       await showSportGarminPage(route);
     }, { requiresAuth: true, permissions: ['sport.activities.write'], module: 'sport' })
@@ -783,6 +788,14 @@ async function ensureSportGoalsPage() {
   return sportGoalsPage;
 }
 
+async function ensureSportTrainingPlanPage() {
+  if (!sportTrainingPlanPage) {
+    sportTrainingPlanPage = createSportTrainingPlanPage(router);
+  }
+  await sportTrainingPlanPage.initialize();
+  return sportTrainingPlanPage;
+}
+
 async function ensureAgendaPage() {
   if (!agendaPage) {
     agendaPage = createAgendaPage(router);
@@ -1086,6 +1099,18 @@ async function showSportGoalsPage(route) {
     appShell.showContent(page.render());
   } catch (error) {
     console.error('Erreur affichage Objectifs Sport:', error);
+    appShell.showError(error);
+  }
+}
+
+async function showSportTrainingPlanPage(route) {
+  if (!appShell) return;
+  appShell.showLoading();
+  try {
+    const page = await ensureSportTrainingPlanPage();
+    appShell.showContent(page.render());
+  } catch (error) {
+    console.error('Erreur affichage Plan Sport:', error);
     appShell.showError(error);
   }
 }

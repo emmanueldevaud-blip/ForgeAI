@@ -77,6 +77,14 @@ class SportModule(BaseModule):
                 "order": 2,
             })
 
+        children.append({
+            "code": "sport-plan",
+            "name": "Plan d'entraînement",
+            "icon": "calendar",
+            "route": "/sport/plan",
+            "order": 3,
+        })
+
         return [{
             "code": self.info.code,
             "name": self.info.name,

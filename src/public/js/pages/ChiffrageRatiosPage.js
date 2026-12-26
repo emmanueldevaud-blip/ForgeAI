@@ -376,7 +376,7 @@ export function createChiffrageRatiosPage({ embedded = false } = {}) {
         <label class="sr-only" for="ratio-q">Rechercher</label>
         <input id="ratio-q" type="search" class="form-input" placeholder="Rechercher (code, titre, groupe)..." value="${escapeHtml(state.q)}" style="width:320px;min-width:220px;flex:0 1 320px;">
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:nowrap;align-items:center;flex:0 0 auto;">
-          <button class="btn btn-secondary" id="ratio-toggle-all">${(() => { const keys = allExpandableKeys(); const allOpen = keys.length > 0 && keys.every(k => !!state.expanded[k]); return allOpen ? 'Tout replier' : 'Tout d?plier'; })()}</button>
+          <button class="btn btn-secondary" id="ratio-toggle-all">${(() => { const keys = allExpandableKeys(); const allOpen = keys.length > 0 && keys.every(k => !!state.expanded[k]); return allOpen ? 'Tout replier' : 'Tout déplier'; })()}</button>
           <button class="btn btn-primary" id="ratio-import-open">Actualiser</button>
         </div>
       </div>

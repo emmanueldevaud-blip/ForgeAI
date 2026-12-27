@@ -21,6 +21,9 @@ class SportAthlete(Base):
 
     activities: Mapped[list["SportActivity"]] = relationship("SportActivity", back_populates="athlete", cascade="all, delete-orphan")
     goals: Mapped[list["SportGoal"]] = relationship("SportGoal", back_populates="athlete", cascade="all, delete-orphan")
+    parametres_course: Mapped["ParametresCourse"] = relationship("ParametresCourse", back_populates="athlete", uselist=False, cascade="all, delete-orphan")
+    nutrition_products: Mapped[list["NutritionProduct"]] = relationship("NutritionProduct", back_populates="athlete", cascade="all, delete-orphan")
+    roadbooks: Mapped[list["Roadbook"]] = relationship("Roadbook", back_populates="athlete", cascade="all, delete-orphan")
     community_manager_strategy: Mapped["CommunityManagerStrategy"] = relationship(
         "CommunityManagerStrategy",
         back_populates="athlete",
@@ -296,6 +299,7 @@ class Segment(Base):
     actif: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     roadbook: Mapped["Roadbook"] = relationship("Roadbook", back_populates="segments")
+    nutrition_segments: Mapped[list["NutritionSegment"]] = relationship("NutritionSegment", back_populates="segment", cascade="all, delete-orphan")
 
 
 class NutritionProduct(Base):
@@ -327,6 +331,9 @@ class NutritionSegment(Base):
     segment_id: Mapped[int] = mapped_column(
         ForeignKey("segments.id", ondelete="CASCADE"), nullable=False
     )
+    roadbook_id: Mapped[int] = mapped_column(
+        ForeignKey("roadbooks.id", ondelete="CASCADE"), nullable=False
+    )
     duree_estimee_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     eau_ml: Mapped[int | None] = mapped_column(Integer, nullable=True)
     glucides_g: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -335,6 +342,7 @@ class NutritionSegment(Base):
     quantites_emporter: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON string
     # Relations
     segment: Mapped["Segment"] = relationship("Segment", back_populates="nutrition_segments")
+    roadbook: Mapped["Roadbook"] = relationship("Roadbook", back_populates="nutrition_segments")
 
 
 class RaceStrategy(Base):
@@ -391,7 +399,7 @@ class Roadbook(Base):
         "Segment", order_by="Segment.checkpoint_amont_id", back_populates="roadbook"
     )
     nutrition_segments: Mapped[list["NutritionSegment"]] = relationship(
-        "NutritionSegment", back_populates="segment"
+        "NutritionSegment", back_populates="roadbook"
     )
     strategies: Mapped[list["RaceStrategy"]] = relationship(
         "RaceStrategy", back_populates="roadbook"

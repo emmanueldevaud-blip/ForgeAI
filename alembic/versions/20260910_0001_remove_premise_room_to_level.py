@@ -36,9 +36,11 @@ def _drop_fk_referencing(conn, table: str, ref_table: str):
         op.execute(f"ALTER TABLE {table} DROP FOREIGN KEY rooms_ibfk_1")
         return
     fks = conn.execute(sa.text(
-        "SELECT tc.CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS tc "
+        "SELECT DISTINCT tc.CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS tc "
         "JOIN information_schema.KEY_COLUMN_USAGE kcu ON tc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME "
+        "AND kcu.TABLE_SCHEMA = tc.CONSTRAINT_SCHEMA AND kcu.TABLE_NAME = tc.TABLE_NAME "
         "JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON tc.CONSTRAINT_NAME = rc.CONSTRAINT_NAME "
+        "AND rc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND rc.TABLE_NAME = tc.TABLE_NAME "
         "WHERE tc.CONSTRAINT_TYPE = 'FOREIGN KEY' AND tc.TABLE_NAME = :t "
         "AND rc.REFERENCED_TABLE_NAME = :r AND tc.CONSTRAINT_SCHEMA = DATABASE()"
     ), {"t": table, "r": ref_table}).fetchall()

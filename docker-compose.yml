@@ -33,7 +33,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      - DATABASE_URL=mysql://${MYSQL_USER:-forgeai}:${MYSQL_PASSWORD:-forgeai_password}@mysql:3306/${MYSQL_DATABASE:-forgeai}
+      - DATABASE_URL=mysql://${MYSQL_USER:-forgeai}:${MYSQL_PASSWORD:-forgeai_password}@mysql:3306/${MYSQL_DATABASE:-forgeai}?allow_public_key_retrieval=True
       - SECRET_KEY=${SECRET_KEY:?SECRET_KEY manquant - definissez-le dans .env ou dans l'environnement}
       - DEBUG=${DEBUG:-false}
       - CORS_ORIGINS=["http://localhost:8000"]

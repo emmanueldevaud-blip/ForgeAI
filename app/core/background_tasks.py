@@ -32,6 +32,7 @@ async def _cm_publish_loop() -> None:
 
     from app.db.session import get_db
     from app.models.sport import SportPublication
+    from app.services.community_manager.pipeline import publish_targets
 
     while True:
         try:
@@ -91,7 +92,7 @@ async def _cm_publish_loop() -> None:
                                 fresh.error_message = "Publication planifiée sans utilisateur propriétaire (user_id manquant)"
                                 await db.commit()
                                 continue
-                            targets = fresh.publish_targets or []
+                            targets = publish_targets(fresh)
                             enabled = [t.get("platform") for t in targets if isinstance(t, dict) and t.get("enabled", True) and t.get("platform")]
                             target = "both"
                             if enabled == ["instagram"]:

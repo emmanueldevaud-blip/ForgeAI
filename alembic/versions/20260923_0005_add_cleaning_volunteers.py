@@ -33,6 +33,28 @@ def upgrade() -> None:
     inspector = sa.inspect(bind)
     tables = set(inspector.get_table_names())
 
+    # `volunteers` n'est cree par aucune migration : sur une base neuve la
+    # table est inexistante (en prod elle venait de Base.metadata.create_all).
+    # On la cree ici dans son schema d'origine, avant les ajouts des
+    # revisions 20260923_0005 (usage_type), 20260923_0008
+    # (communication_preference), 20260923_0014 (unique nom) et
+    # 20260925_0025 (ad_dn). No-op si elle existe deja.
+    if "volunteers" not in tables:
+        op.create_table(
+            "volunteers",
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("first_name", sa.String(100), nullable=False),
+            sa.Column("last_name", sa.String(100), nullable=False),
+            sa.Column("email", sa.String(255), nullable=True, unique=True),
+            sa.Column("phone", sa.String(50), nullable=True),
+            sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
+            sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
+            mysql_engine="InnoDB",
+            mysql_charset="utf8mb4",
+        )
+        tables.add("volunteers")
+
     if "usage_type" not in {column["name"] for column in inspector.get_columns("volunteers")}:
         op.add_column(
             "volunteers",

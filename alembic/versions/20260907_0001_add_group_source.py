@@ -21,7 +21,7 @@ def upgrade() -> None:
         "groups",
         sa.Column("source", sa.String(length=20), nullable=False, server_default="local"),
     )
-    op.execute("UPDATE groups SET source = 'ad' WHERE ad_dn IS NOT NULL")
+    op.execute("UPDATE `groups` SET source = 'ad' WHERE ad_dn IS NOT NULL")
 
 
 def downgrade() -> None:

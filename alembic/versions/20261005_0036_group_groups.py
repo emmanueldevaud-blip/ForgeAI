@@ -16,6 +16,12 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # Idempotent : la table est aussi creee par 20261006_1440, sur l'autre
+    # branche du graphe (fusion par 20261006_1445). Sur une base neuve
+    # l'ordre topologique peut faire passer 1440 en premier.
+    bind = op.get_bind()
+    if sa.inspect(bind).has_table('group_groups'):
+        return
     op.create_table(
         'group_groups',
         sa.Column('parent_group_id', sa.Integer(), nullable=False),

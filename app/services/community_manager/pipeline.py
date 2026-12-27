@@ -44,6 +44,23 @@ def _set_pipeline_meta(pub: SportPublication, **patch: Any) -> None:
     pub.design = design
 
 
+def publish_targets(pub: SportPublication) -> list[dict[str, Any]]:
+    """Cibles de publication (plateformes) d'une publication.
+
+    La colonne `publish_targets` n'a jamais existé sur le modèle ni en
+    migration : on lit l'attribut s'il est un jour ajouté, sinon défaut
+    aligné sur le comportement réel de l'application — Meta Instagram +
+    Facebook, ce que la boucle de publication traduit en cible "both".
+    """
+    value = getattr(pub, "publish_targets", None)
+    if isinstance(value, list) and value:
+        return value
+    return [
+        {"platform": "instagram", "enabled": True},
+        {"platform": "facebook", "enabled": True},
+    ]
+
+
 def checklist(pub: SportPublication) -> list[str]:
     """Raisons bloquantes pour le passage en prêt-à-valider."""
     reasons: list[str] = []
@@ -55,7 +72,7 @@ def checklist(pub: SportPublication) -> list[str]:
     is_card = (pub.visual_type or "") == "card"
     if not has_media and not is_card:
         reasons.append("média manquant")
-    targets = pub.publish_targets or []
+    targets = publish_targets(pub)
     enabled = [t for t in targets if isinstance(t, dict) and t.get("enabled", True) and t.get("platform")]
     if not enabled:
         reasons.append("aucune destination")

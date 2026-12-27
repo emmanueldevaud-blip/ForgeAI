@@ -257,3 +257,28 @@ async def test_api_generate_flow(client, admin_headers, db_session, monkeypatch)
     st = await client.get("/sport/publications/settings", headers=admin_headers)
     assert st.status_code == 200
     assert st.json()["last_styles"] == ["stats"]
+
+
+def test_checklist_default_publish_targets():
+    """`publish_targets` n'existe pas sur le modèle (jamais migré) : la
+    checklist et la boucle de publication doivent retomber sur les
+    destinations par défaut sans AttributeError.
+
+    Régression de l'erreur prod :
+    [CM-PIPELINE] refresh_after_activity_update failed ... 'SportPublication'
+    object has no attribute 'publish_targets'
+    """
+    from app.services.community_manager.pipeline import checklist, publish_targets
+
+    pub = SportPublication(
+        athlete_id=1,
+        content="Sortie de 10 km en 50 min.",
+        hashtags="#trail #run",
+        visual_type="card",
+    )
+    assert publish_targets(pub) == [
+        {"platform": "instagram", "enabled": True},
+        {"platform": "facebook", "enabled": True},
+    ]
+    # média : photo absente mais carte -> non bloquant ; destinations -> défaut
+    assert checklist(pub) == []

@@ -164,7 +164,7 @@ def upgrade() -> None:
         sa.Column("req_number", sa.Integer(), nullable=True),
         sa.Column("expense_date", sa.Date(), nullable=True),
         sa.Column("bank_card", sa.String(255), nullable=False, server_default=""),
-        sa.Column("item_description", sa.Text(), nullable=False, server_default=""),
+        sa.Column("item_description", sa.Text(), nullable=False),
         sa.Column("quantity", sa.Integer(), nullable=False, server_default="1"),
         sa.Column("uom", sa.String(16), nullable=True),
         sa.Column("amount", sa.Numeric(12, 2), nullable=False, server_default="0"),

@@ -1,4 +1,4 @@
-import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi } from '../services/sportApi.js?v=28';
+import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal } from '../services/sportApi.js?v=28';
 import { openModal } from '../components/Modal.js';
 
 const GOAL_TYPES = [
@@ -12,24 +12,11 @@ const GOAL_TYPES = [
 const STATUSES = ['active', 'planned', 'done', 'achieved', 'missed', 'cancelled'];
 const STATUS_LABELS = { active: 'Actif', planned: 'Planifié', done: 'Terminé', achieved: 'Atteint', missed: 'Manqué', cancelled: 'Annulé' };
 
-// Roadbook slope categories (mapping SlopeCategory)
-const SLOPE_CATEGORIES = [
-  { key: 'PLAT', label: 'Plat', range: '0%' },
-  { key: 'MONT_0_3', label: 'Montée 0-3%', range: '0-3%' },
-  { key: 'MONT_3_5', label: 'Montée 3-5%', range: '3-5%' },
-  { key: 'MONT_5_9', label: 'Montée 5-9%', range: '5-9%' },
-  { key: 'MONT_9_PLUS', label: 'Montée 9%+', range: '9%+' },
-  { key: 'DESCENTE_0_3', label: 'Descente 0-3%', range: '0-3%' },
-  { key: 'DESCENTE_3_5', label: 'Descente 3-5%', range: '3-5%' },
-  { key: 'DESCENTE_5_PLUS', label: 'Descente 5%+', range: '5%+' },
-];
-
 export class SportGoalsPage {
   constructor(router) {
     this.router = router;
     this.element = null;
     this.goals = [];
-    this.roadbooks = [];
     this.season = null;
     this.year = new Date().getFullYear() + 1;
     this.error = null;
@@ -40,18 +27,16 @@ export class SportGoalsPage {
   async initialize() {
     this.error = null;
     try {
-      const [goals, season, roadbooks] = await Promise.all([
+      const [goals, season] = await Promise.all([
         listSportGoals(),
         getSportSeason(this.year),
-        listRoadbooks(),
       ]);
       this.goals = Array.isArray(goals) ? goals : [];
       this.season = season || null;
-      this.roadbooks = Array.isArray(roadbooks) ? roadbooks : [];
     } catch (error) {
-      console.error('Erreur chargement objectifs/roadbooks:', error);
+      console.error('Erreur chargement objectifs:', error);
       this.error = error;
-      this.goals = []; this.season = null; this.roadbooks = [];
+      this.goals = []; this.season = null;
     }
   }
 
@@ -70,7 +55,6 @@ export class SportGoalsPage {
     const projected = season.projected || {};
     const recent28 = season.recent_28d || {};
     const risks = season.risks || [];
-    const rbCount = this.roadbooks ? this.roadbooks.length : 0;
 
     this.element.innerHTML = `
       <div class="page-header sport-dashboard-header">
@@ -80,7 +64,6 @@ export class SportGoalsPage {
         </div>
         <div class="page-header-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" data-goal-new>Nouveau objectif</button>
-          <button type="button" class="btn btn-primary" data-roadbook-new>Nouveau roadbook</button>
           <label style="font-size:13px;">Saison <select data-season-year class="form-control" style="width:110px;display:inline-block;">${this._seasonList().map(y => `<option value="${y}" ${y === this.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
         </div>
       </div>
@@ -88,13 +71,11 @@ export class SportGoalsPage {
       ${this.message ? `<div class="card sport-card" style="margin-bottom:16px;" role="status"><div class="card-body" data-goal-message style="font-size:14px;">${this._esc(this.message)}</div></div>` : ''}
 
       <div class="sport-dashboard-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px;">
-        ${rbCount > 0 ? this._roadbookSummary() : ''}
         ${this._stat(`Volume réalisé ${this.year}`, `${realized.distance_km ?? 0} km`, `Projection année: ${projected.distance_km != null ? projected.distance_km + ' km' : 'n/d'}${projected.basis === 'recent_28d' ? ' (base : 28 derniers jours)' : ''}`)}
         ${this._stat('28 derniers jours', `${recent28.distance_km ?? 0} km`, `D+ ${recent28.dplus_m ?? 0} m · ${recent28.duration_hours ?? 0} h · ${recent28.activities_count ?? 0} activités · ${recent28.active_days ?? 0} jours actifs`)}
         ${this._stat(`D+ réalisé ${this.year}`, `${realized.dplus_m ?? 0} m`, `Projection année: ${projected.dplus_m != null ? projected.dplus_m + ' m' : 'n/d'}${projected.basis === 'recent_28d' ? ' (base : 28 derniers jours)' : ''}`)}
         ${this._stat('Temps / charge', `${realized.duration_hours ?? 0} h`, `${realized.activities_count ?? 0} activités · ${realized.active_days ?? 0} jours actifs`)}
         ${this._stat('Risques', (risks[0]?.level || 'ok').toUpperCase(), risks.slice(0,2).map(r => this._esc(r.message)).join(' · ') || 'Aucun risque détecté')}
-        ${this._stat('Roadbooks', rbCount, rbCount > 0 ? `· ${this._roadbookStats()}` : '')}
       </div>
 
       <div class="card sport-card" style="margin-bottom:16px;">
@@ -116,60 +97,9 @@ export class SportGoalsPage {
         ${goals.length
           ? goals.map(goal => this._goalCard(goal)).join('')
           : `<div class="card sport-card"><div class="card-body">${this._empty('Aucun objectif', `Crée tes courses A/B/C pour la saison ${this.year} avec le bouton « Nouveau objectif ».`)}</div></div>`}
-        ${rbCount > 0 ? this._roadbookCards() : ''}
       </div>
     `;
     this._bindEvents();
-  }
-
-  _roadbookSummary() {
-    const totalSegments = this.roadbooks.reduce((sum, rb) => sum + (rb.segments ? rb.segments.length : 0), 0);
-    const totalCheckpoints = this.roadbooks.reduce((sum, rb) => sum + (rb.checkpoints ? rb.checkpoints.length : 0), 0);
-    const totalStrategies = this.roadbooks.reduce((sum, rb) => sum + (rb.strategies ? rb.strategies.length : 0), 0);
-    return `
-      <div class="card sport-card" style="flex:0 0 200px;">
-        <div class="card-header"><span class="sport-eyebroad">Roadbooks</span></div>
-        <div class="card-body">
-          <p>${rbCount} roadbooks</p>
-          <p>${totalCheckpoints} checkpoints</p>
-          <p>${totalSegments} segments</p>
-          <p>${totalStrategies} stratégies</p>
-        </div>
-      </div>
-    `;
-  }
-
-  _roadbookStats() {
-    if (!this.roadbooks || this.roadbooks.length === 0) return '';
-    const totalSegments = this.roadbooks.reduce((sum, rb) => sum + (rb.segments ? rb.segments.length : 0), 0);
-    const totalCheckpoints = this.roadbooks.reduce((sum, rb) => sum + (rb.checkpoints ? rb.checkpoints.length : 0), 0);
-    return `${totalCheckpoints} Ck, ${totalSegments} Seg`;
-  }
-
-  _roadbookCards() {
-    return this.roadbooks.map(rb => this._roadbookCard(rb)).join('');
-  }
-
-  _roadbookCard(rb) {
-    const rp = rb || {};
-    const segCount = rp.segments ? rp.segments.length : 0;
-    const cpCount = rp.checkpoints ? rp.checkpoints.length : 0;
-    const stCount = rp.strategies ? rp.strategies.length : 0;
-    const nbHtml = rb.nom_course ? this._esc(rb.nom_course) : 'Roadbook';
-    const targetHtml = rp.objectif_chrono ? this._esc(rp.objectif_chrono) : '';
-    return `
-      <article class="card sport-card" style="min-height:180px;">
-        <div class="card-header"><div><span class="sport-eyebrow">Roadbook</span><h2>${rp.nom_course || nbHtml}</h2></div></div>
-        <div class="card-body">
-          <div style="font-size:13px;color:#64748b;margin-bottom:8px;">${targetHtml} · ${cpCount} checkpoints · ${segCount} segments · ${stCount} stratégies</div>
-          <div style="font-size:12px;color:#888;margin-top:4px;">ID: ${rp.id || '—'}</div>
-          <div style="margin-top:8px;">
-            <button type="button" class="btn btn-secondary btn-sm" data-roadbook-edit="${rp.id}">Modifier</button>
-            <button type="button" class="btn btn-danger btn-sm" data-roadbook-delete="${rp.id}">Supprimer</button>
-          </div>
-        </div>
-      </article>
-    `;
   }
 
   _bindEvents() {
@@ -177,7 +107,6 @@ export class SportGoalsPage {
     if (yearInput) yearInput.addEventListener('change', async () => { this.year = Number(yearInput.value) || this.year; await this.initialize(); this._renderContent(); });
 
     this.element.querySelector('[data-goal-new]')?.addEventListener('click', () => this._openNewGoalModal());
-    this.element.querySelector('[data-roadbook-new]')?.addEventListener('click', () => this._openNewRoadbookModal());
 
     // Goal edit/delete
     this.element.querySelectorAll('[data-goal-edit]').forEach(btn => {
@@ -187,12 +116,8 @@ export class SportGoalsPage {
       btn.addEventListener('click', () => this._openDeleteModal(Number(btn.getAttribute('data-goal-delete'))));
     });
 
-    // Roadbook edit/delete
-    this.element.querySelectorAll('[data-roadbook-edit]').forEach(btn => {
-      btn.addEventListener('click', () => this._openEditRoadbookModal(Number(btn.getAttribute('data-roadbook-edit'))));
-    });
-    this.element.querySelectorAll('[data-roadbook-delete]').forEach(btn => {
-      btn.addEventListener('click', () => this._openDeleteRoadbookModal(Number(btn.getAttribute('data-roadbook-delete'))));
+    this.element.querySelectorAll('[data-goal-strategy]').forEach(btn => {
+      btn.addEventListener('click', () => this._openStrategyModal(Number(btn.getAttribute('data-goal-strategy'))));
     });
 
     // Goal status
@@ -323,226 +248,6 @@ export class SportGoalsPage {
     });
   }
 
-  // ---------- Roadbook Modals ----------
-
-  _openNewRoadbookModal() {
-    this.message = null;
-    const modal = openModal({
-      title: `Nouveau roadbook ${this.year}`,
-      content: this._roadbookFormHtml(null),
-      footer: `
-        <button type="button" class="btn btn-secondary" data-modal-close>Annuler</button>
-        <button type="submit" form="roadbook-modal-form" class="btn btn-primary" data-roadbook-submit>Créer le roadbook</button>`,
-      size: 'md',
-    });
-    this._bindRoadbookModalForm(modal, null);
-  }
-
-  _openEditRoadbookModal(roadbookId = null) {
-    this.message = null;
-    const roadbooks = this.roadbooks.filter(r => r.id !== undefined);
-    if (!roadbooks.length) {
-      openModal({
-        title: 'Modifier un roadbook',
-        content: '<p style="margin:0">Aucun roadbook à modifier. Crée d’abord un roadbook avec “Nouveau roadbook”.</p>',
-        footer: '<button type="button" class="btn btn-secondary" data-modal-close>Fermer</button>',
-        size: 'sm',
-      });
-      return;
-    }
-    const initial = this._roadbookById(roadbookId) || roadbooks[0];
-    const modal = openModal({
-      title: 'Modifier un roadbook',
-      content: `
-        <label style="display:block;margin-bottom:12px;"><span>Roadbook</span>
-          <select class="form-control" data-roadbook-select>
-            ${roadbooks.map(r => `<option value="${r.id}" ${Number(r.id) === Number(initial.id) ? 'selected' : ''}>${this._esc(r.nom_course || 'Roadbook ' + r.id)}</option>`).join('')}
-          </select>
-        </label>
-        <div data-roadbook-form-slot></div>`,
-      footer: `
-        <button type="button" class="btn btn-secondary" data-modal-close>Annuler</button>
-        <button type="submit" form="roadbook-modal-form" class="btn btn-primary" data-roadbook-submit>Enregistrer</button>`,
-      size: 'md',
-    });
-    const select = modal.element.querySelector('[data-roadbook-select]');
-    const slot = modal.element.querySelector('[data-roadbook-form-slot]');
-    const bind = (roadbook) => {
-      slot.innerHTML = this._roadbookFormHtml(roadbook);
-      this._bindRoadbookModalForm(modal, roadbook);
-    };
-    bind(initial);
-    select.addEventListener('change', () => {
-      const roadbook = this._roadbookById(select.value);
-      if (roadbook) bind(roadbook);
-    });
-  }
-
-  _openDeleteRoadbookModal(roadbookId = null) {
-    this.message = null;
-    const roadbooks = this.roadbooks.filter(r => r.id !== undefined);
-    if (!roadbooks.length) {
-      openModal({
-        title: 'Supprimer un roadbook',
-        content: '<p style="margin:0">Aucun roadbook à supprimer.</p>',
-        footer: '<button type="button" class="btn btn-secondary" data-modal-close>Fermer</button>',
-        size: 'sm',
-      });
-      return;
-    }
-    const initial = this._roadbookById(roadbookId) || roadbooks[0];
-    const modal = openModal({
-      title: 'Supprimer un roadbook',
-      content: `
-        <label style="display:block;margin-bottom:12px;"><span>Roadbook à supprimer</span>
-          <select class="form-control" data-roadbook-select>
-            ${roadbooks.map(r => `<option value="${r.id}" ${Number(r.id) === Number(initial.id) ? 'selected' : ''}>${this._esc(r.nom_course || 'Roadbook ' + r.id)}</option>`).join('')}
-          </select>
-        </label>
-        <div class="card" style="margin:0 0 10px;"><div class="card-body" data-delete-summary style="font-size:13px;">${this._roadbookDeleteSummary(initial)}</div></div>
-        <p style="font-size:13px;color:#b91c1c;margin:0;">Action définitive : le roadbook sera retiré. Les segments, checkpoints, stratégies et nutrition ne sont pas supprimés.</p>
-        <span data-delete-message role="status" style="display:block;margin-top:8px;font-size:13px;color:#b91c1c;"></span>`,
-      footer: `
-        <button type="button" class="btn btn-secondary" data-modal-close>Annuler</button>
-        <button type="button" class="btn btn-danger" data-roadbook-confirm-delete>Supprimer</button>`,
-      size: 'sm',
-    });
-    const select = modal.element.querySelector('[data-roadbook-select]');
-    const summary = modal.element.querySelector('[data-delete-summary]');
-    const msgEl = modal.element.querySelector('[data-delete-message]');
-    select.addEventListener('change', () => {
-      const roadbook = this._roadbookById(select.value);
-      if (roadbook) summary.innerHTML = this._roadbookDeleteSummary(roadbook);
-    });
-    modal.element.querySelector('[data-roadbook-confirm-delete]').addEventListener('click', async (event) => {
-      const btn = event.currentTarget;
-      const roadbook = this._roadbookById(select.value);
-      if (!roadbook || this.saving) return;
-      this.saving = true;
-      btn.disabled = true;
-      btn.textContent = 'Suppression…';
-      try {
-        await deleteRoadbookApi(roadbook.id);
-      } catch (error) {
-        msgEl.textContent = error.data?.detail || error.message || 'Erreur lors de la suppression.';
-        btn.disabled = false;
-        btn.textContent = 'Supprimer';
-        this.saving = false;
-        return;
-      }
-      this.saving = false;
-      this.message = `Roadbook « ${roadbook.nom_course || '—'} » supprimé.`;
-      modal.close();
-      await this.initialize();
-      this._renderContent();
-    });
-  }
-
-  _roadbookFormHtml(roadbook = null) {
-    const r = roadbook || {};
-    const meta = r.metadata_json || {};
-    const segCount = r.segments ? r.segments.length : 0;
-    const cpCount = r.checkpoints ? r.checkpoints.length : 0;
-    const stCount = r.strategies ? r.strategies.length : 0;
-    const targetHtml = r.objectif_chrono || '';
-    const segHtml = segCount > 0 ? `<p>${segCount} segments${targetHtml ? ' · ' + targetHtml : ''}</p>` : '';
-    const cpHtml = cpCount > 0 ? `<p>${cpCount} checkpoints</p>` : '';
-    const stHtml = stCount > 0 ? `<p>${stCount} stratégies</p>` : '';
-    const esc = (v) => this._esc(v ?? '');
-    const sel = (actual, expected) => (actual === expected ? 'selected' : '');
-    return `
-      <form id="roadbook-modal-form" data-roadbook-modal-form>
-        <div class="form-row">
-          <label><span>Nom course</span><input class="form-control" name="nom_course" maxlength="200" placeholder="Course de montagne" required value="${esc(r.nom_course || '')}"></label>
-          <label><span>Goal ID</span><input class="form-control" name="goal_id" type="number" min="1" value="${esc(r.goal_id || '')}"></label>
-        </div>
-        <div class="form-row">
-          <label><span>Distance totale (km)</span><input class="form-control" name="distance_totale_km" type="number" min="0" step="0.1" placeholder="42.195" value="${esc(r.distance_totale_km != null ? r.distance_totale_km : '')}"></label>
-          <label><span>D+ totaux (m)</span><input class="form-control" name="dplus_totaux_m" type="number" min="0" step="1" placeholder="1500" value="${esc(r.dplus_totaux_m != null ? String(r.dplus_totaux_m) : '')}"></label>
-        </div>
-        <div class="form-row">
-          <label><span>D- totaux (m)</span><input class="form-control" name="dminus_totaux_m" type="number" min="0" step="1" placeholder="500" value="${esc(r.dminus_totaux_m != null ? String(r.dminus_totaux_m) : '')}"></label>
-          <label><span>Objectif chrono</span><input class="form-control" name="objectif_chrono" placeholder="4h30" value="${esc(targetHtml)}"></label>
-        </div>
-        <div class="form-row">
-          <label><span>Stratégie principale</span><input class="form-control" name="strategie_principale" placeholder="prudente" value="${esc(r.strategie_principale || '')}"></label>
-          <label><span>Stratégie secondaire</span><input class="form-control" name="strategie_secondaire" placeholder="ambitieuse" value="${esc(r.strategie_secondaire || '')}"></label>
-        </div>
-        <div class="form-row">
-          <label><span>Date heure départ</span><input class="form-control" name="date_heure_depart" type="datetime-local" value="${esc(r.date_heure_depart ? new Date(r.date_heure_depart).toISOString().slice(0, 16) : '')}"></label>
-        </div>
-        <div class="form-row">
-          <label><span>Segments (${segCount})</span>${segHtml}</div>
-          <div><label><span>Checkpoints (${cpCount})</span>${cpHtml}</label></div>
-          <div><label><span>Stratégies (${stCount})</span>${stHtml}</label></div>
-        </div>
-        <input type="hidden" name="id" value="${esc(r.id || '')}">
-        <div class="form-actions">
-          <span data-roadbook-modal-message role="status" style="font-size:13px;color:#b91c1c;"></span>
-        </div>
-      </form>`;
-  }
-
-  _bindRoadbookModalForm(modal, roadbook = null) {
-    const form = modal.element.querySelector('#roadbook-modal-form');
-    if (!form) return;
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      if (this.saving) return;
-      const payload = this._roadbookPayload(form, roadbook);
-      if (!payload.nom_course) return;
-      this.saving = true;
-      const msgEl = form.querySelector('[data-roadbook-modal-message]');
-      const submitBtn = modal.element.querySelector('[data-roadbook-submit]');
-      if (msgEl) msgEl.textContent = '';
-      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Enregistrement…'; }
-      try {
-        if (roadbook) {
-          await updateRoadbookApi(roadbook.id, payload);
-          this.message = `Roadbook mis à jour pour la saison ${payload.season_year || this.year}.`;
-        } else {
-          await createRoadbookApi(payload);
-          this.message = `Roadbook créé pour la saison ${payload.season_year || this.year}.`;
-        }
-        modal.close();
-      } catch (error) {
-        if (msgEl) msgEl.textContent = error.data?.detail || error.message || 'Erreur lors de l’enregistrement.';
-        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = roadbook ? 'Enregistrer' : 'Créer le roadbook'; }
-        this.saving = false;
-        return;
-      }
-      this.saving = false;
-      await this.initialize();
-      this._renderContent();
-    });
-  }
-
-  _roadbookPayload(form, roadbook = null) {
-    const data = Object.fromEntries(new FormData(form).entries());
-    return {
-      nom_course: (data.nom_course || '').trim(),
-      goal_id: data.goal_id ? Number(data.goal_id) : null,
-      distance_totale_km: data.distance_totale_km ? Number(data.distance_totale_km) : null,
-      dplus_totaux_m: data.dplus_totaux_m ? Number(data.dplus_totaux_m) : null,
-      dminus_totaux_m: data.dminus_totaux_m ? Number(data.dminus_totaux_m) : null,
-      date_heure_depart: data.date_heure_depart || null,
-      objectif_chrono: data.objectif_chrono || null,
-      strategie_principale: data.strategie_principale || null,
-      strategie_secondaire: data.strategie_secondaire || null,
-      season_year: Number(data.season_year) || this.year,
-      metadata_json: { ...(roadbook ? (roadbook.metadata_json || {}) : {}), created_from: 'sport-goals-page' },
-    };
-  }
-
-  _roadbookById(id) {
-    return this.roadbooks.find(r => Number(r.id) === Number(id)) || null;
-  }
-
-  _roadbookDeleteSummary(roadbook) {
-    const target = roadbook.objectif_chrono ? `${roadbook.objectif_chrono}` : '—';
-    return `<strong>${this._esc(roadbook.nom_course || '—')}</strong><br>Checkpoints: ${roadbook.checkpoints ? roadbook.checkpoints.length : 0} · Segments: ${roadbook.segments ? roadbook.segments.length : 0} · Stratégies: ${roadbook.strategies ? roadbook.strategies.length : 0} · Cible: ${this._esc(target)}`;
-  }
-
   _goalFormHtml(goal = null) {
     const g = goal || {};
     const meta = g.metadata_json || {};
@@ -591,6 +296,58 @@ export class SportGoalsPage {
           <span data-goal-modal-message role="status" style="font-size:13px;color:#b91c1c;"></span>
         </div>
       </form>`;
+  }
+
+  _openStrategyModal(goalId) {
+    this.message = null;
+    const goal = this._goalById(goalId);
+    if (!goal) {
+      this.message = 'Impossible de retrouver cet objectif. Recharge la page et réessaie.';
+      this._renderContent();
+      return;
+    }
+    const strategy = String((goal.metadata_json || {}).race_strategy || '');
+    const modal = openModal({
+      title: `Stratégie · ${goal.name}`,
+      content: `
+        <form id="goal-strategy-form">
+          <p style="margin:0 0 12px;color:#475569;font-size:14px;">Consulte et mets à jour la stratégie associée à cet objectif.</p>
+          <label for="goal-strategy-text">Stratégie de course / notes</label>
+          <textarea id="goal-strategy-text" class="form-control" name="race_strategy" rows="6" maxlength="2000" placeholder="Départ prudent, gestion des montées, ravitaillement…">${this._esc(strategy)}</textarea>
+          <p style="margin:6px 0 0;color:#64748b;font-size:12px;">Laisser le champ vide efface la stratégie enregistrée.</p>
+          <div data-strategy-message role="alert" style="min-height:1.25em;margin-top:8px;font-size:13px;color:#b91c1c;"></div>
+        </form>`,
+      footer: `
+        <button type="button" class="btn btn-secondary" data-modal-close>Fermer</button>
+        <button type="submit" form="goal-strategy-form" class="btn btn-primary" data-strategy-submit>Enregistrer</button>`,
+      size: 'md',
+    });
+    const form = modal.element.querySelector('#goal-strategy-form');
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (this.saving) return;
+      const message = form.querySelector('[data-strategy-message]');
+      const submit = modal.element.querySelector('[data-strategy-submit]');
+      const raceStrategy = String(new FormData(form).get('race_strategy') || '').trim();
+      const metadata = { ...(goal.metadata_json || {}), race_strategy: raceStrategy };
+      this.saving = true;
+      message.textContent = '';
+      submit.disabled = true;
+      submit.textContent = 'Enregistrement…';
+      try {
+        await updateSportGoal(goal.id, { metadata_json: metadata });
+        this.message = raceStrategy ? 'Stratégie enregistrée.' : 'Stratégie effacée.';
+        modal.close();
+        await this.initialize();
+        this._renderContent();
+      } catch (error) {
+        message.textContent = error.data?.detail || error.message || 'Erreur lors de l’enregistrement de la stratégie.';
+        submit.disabled = false;
+        submit.textContent = 'Enregistrer';
+      } finally {
+        this.saving = false;
+      }
+    });
   }
 
   _bindModalForm(modal, goal) {
@@ -710,6 +467,7 @@ export class SportGoalsPage {
             </label>
           </div>
           <div style="margin-top:10px;display:flex;gap:8px;">
+            <button type="button" class="btn btn-secondary" data-goal-strategy="${goal.id}">Stratégie</button>
             <button type="button" class="btn btn-secondary" data-goal-edit="${goal.id}">Modifier</button>
             <button type="button" class="btn btn-danger" data-goal-delete="${goal.id}">Supprimer</button>
           </div>

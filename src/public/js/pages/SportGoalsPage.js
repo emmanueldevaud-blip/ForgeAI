@@ -78,7 +78,6 @@ export class SportGoalsPage {
         <div class="page-header-left">
           <span class="sport-kicker">FORGEAI SPORT · SAISON ${this.year}</span>
           <h1>Objectifs ${this.year}</h1>
-          <p class="page-subtitle">Saison trail/ultra : courses A/B/C, progression annuelle, comparaison prévu/réalisé Garmin et risques. Un changement d'objectif peut déclencher l'adaptation du plan.</p>
         </div>
         <div class="page-header-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" data-goal-new>Nouveau objectif</button>

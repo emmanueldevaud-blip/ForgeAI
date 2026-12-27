@@ -1,6 +1,5 @@
-import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal } from '../services/sportApi.js?v=28';
+import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi } from '../services/sportApi.js?v=28';
 import { openModal } from '../components/Modal.js';
-import { createRoadbookApi, deleteRoadbookApi, getRoadbookApi, listCheckpointsApi, createCheckpointApi, updateRoadbookApi } from '../services/sportApi.js?v=28';
 
 const GOAL_TYPES = [
   { value: 'race', label: 'Course trail/ultra', unit: 'km' },

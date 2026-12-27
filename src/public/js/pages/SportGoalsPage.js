@@ -18,7 +18,7 @@ export class SportGoalsPage {
     this.element = null;
     this.goals = [];
     this.season = null;
-    this.year = 2027;
+    this.year = new Date().getFullYear() + 1;
     this.error = null;
     this.message = null;
     this.saving = false;
@@ -50,6 +50,7 @@ export class SportGoalsPage {
     const goals = season.goals || this.goals.map(g => ({...g, recent_28d: {}}));
     const realized = season.realized || {};
     const projected = season.projected || {};
+    const recent28 = season.recent_28d || {};
     const risks = season.risks || [];
     this.element.innerHTML = `
       <div class="page-header sport-dashboard-header">
@@ -60,17 +61,16 @@ export class SportGoalsPage {
         </div>
         <div class="page-header-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" data-goal-new>Nouveau</button>
-          <button type="button" class="btn btn-secondary" data-goal-edit>Modifier</button>
-          <button type="button" class="btn btn-danger" data-goal-delete>Supprimer</button>
-          <label style="font-size:13px;">Saison <input data-season-year type="number" min="2024" max="2100" value="${this.year}" class="form-control" style="width:100px;display:inline-block;"></label>
+          <label style="font-size:13px;">Saison <select data-season-year class="form-control" style="width:110px;display:inline-block;">${this._seasonList().map(y => `<option value="${y}" ${y === this.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
         </div>
       </div>
       ${this.error ? '<div class="card" role="alert"><div class="card-body">Impossible de charger les objectifs.</div></div>' : ''}
       ${this.message ? `<div class="card sport-card" style="margin-bottom:16px;" role="status"><div class="card-body" data-goal-message style="font-size:14px;">${this._esc(this.message)}</div></div>` : ''}
 
       <div class="sport-dashboard-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px;">
-        ${this._stat('Volume réalisé', `${realized.distance_km ?? 0} km`, `Projection année: ${projected.distance_km ?? 'n/d'} km`)}
-        ${this._stat('D+ réalisé', `${realized.dplus_m ?? 0} m`, `Projection année: ${projected.dplus_m ?? 'n/d'} m`)}
+        ${this._stat(`Volume réalisé ${this.year}`, `${realized.distance_km ?? 0} km`, `Projection année: ${projected.distance_km != null ? projected.distance_km + ' km' : 'n/d'}${projected.basis === 'recent_28d' ? ' (base : 28 derniers jours)' : ''}`)}
+        ${this._stat('28 derniers jours', `${recent28.distance_km ?? 0} km`, `D+ ${recent28.dplus_m ?? 0} m · ${recent28.duration_hours ?? 0} h · ${recent28.activities_count ?? 0} activités · ${recent28.active_days ?? 0} jours actifs`)}
+        ${this._stat(`D+ réalisé ${this.year}`, `${realized.dplus_m ?? 0} m`, `Projection année: ${projected.dplus_m != null ? projected.dplus_m + ' m' : 'n/d'}${projected.basis === 'recent_28d' ? ' (base : 28 derniers jours)' : ''}`)}
         ${this._stat('Temps / charge', `${realized.duration_hours ?? 0} h`, `${realized.activities_count ?? 0} activités · ${realized.active_days ?? 0} jours actifs`)}
         ${this._stat('Risques', (risks[0]?.level || 'ok').toUpperCase(), risks.slice(0,2).map(r => this._esc(r.message)).join(' · ') || 'Aucun risque détecté')}
       </div>
@@ -78,7 +78,7 @@ export class SportGoalsPage {
       <div class="card sport-card" style="margin-bottom:16px;">
         <div class="card-header"><div><span class="sport-eyebrow">GESTION DES OBJECTIFS</span><h2>Créer, modifier ou supprimer un objectif</h2></div></div>
         <div class="card-body">
-          <p style="margin:0;font-size:14px;color:#475569;">Utilise les boutons <strong>Nouveau</strong>, <strong>Modifier</strong> et <strong>Supprimer</strong> en haut de la page : chaque action s'ouvre dans une fenêtre dédiée. Les changements peuvent réévaluer le plan d'entraînement actif.</p>
+          <p style="margin:0;font-size:14px;color:#475569;">Crée un objectif avec le bouton <strong>Nouveau</strong> en haut de la page, puis gère chaque objectif avec les boutons <strong>Modifier</strong> et <strong>Supprimer</strong> sur sa carte. Les changements peuvent réévaluer le plan d'entraînement actif.</p>
         </div>
       </div>
 
@@ -93,7 +93,7 @@ export class SportGoalsPage {
       <div class="sport-dashboard-grid sport-dashboard-grid--main">
         ${goals.length
           ? goals.map(goal => this._goalCard(goal)).join('')
-          : `<div class="card sport-card"><div class="card-body">${this._empty('Aucun objectif', 'Crée tes courses A/B/C pour la saison 2027 avec le bouton « Nouveau ».')}</div></div>`}
+          : `<div class="card sport-card"><div class="card-body">${this._empty('Aucun objectif', `Crée tes courses A/B/C pour la saison ${this.year} avec le bouton « Nouveau ».`)}</div></div>`}
       </div>
     `;
     this._bindEvents();
@@ -101,17 +101,21 @@ export class SportGoalsPage {
 
   _bindEvents() {
     const yearInput = this.element.querySelector('[data-season-year]');
-    if (yearInput) yearInput.addEventListener('change', async () => { this.year = Number(yearInput.value || 2027); await this.initialize(); this._renderContent(); });
+    if (yearInput) yearInput.addEventListener('change', async () => { this.year = Number(yearInput.value) || this.year; await this.initialize(); this._renderContent(); });
 
     this.element.querySelector('[data-goal-new]')?.addEventListener('click', () => this._openNewModal());
-    this.element.querySelector('[data-goal-edit]')?.addEventListener('click', () => this._openEditModal());
-    this.element.querySelector('[data-goal-delete]')?.addEventListener('click', () => this._openDeleteModal());
+    this.element.querySelectorAll('[data-goal-edit]').forEach(btn => {
+      btn.addEventListener('click', () => this._openEditModal(Number(btn.getAttribute('data-goal-edit'))));
+    });
+    this.element.querySelectorAll('[data-goal-delete]').forEach(btn => {
+      btn.addEventListener('click', () => this._openDeleteModal(Number(btn.getAttribute('data-goal-delete'))));
+    });
 
     this.element.querySelectorAll('[data-goal-status]').forEach(select => {
       select.addEventListener('change', async () => {
         const id = Number(select.getAttribute('data-goal-status'));
         try {
-          await updateSportGoal(id, { status: select.value, season_year: this.year });
+          await updateSportGoal(id, { status: select.value });
           this.message = 'Objectif mis à jour. Le plan a été réévalué si nécessaire.';
           await this.initialize(); this._renderContent();
         } catch (e) { this.message = e.data?.detail || e.message; this._renderContent(); }
@@ -134,7 +138,7 @@ export class SportGoalsPage {
     this._bindModalForm(modal, null);
   }
 
-  _openEditModal() {
+  _openEditModal(goalId = null) {
     this.message = null;
     const goals = this._editableGoals();
     if (!goals.length) {
@@ -146,12 +150,13 @@ export class SportGoalsPage {
       });
       return;
     }
+    const initial = this._goalById(goalId) || goals[0];
     const modal = openModal({
       title: 'Modifier un objectif',
       content: `
         <label style="display:block;margin-bottom:12px;"><span>Objectif</span>
           <select class="form-control" data-goal-select>
-            ${goals.map((g, i) => `<option value="${g.id}" ${i === 0 ? 'selected' : ''}>${this._esc(g.name)}${g.target_date ? ` · ${this._date(g.target_date)}` : ''}</option>`).join('')}
+            ${goals.map(g => `<option value="${g.id}" ${Number(g.id) === Number(initial.id) ? 'selected' : ''}>${this._esc(g.name)}${g.target_date ? ` · ${this._date(g.target_date)}` : ''}</option>`).join('')}
           </select>
         </label>
         <div data-goal-form-slot></div>`,
@@ -166,14 +171,14 @@ export class SportGoalsPage {
       slot.innerHTML = this._goalFormHtml(goal);
       this._bindModalForm(modal, goal);
     };
-    bind(goals[0]);
+    bind(initial);
     select.addEventListener('change', () => {
       const goal = this._goalById(select.value);
       if (goal) bind(goal);
     });
   }
 
-  _openDeleteModal() {
+  _openDeleteModal(goalId = null) {
     this.message = null;
     const goals = this._editableGoals();
     if (!goals.length) {
@@ -185,15 +190,16 @@ export class SportGoalsPage {
       });
       return;
     }
+    const initial = this._goalById(goalId) || goals[0];
     const modal = openModal({
       title: 'Supprimer un objectif',
       content: `
         <label style="display:block;margin-bottom:12px;"><span>Objectif à supprimer</span>
           <select class="form-control" data-goal-select>
-            ${goals.map((g, i) => `<option value="${g.id}" ${i === 0 ? 'selected' : ''}>${this._esc(g.name)}${g.target_date ? ` · ${this._date(g.target_date)}` : ''}</option>`).join('')}
+            ${goals.map(g => `<option value="${g.id}" ${Number(g.id) === Number(initial.id) ? 'selected' : ''}>${this._esc(g.name)}${g.target_date ? ` · ${this._date(g.target_date)}` : ''}</option>`).join('')}
           </select>
         </label>
-        <div class="card" style="margin:0 0 10px;"><div class="card-body" data-delete-summary style="font-size:13px;">${this._deleteSummary(goals[0])}</div></div>
+        <div class="card" style="margin:0 0 10px;"><div class="card-body" data-delete-summary style="font-size:13px;">${this._deleteSummary(initial)}</div></div>
         <p style="font-size:13px;color:#b91c1c;margin:0;">Action définitive : l’objectif sera retiré de la saison. Les séances du plan ne sont pas supprimées.</p>
         <span data-delete-message role="status" style="display:block;margin-top:8px;font-size:13px;color:#b91c1c;"></span>`,
       footer: `
@@ -252,6 +258,7 @@ export class SportGoalsPage {
           </select></label>
         </div>
         <div class="form-row">
+          <label><span>Saison</span><select class="form-control" name="season_year">${this._seasonList().map(y => `<option value="${y}" ${Number((goal && goal.season_year) || this.year) === y ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
           <label><span>Date cible / course</span><input class="form-control" name="target_date" type="date" value="${esc(dateVal)}"></label>
           <label><span>Type course</span><select class="form-control" name="race_type">
             <option value="ultra" ${sel(g.race_type || 'ultra', 'ultra')}>Ultra-trail</option>
@@ -297,10 +304,15 @@ export class SportGoalsPage {
       try {
         if (goal) {
           await updateSportGoal(goal.id, payload);
-          this.message = 'Objectif mis à jour. Le plan a été réévalué si nécessaire.';
+          this.message = `Objectif mis à jour (saison ${payload.season_year}). Le plan a été réévalué si nécessaire.`;
         } else {
           await createSportGoal(payload);
-          this.message = 'Objectif créé. Si un plan actif existe, il sera réévalué.';
+          this.message = `Objectif créé pour la saison ${payload.season_year}. Si un plan actif existe, il sera réévalué.`;
+        }
+        // suit la saison de l'objectif : créer/éditer pour une autre saison
+        // bascule la page sur cette saison pour afficher l'objectif
+        if (Number(payload.season_year) && Number(payload.season_year) !== this.year) {
+          this.year = Number(payload.season_year);
         }
         modal.close();
       } catch (error) {
@@ -331,7 +343,7 @@ export class SportGoalsPage {
       elevation_loss_m: data.elevation_loss_m ? Number(data.elevation_loss_m) : null,
       target_duration_seconds: targetSeconds,
       objective_kind: data.objective_kind || null,
-      season_year: this.year,
+      season_year: Number(data.season_year) || this.year,
       status: data.status || 'active',
       metadata_json: { ...(goal ? (goal.metadata_json || {}) : {}), race_strategy: (data.race_strategy || '').trim() },
     };
@@ -341,6 +353,21 @@ export class SportGoalsPage {
     const target = [goal.distance_km ? `${goal.distance_km} km` : null, goal.elevation_gain_m ? `D+ ${goal.elevation_gain_m} m` : null].filter(Boolean).join(' · ')
       || (goal.target_value != null ? `${goal.target_value} ${goal.unit || ''}` : '—');
     return `<strong>${this._esc(goal.name)}</strong><br>Date : ${goal.target_date ? this._esc(this._date(goal.target_date)) : '—'} · Cible : ${this._esc(target)} · Statut : ${this._esc(goal.status || '—')}`;
+  }
+
+  _seasonList() {
+    // Saisons proposées : année courante +2, saison de la page, et toutes les
+    // saisons portées par des objectifs existants (GET /goals renvoie tout).
+    const nowYear = new Date().getFullYear();
+    const set = new Set([nowYear, nowYear + 1, nowYear + 2, this.year]);
+    for (const g of (Array.isArray(this.goals) ? this.goals : [])) {
+      const sy = Number(g.season_year);
+      if (sy) set.add(sy);
+      const ty = g.target_date ? Number(String(g.target_date).slice(0, 4)) : 0;
+      if (ty) set.add(ty);
+    }
+    if (this.season && this.season.season_year) set.add(Number(this.season.season_year));
+    return [...set].filter(y => y >= 2020 && y <= 2100).sort((a, b) => a - b);
   }
 
   _editableGoals() {
@@ -376,6 +403,10 @@ export class SportGoalsPage {
                 ${STATUSES.map(s => `<option value="${s}" ${goal.status===s?'selected':''}>${STATUS_LABELS[s]}</option>`).join('')}
               </select>
             </label>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:8px;">
+            <button type="button" class="btn btn-secondary" data-goal-edit="${goal.id}">Modifier</button>
+            <button type="button" class="btn btn-danger" data-goal-delete="${goal.id}">Supprimer</button>
           </div>
         </div>
       </article>`;

@@ -62,6 +62,51 @@ async def test_season_goals_and_plan_generation(client, admin_headers):
     assert "realized" in body
     assert "projected" in body
 
+    # Le réalisé récent doit refléter les 28 derniers jours MÊME si la saison
+    # 2027 n'a pas encore commencé (activités seedées en décembre 2026).
+    # Régression du bug « pas couru dans les 28 jours » alors que c'est faux.
+    utpma = next(g for g in body["goals"] if g["name"] == "UTPMA 2027")
+    recent = utpma["recent_28d"]
+    assert recent["activities"] == 8, recent
+    assert recent["distance_km"] == 79.2, recent
+    assert recent["dplus_m"] == 1800, recent
+    # pas de faux risque « D+ récent insuffisant » avec un vrai volume récent
+    assert not any("insuffisant" in r for r in utpma["reasons"]), utpma["reasons"]
+    # saison non commencée : projection fondée sur le rythme récent, pas sur 0
+    assert body["realized"]["activities_count"] == 0
+    assert body["projected"]["basis"] == "recent_28d"
+    assert body["projected"]["distance_km"] > 0
+    # agrégat 28 j de la saison (nouvelle carte « 28 derniers jours »)
+    assert body["recent_28d"]["activities_count"] == 8
+    assert body["recent_28d"]["distance_km"] == 79.2
+    assert body["recent_28d"]["dplus_m"] == 1800
+
+
+@pytest.mark.asyncio
+async def test_any_season_not_locked_to_2027(client, admin_headers):
+    """La page/saison ne doit pas être verrouillée sur 2027 : toute saison
+    2020-2100 est supportée côté API (liste, synthèse de saison, création)."""
+    created = await client.post(
+        "/sport/goals",
+        json={"name": "Objectif automne 2026", "goal_type": "race", "priority": "B",
+              "race_type": "trail", "distance_km": 30, "target_date": "2026-12-31",
+              "season_year": 2026, "status": "active"},
+        headers=admin_headers,
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["season_year"] == 2026
+
+    s2026 = await client.get("/sport/goals/season?year=2026", headers=admin_headers)
+    assert s2026.status_code == 200
+    assert any(g["name"] == "Objectif automne 2026" for g in s2026.json()["goals"])
+
+    s2027 = await client.get("/sport/goals/season?year=2027", headers=admin_headers)
+    assert s2027.status_code == 200
+    assert all(g["name"] != "Objectif automne 2026" for g in s2027.json()["goals"])
+
+    listing = await client.get("/sport/goals", headers=admin_headers)
+    assert any(g["name"] == "Objectif automne 2026" for g in listing.json())
+
     gen = await client.post("/sport/training-plan/generate", json={
         "season_year": 2027,
         "availability_hours_min": 6,

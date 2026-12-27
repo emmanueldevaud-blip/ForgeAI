@@ -203,27 +203,59 @@ class SportPlanningService:
             "activities_count": len(activities),
             "active_days": len({a.started_at.date() for a in activities if a.started_at}),
         }
+        # Activités des 28 derniers jours : fenêtre glissante indépendante de la
+        # saison. Sans elle, en décembre 2026 la fenêtre 28 j tombe dans 2026
+        # alors que activities ne contient que 2027 → le réalisé récent est
+        # toujours vide (« pas couru dans les 28 jours » alors que c'est faux).
+        recent_start = today - timedelta(days=28)
+        recent_stmt = select(SportActivity).where(
+            SportActivity.athlete_id == athlete.id,
+            SportActivity.started_at >= datetime.combine(recent_start, datetime.min.time(), tzinfo=timezone.utc),
+        )
+        recent_activities = list((await self.db.execute(recent_stmt)).scalars().all())
+        recent_summary = {
+            "distance_km": round(sum((a.distance_m or 0) for a in recent_activities) / 1000.0, 2),
+            "dplus_m": round(sum((a.elevation_gain_m or 0) for a in recent_activities), 0),
+            "duration_hours": round(sum((a.duration_seconds or 0) for a in recent_activities) / 3600.0, 2),
+            "activities_count": len(recent_activities),
+            "active_days": len({a.started_at.date() for a in recent_activities if a.started_at}),
+            "window_days": 28,
+        }
         # Charge/récupération (si dispo)
         recovery = await self.sport.recovery_context()
         health = await self.sport.health(28)
-        # Projection simple basée sur la moyenne hebdo réelle depuis début d'année (ou 28j)
-        weeks_elapsed = max(1, min(52, ((min(today, year_end) - year_start).days + 1) / 7.0))
-        projected = {
-            "distance_km": round(realized["distance_km"] / weeks_elapsed * 52, 1),
-            "dplus_m": round(realized["dplus_m"] / weeks_elapsed * 52, 0),
-            "duration_hours": round(realized["duration_hours"] / weeks_elapsed * 52, 1),
-        }
+        # Projection annuelle : extrapolation YTD si la saison est commencée et
+        # des activités existent ; sinon rythme des 28 derniers jours (base
+        # explicitée dans "basis" pour ne pas présenter un 0 comme une vérité).
+        if realized["activities_count"] > 0:
+            weeks_elapsed = max(1, min(52, ((min(today, year_end) - year_start).days + 1) / 7.0))
+            projected = {
+                "distance_km": round(realized["distance_km"] / weeks_elapsed * 52, 1),
+                "dplus_m": round(realized["dplus_m"] / weeks_elapsed * 52, 0),
+                "duration_hours": round(realized["duration_hours"] / weeks_elapsed * 52, 1),
+                "basis": "year_to_date",
+            }
+        elif recent_activities:
+            projected = {
+                "distance_km": round(sum((a.distance_m or 0) for a in recent_activities) / 1000.0 / 28 * 365, 1),
+                "dplus_m": round(sum((a.elevation_gain_m or 0) for a in recent_activities) / 28 * 365, 0),
+                "duration_hours": round(sum((a.duration_seconds or 0) for a in recent_activities) / 3600.0 / 28 * 365, 1),
+                "basis": "recent_28d",
+            }
+        else:
+            projected = {"distance_km": None, "dplus_m": None, "duration_hours": None, "basis": "none"}
         # Cibles saison : somme des objectifs distance/d+ si présents + baseline
         target_distance = sum(float(g.distance_km) for g in goals if g.distance_km)
         target_dplus = sum(float(g.elevation_gain_m) for g in goals if g.elevation_gain_m)
         goal_rows = []
         for g in goals:
-            goal_rows.append(await self._goal_progress_row(g, activities, today))
+            goal_rows.append(await self._goal_progress_row(g, recent_activities, today))
         return {
             "season_year": season_year,
             "today": _iso(today),
             "goals": goal_rows,
             "realized": realized,
+            "recent_28d": recent_summary,
             "projected": projected,
             "targets": {
                 "distance_km": round(target_distance, 1) if target_distance else None,
@@ -241,11 +273,11 @@ class SportPlanningService:
             "risks": self._season_risks(goal_rows, realized, recovery),
         }
 
-    async def _goal_progress_row(self, goal: SportGoal, year_activities: list[SportActivity], today: date) -> dict[str, Any]:
+    async def _goal_progress_row(self, goal: SportGoal, recent_activities: list[SportActivity], today: date) -> dict[str, Any]:
         days_remaining = (goal.target_date - today).days if goal.target_date else None
-        # réalisé récent 28j
-        recent_start = today - timedelta(days=28)
-        recent = [a for a in year_activities if a.started_at and a.started_at.date() >= recent_start]
+        # réalisé récent 28j : activities reçues déjà bornées à 28 jours par
+        # season_summary (fenêtre glissante, indépendante de l'année de saison)
+        recent = [a for a in recent_activities if a.started_at]
         recent_km = round(sum((a.distance_m or 0) for a in recent) / 1000.0, 2)
         recent_dplus = round(sum((a.elevation_gain_m or 0) for a in recent), 0)
         recent_hours = round(sum((a.duration_seconds or 0) for a in recent) / 3600.0, 2)

@@ -102,6 +102,38 @@ export async function deleteSportGoal(goalId) {
   return sportApi.delete(`/goals/${encodeURIComponent(goalId)}`);
 }
 
+// ---------------------------------------------------------------------------
+// Roadbook (ForgeAI Sport 2027)
+// ---------------------------------------------------------------------------
+
+export async function listRoadbooks() {
+  return sportApi.get('/roadbooks');
+}
+
+export async function createRoadbook(data) {
+  return sportApi.post('/roadbooks', data);
+}
+
+export async function getRoadbook(id) {
+  return sportApi.get(`/roadbooks/${encodeURIComponent(id)}`);
+}
+
+export async function updateRoadbook(id, data) {
+  return sportApi.patch(`/roadbooks/${encodeURIComponent(id)}`, data);
+}
+
+export async function deleteRoadbook(id) {
+  return sportApi.delete(`/roadbooks/${encodeURIComponent(id)}`);
+}
+
+export async function createCheckpoint(roadbookId, data) {
+  return sportApi.post(`/roadbooks/${encodeURIComponent(roadbookId)}/checkpoints`, data);
+}
+
+export async function listCheckpoints(roadbookId) {
+  return sportApi.get(`/roadbooks/${encodeURIComponent(roadbookId)}/checkpoints`);
+}
+
 export async function getInstagramAuthUrl() {
   return sportApi.get('/publications/meta/auth');
 }

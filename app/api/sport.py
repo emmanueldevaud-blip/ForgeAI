@@ -33,6 +33,20 @@ from app.schemas.sport import (
     SportPlanAdaptRequest,
     SportSessionLockRequest,
     SportWeekLockRequest,
+    RoadbookResponse,
+    RoadbookCreate,
+    RoadbookDetailResponse,
+    RoadbookUpdate,
+    CheckpointCreate,
+    CheckpointResponse,
+    SegmentCreate,
+    SegmentResponse,
+    NutritionProductCreate,
+    NutritionProductResponse,
+    NutritionSegmentCreate,
+    NutritionSegmentResponse,
+    RaceStrategyCreate,
+    RaceStrategyResponse,
 )
 from app.services.garmin import GarminServiceError, SportGarminConnectService
 from app.services.notifications.config_store import generate_and_save, save_vapid, vapid_status
@@ -419,6 +433,274 @@ def _garmin_response(connection) -> GarminConnectionResponse:
         last_error=connection.last_error,
         initial_sync_days=connection.initial_sync_days,
     )
+
+
+# ---------------------------------------------------------------------------
+# --- Roadbook / Race planning endpoints (ForgeAI Sport 2027)
+# ---------------------------------------------------------------------------
+
+@router.post("/roadbooks", response_model=RoadbookResponse, status_code=201)
+async def create_roadbook(
+    data: RoadbookCreate,
+    planning: SportPlanningService = Depends(get_sport_planning_write_service),
+):
+    """Créer un dossier de course à partir d'un objectif existant."""
+    athlete = await planning.get_or_create_athlete()
+    # Vérifier que l'objectif existe et appartient à l'athlète
+    goal = await planning.db.get(SportGoal, data.goal_id)
+    if not goal or goal.athlete_id != athlete.id:
+        raise HTTPException(status_code=404, detail="Objectif non trouvé")
+    # Vérifier s'il en existe déjà un
+    existing = await planning.db.execute(
+        select(Roadbook).where(Roadbook.goal_id == data.goal_id)
+    )
+    if existing.scalar():
+        raise HTTPException(status_code=400, detail="Un roadbook existe déjà pour cet objectif")
+    roadbook = Roadbook(
+        athlete_id=athlete.id,
+        goal_id=goal.id,
+        nom_course=data.nom_course or goal.name,
+        distance_totale_km=data.distance_totale_km or goal.distance_km,
+        dplus_totaux_m=data.dplus_totaux_m or goal.elevation_gain_m,
+        dminus_totaux_m=data.dminus_totaux_m or goal.elevation_loss_m,
+        date_heure_depart=data.date_heure_depart,
+        objectif_chrono=data.objectif_chrono,
+        strategie_principale=data.strategie_principale,
+        strategie_secondaire=data.strategie_secondaire,
+    )
+    planning.db.add(roadbook)
+    await planning.db.flush()
+    # Recalculer segments, nutrition, stratégies si des checkpoints fournis
+    if data.checkpoints:
+        from app.models.sport import Checkpoint, Segment, NutritionProduct, NutritionSegment, RaceStrategy
+        # Ordre des checkpoints par km
+        checkpoints_sorted = sorted(data.checkpoints, key=lambda c: c.km_cumule or 0)
+        for idx, cp_data in enumerate(checkpoints_sorted):
+            cp = Checkpoint(
+                roadbook_id=roadbook.id,
+                nom=cp_data.nom,
+                km_cumule=cp_data.km_cumule,
+                km_depuis_precedent=cp_data.km_depuis_precedent,
+                dplus_depuis_precedent=cp_data.dplus_depuis_precedent,
+                dminus_depuis_precedent=cp_data.dminus_depuis_precedent,
+                has_ravitaillement=cp_data.has_ravitaillement,
+                assistance_personnelle_autorisee=cp_data.assistance_personnelle_autorisee,
+                recuperer_sac_possible=cp_data.recuperer_sac_possible,
+                temps_arret_prevu_min=cp_data.temps_arret_prevu_min,
+                ord_idx=idx,
+            )
+            planning.db.add(cp)
+        # Créer segments entre checkpoints consécutifs
+        for i in range(len(checkpoints_sorted) - 1):
+            cp_amont = checkpoints_sorted[i]
+            cp_aval = checkpoints_sorted[i + 1]
+            # Calculer pente moyenne, allure, temps (simplifié pour l'instant)
+            segment = Segment(
+                roadbook_id=roadbook.id,
+                checkpoint_amont_id=cp.id if i == 0 else checkpoints_sorted[i - 1].id,
+                checkpoint_aval_id=cp.id,
+                pente_moyenne_positive=0.0,  # À calculer plus tard
+                pente_moyenne_negative=0.0,
+                allure_estimee_min_per_km=0.0,
+                duree_cours_min=0.0,
+                temps_arret_min=0.0,
+                duree_totale_min=0.0,
+                km_cumules=cp_aval.km_cumule or 0.0,
+                dplus_cumules=cp_aval.dplus_depuis_precedent or 0.0,
+                dminus_cumules=cp_aval.dminus_depuis_precedent or 0.0,
+            )
+            planning.db.add(segment)
+        # Stratégies par défaut
+        for strat_name in ["prudente", "ambitieuse"]:
+            strat = RaceStrategy(
+                roadbook_id=roadbook.id,
+                nom=strat_name,
+                description=f"Stratégie {strat_name}",
+            )
+            planning.db.add(strat)
+        # Nutrition segments (base vide, à affiner)
+        for seg in (await planning.db.execute(
+            select(Segment).where(Segment.roadbook_id == roadbook.id)
+        ).scalars()):
+            nut = NutritionSegment(segment_id=seg.id)
+            planning.db.add(nut)
+    await planning.db.flush()
+    return roadbook
+
+
+@router.get("/roadbooks", response_model=list[RoadbookResponse])
+async def list_roadbooks(
+    planning: SportPlanningService = Depends(get_sport_planning_write_service),
+):
+    """Lister tous les roadbooks de l'athlète."""
+    athlete = await planning.get_or_create_athlete()
+    result = await planning.db.execute(
+        select(Roadbook).where(Roadbook.athlete_id == athlete.id).order_by(Roadbook.created_at.desc())
+    )
+    return result.scalars().all()
+
+
+@router.get("/roadbooks/{roadbook_id}", response_model=RoadbookDetailResponse)
+async def get_roadbook(
+    roadbook_id: int,
+    planning: SportPlanningService = Depends(get_sport_planning_write_service),
+):
+    """Obtenir un roadbook complet avec ses segments, nutrition et stratégies."""
+    athlete = await planning.get_or_create_athlete()
+    roadbook = await planning.db.get(Roadbook, roadbook_id)
+    if not roadbook or roadbook.athlete_id != athlete.id:
+        raise HTTPException(status_code=404, detail="Roadbook non trouvé")
+    # Charger les relations
+    await planning.db.refresh(roadbook, ["checkpoints", "segments", "nutrition_segments", "strategies", "goal"])
+    return roadbook
+
+
+@router.patch("/roadbooks/{roadbook_id}")
+async def update_roadbook(
+    roadbook_id: int,
+    data: RoadbookUpdate,
+    planning: SportPlanningService = Depends(get_sport_planning_write_service),
+):
+    """Mettre à jour un roadbook."""
+    athlete = await planning.get_or_create_athlete()
+    roadbook = await planning.db.get(Roadbook, roadbook_id)
+    if not roadbook or roadbook.athlete_id != athlete.id:
+        raise HTTPException(status_code=404, detail="Roadbook non trouvé")
+    if data.nom_course is not None:
+        roadbook.nom_course = data.nom_course
+    if data.strategie_principale is not None:
+        roadbook.strategie_principale = data.strategie_principale
+    if data.strategie_secondaire is not None:
+        roadbook.strategie_secondaire = data.strategie_secondaire
+    if data.objectif_chrono is not None:
+        roadbook.objectif_chrono = data.objectif_chrono
+    await planning.db.flush()
+    return roadbook
+
+
+@router.delete("/roadbooks/{roadbook_id}", status_code=204)
+async def delete_roadbook(
+    roadbook_id: int,
+    planning: SportPlanningService = Depends(get_sport_planning_write_service),
+):
+    """Supprimer un roadbook."""
+    athlete = await planning.get_or_create_athlete()
+    roadbook = await planning.db.get(Roadbook, roadbook_id)
+    if not roadbook or roadbook.athlete_id != athlete.id:
+        raise HTTPException(status_code=404, detail="Roadbook non trouvé")
+    await planning.db.delete(roadbook)
+    await planning.db.flush()
+    return None
+
+
+# ---------------------------------------------------------------------------
+# --- Checkpoints endpoints
+# ---------------------------------------------------------------------------
+
+@router.post("/roadbooks/{roadbook_id}/checkpoints", response_model=list[CheckpointResponse], status_code=201)
+async def create_checkpoints(
+    roadbook_id: int,
+    checkpoints: list[CheckpointCreate],
+    planning: SportPlanningService = Depends(get_sport_planning_write_service),
+):
+    """Créer/modifier les points de passage d'un roadbook."""
+    athlete = await planning.get_or_create_athlete()
+    roadbook = await planning.db.get(Roadbook, roadbook_id)
+    if not roadbook or roadbook.athlete_id != athlete.id:
+        raise HTTPException(status_code=404, detail="Roadbook non trouvé")
+    # Supprimer les checkpoints existants
+    await planning.db.execute(
+        delete(Checkpoint).where(Checkpoint.roadbook_id == roadbook_id)
+    )
+    # Recréer dans l'ordre
+    for idx, cp_data in enumerate(sorted(checkpoints, key=lambda c: c.ord_idx or 0)):
+        cp = Checkpoint(
+            roadbook_id=roadbook.id,
+            nom=cp_data.nom,
+            km_cumule=cp_data.km_cumule,
+            km_depuis_precedent=cp_data.km_depuis_precedent,
+            dplus_depuis_precedent=cp_data.dplus_depuis_precedent,
+            dminus_depuis_precedent=cp_data.dminus_depuis_precedent,
+            has_ravitaillement=cp_data.has_ravitaillement,
+            assistance_personnelle_autorisee=cp_data.assistance_personnelle_autorisee,
+            recuperer_sac_possible=cp_data.recuperer_sac_possible,
+            temps_arret_prevu_min=cp_data.temps_arret_prevu_min,
+            ord_idx=idx,
+        )
+        planning.db.add(cp)
+    # Recréer segments
+    all_cps = await planning.db.execute(
+        select(Checkpoint).where(Checkpoint.roadbook_id == roadbook_id).order_by(Checkpoint.ord_idx)
+    )
+    checkpoints_sorted = all_cps.scalars().all()
+    for i in range(len(checkpoints_sorted) - 1):
+        cp_amont = checkpoints_sorted[i]
+        cp_aval = checkpoints_sorted[i + 1]
+        segment = Segment(
+            roadbook_id=roadbook.id,
+            checkpoint_amont_id=cp_amont.id,
+            checkpoint_aval_id=cp_aval.id,
+            pente_moyenne_positive=0.0,
+            pente_moyenne_negative=0.0,
+            allure_estimee_min_per_km=0.0,
+            duree_cours_min=0.0,
+            temps_arret_min=0.0,
+            duree_totale_min=0.0,
+            km_cumules=cp_aval.km_cumule or 0.0,
+            dplus_cumules=cp_aval.dplus_depuis_precedent or 0.0,
+            dminus_cumules=cp_aval.dminus_depuis_precedent or 0.0,
+        )
+        planning.db.add(segment)
+    # Recréer nutrition segments
+    for seg in (await planning.db.execute(
+        select(Segment).where(Segment.roadbook_id == roadbook_id)
+    ).scalars()):
+        # Supprimer ancienne nutrition segment
+        await planning.db.execute(
+            delete(NutritionSegment).where(NutritionSegment.segment_id == seg.id)
+        )
+        nut = NutritionSegment(segment_id=seg.id)
+        planning.db.add(nut)
+    # Recréer stratégies par défaut
+    for strat_name in ["prudente", "ambitieuse"]:
+        existing_strat = await planning.db.execute(
+            select(RaceStrategy).where(
+                RaceStrategy.roadbook_id == roadbook_id, RaceStrategy.nom == strat_name
+            )
+        )
+        if not existing_strat.scalar():
+            strat = RaceStrategy(
+                roadbook_id=roadbook.id,
+                nom=strat_name,
+                description=f"Stratégie {strat_name}",
+            )
+            planning.db.add(strat)
+    await planning.db.flush()
+    return all_cps.scalars().all()
+
+
+@router.get("/roadbooks/{roadbook_id}/checkpoints", response_model=list[CheckpointResponse])
+async def list_checkpoints(
+    roadbook_id: int,
+    planning: SportPlanningService = Depends(get_sport_planning_write_service),
+):
+    """Lister les checkpoints d'un roadbook."""
+    athlete = await planning.get_or_create_athlete()
+    roadbook = await planning.db.get(Roadbook, roadbook_id)
+    if not roadbook or roadbook.athlete_id != athlete.id:
+        raise HTTPException(status_code=404, detail="Roadbook non trouvé")
+    result = await planning.db.execute(
+        select(Checkpoint).where(Checkpoint.roadbook_id == roadbook_id).order_by(Checkpoint.ord_idx)
+    )
+    return result.scalars().all()
+
+
+# Schemas importées plus bas - on ajoute les schémas ici
+from pydantic import BaseModel, Field
+from typing import List, Optional
+
+
+# ... (schemas will be defined inline or imported)
 
 
 @router.get("/garmin", response_model=GarminConnectionResponse)

@@ -9,7 +9,17 @@ from xml.etree.ElementTree import ParseError
 
 from app.api.deps import get_db, require_module_enabled, require_permission
 from app.db.session import get_db_context
-from app.models.sport import SportAthlete
+from app.models.sport import (
+    SportAthlete,
+    SportGoal,
+    Roadbook,
+    Checkpoint,
+    Segment,
+    NutritionProduct,
+    NutritionSegment,
+    RaceStrategy,
+    ParametresCourse,
+)
 from app.models.user import User
 from app.schemas.sport import (
     SportActivityCreate,

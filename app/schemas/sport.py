@@ -548,7 +548,6 @@ class RoadbookResponse(BaseModel):
     temps_arret_total_min: Optional[float] = None
     created_at: datetime
     updated_at: datetime
-    goal: Optional["SportGoalResponse"] = None
 
 
 class RoadbookDetailResponse(RoadbookResponse):
@@ -685,28 +684,6 @@ class RaceStrategyResponse(BaseModel):
     actif: bool
 
 
-class SportGoalResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: int
-    athlete_id: int
-    name: str
-    goal_type: str
-    target_value: Optional[float] = None
-    unit: Optional[str] = None
-    target_date: Optional[date] = None
-    priority: Optional[str] = Field(None, pattern="^[ABC]$")
-    race_type: Optional[str] = Field(None, max_length=30)
-    distance_km: Optional[float] = Field(None, ge=0)
-    elevation_gain_m: Optional[float] = Field(None, ge=0)
-    elevation_loss_m: Optional[float] = Field(None, ge=0)
-    target_duration_seconds: Optional[int] = Field(None, ge=0)
-    objective_kind: Optional[str] = Field(None, max_length=30)
-    season_year: Optional[int] = Field(None, ge=2000, le=2100)
-    is_locked: bool = False
-    metadata_json: dict[str, Any] = {}
-    created_at: datetime
-    updated_at: datetime
-    roadbook: Optional["RoadbookResponse"] = None
 class CommunityManagerStrategyBase(BaseModel):
     brand_identity: Optional[str] = Field(None, max_length=200)
     signature_hashtag: Optional[str] = Field(None, max_length=100)

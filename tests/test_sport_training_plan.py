@@ -146,3 +146,58 @@ async def test_goal_update_triggers_plan_adaptation(client, admin_headers):
     assert plan.status_code == 200
     adaptations = plan.json().get("adaptations", [])
     assert any(a["trigger_type"] in {"goal_change", "plan_generated"} for a in adaptations)
+
+
+@pytest.mark.asyncio
+async def test_goal_delete_lifecycle(client, admin_headers):
+    created = await client.post(
+        "/sport/goals",
+        json={"name": "Objectif a supprimer", "goal_type": "race", "priority": "C",
+              "season_year": 2027, "status": "active"},
+        headers=admin_headers,
+    )
+    assert created.status_code == 201, created.text
+    goal_id = created.json()["id"]
+
+    # modification avant suppression (couverture du PATCH sur ce même objectif)
+    upd = await client.patch(f"/sport/goals/{goal_id}", json={"priority": "B"}, headers=admin_headers)
+    assert upd.status_code == 200, upd.text
+    assert upd.json()["priority"] == "B"
+
+    deleted = await client.delete(f"/sport/goals/{goal_id}", headers=admin_headers)
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["deleted"] is True
+    assert deleted.json()["goal_id"] == goal_id
+
+    listing = await client.get("/sport/goals", headers=admin_headers)
+    assert goal_id not in [g["id"] for g in listing.json()]
+
+    again = await client.delete(f"/sport/goals/{goal_id}", headers=admin_headers)
+    assert again.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_delete_goal_used_by_plan(client, admin_headers):
+    created = await client.post(
+        "/sport/goals",
+        json={"name": "Objectif reference par le plan", "goal_type": "race", "priority": "A",
+              "race_type": "trail", "distance_km": 50, "elevation_gain_m": 2000,
+              "target_date": "2027-09-10", "season_year": 2027, "status": "active"},
+        headers=admin_headers,
+    )
+    assert created.status_code == 201, created.text
+    goal_id = created.json()["id"]
+
+    gen = await client.post("/sport/training-plan/generate", json={"season_year": 2027}, headers=admin_headers)
+    assert gen.status_code == 200, gen.text
+
+    deleted = await client.delete(f"/sport/goals/{goal_id}", headers=admin_headers)
+    assert deleted.status_code == 200, deleted.text
+
+    plan = await client.get("/sport/training-plan?season_year=2027", headers=admin_headers)
+    assert plan.status_code == 200, plan.text
+    body = plan.json()
+    # le plan survit et aucune référence ne pointe encore vers l'objectif supprimé
+    assert body.get("id")
+    assert all(c.get("objective_goal_id") != goal_id for c in body.get("cycles", []))
+    assert goal_id not in (body.get("goal_ids_json") or [])

@@ -3,12 +3,14 @@ export function openModal({ title, content, footer = '', size = 'md', onClose } 
   overlay.className = 'modal-overlay';
   overlay.innerHTML = `
     <div class="modal modal-${size}" role="dialog" aria-modal="true" aria-label="${escapeHtml(title || 'Dialogue')}">
-      <div class="modal-header">
-        <h2 class="modal-title">${escapeHtml(title || '')}</h2>
-        <button type="button" class="modal-close" data-modal-close aria-label="Fermer">×</button>
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title">${escapeHtml(title || '')}</h2>
+          <button type="button" class="modal-close" data-modal-close aria-label="Fermer">×</button>
+        </div>
+        <div class="modal-body">${content || ''}</div>
+        ${footer ? `<div class="modal-footer">${footer}</div>` : ''}
       </div>
-      <div class="modal-body">${content || ''}</div>
-      ${footer ? `<div class="modal-footer">${footer}</div>` : ''}
     </div>
   `;
 
@@ -29,6 +31,13 @@ export function openModal({ title, content, footer = '', size = 'md', onClose } 
   });
   document.addEventListener('keydown', onKeydown);
   document.body.appendChild(overlay);
+  // Structure canonique de l'app (cf. UserModal) : la boîte .modal passe en
+  // display:flex via .open, .modal-content assure la carte centrée.
+  requestAnimationFrame(() => {
+    if (closed) return;
+    overlay.classList.add('open');
+    overlay.querySelector('.modal')?.classList.add('open');
+  });
   overlay.querySelector('[data-modal-close]')?.focus?.();
   return { close, element: overlay, isClosed: () => closed };
 }

@@ -9,13 +9,14 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from fastapi import UploadFile
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
-from app.models.sport import (SportActivity, SportActivityAnalysis, SportAnalysis, SportAthlete, SportAthleteObservation,
-                               SportGarminConnection, SportGoal, SportHealthDaily, SportRecommendation, SportTrackPoint)
+from app.models.sport import (SportActivity, SportActivityAnalysis, SportAgentExecution, SportAnalysis, SportAthlete,
+                               SportAthleteObservation, SportGarminConnection, SportGoal, SportHealthDaily,
+                               SportRecommendation, SportTrackPoint, SportTrainingCycle, SportTrainingPlan)
 from app.models.user import User
 from app.schemas.sport import (SportActivityCreate, SportGoalCreate, SportGoalUpdate, SportNormalizedActivity,
                                 SportHeartRateConfig, SportObservationCreate)
@@ -1222,6 +1223,49 @@ class SportService:
         await self.db.commit()
         await self.db.refresh(goal)
         return goal
+
+    async def delete_goal(self, goal_id: int) -> dict[str, Any] | None:
+        """Supprime un objectif appartenant à l'athlète courant.
+
+        Les références enfants (cycles de plan, journal d'agent,
+        recommandations) sont mises à NULL explicitement — les clés
+        étrangères ondelete=SET NULL ne sont pas actives sur SQLite — et
+        goal_ids_json des plans est purgé ; le plan lui-même reste en place.
+        """
+        athlete = await self.get_or_create_athlete()
+        goal = await self.db.get(SportGoal, goal_id)
+        if not goal or goal.athlete_id != athlete.id:
+            return None
+        deleted = {"id": goal.id, "name": goal.name}
+        await self.db.delete(goal)
+        # Purge explicite des références : les clés étrangères ondelete=SET NULL
+        # ne sont pas actives sur SQLite (tests) et il ne faut pas dépendre du
+        # moteur. Les cycles basculent en NULL, le journal de l'agent et les
+        # recommandations aussi, et goal_ids_json des plans est nettoyé.
+        await self.db.execute(
+            update(SportTrainingCycle)
+            .where(SportTrainingCycle.objective_goal_id == goal_id)
+            .values(objective_goal_id=None)
+        )
+        await self.db.execute(
+            update(SportAgentExecution)
+            .where(SportAgentExecution.objective_id == goal_id)
+            .values(objective_id=None)
+        )
+        await self.db.execute(
+            update(SportRecommendation)
+            .where(SportRecommendation.objective_id == goal_id)
+            .values(objective_id=None)
+        )
+        plans_result = await self.db.execute(
+            select(SportTrainingPlan).where(SportTrainingPlan.athlete_id == athlete.id)
+        )
+        for plan in plans_result.scalars().all():
+            ids = plan.goal_ids_json or []
+            if goal_id in ids:
+                plan.goal_ids_json = [i for i in ids if i != goal_id]
+        await self.db.commit()
+        return deleted
 
     async def check_and_update_goal_status(self) -> list[SportGoal]:
         """Check all active goals and mark as achieved if target is reached."""

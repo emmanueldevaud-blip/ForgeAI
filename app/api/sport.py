@@ -324,6 +324,20 @@ async def update_sport_goal(
     return goal
 
 
+@router.delete("/goals/{goal_id}")
+async def delete_sport_goal(
+    goal_id: int,
+    service: SportService = Depends(get_sport_goal_write_service),
+):
+    deleted = await service.delete_goal(goal_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Objectif non trouvé")
+    # Les références enfants (cycles, journal d'agent) basculent en NULL via
+    # ondelete=SET NULL ; le plan reste en place et sera réévalué à la
+    # prochaine génération ou adaptation.
+    return {"deleted": True, "goal_id": deleted["id"], "name": deleted["name"]}
+
+
 @router.get("/goals/season")
 async def sport_season_goals(
     year: int = Query(2027, ge=2020, le=2100),

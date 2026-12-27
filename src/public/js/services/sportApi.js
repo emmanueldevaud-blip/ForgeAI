@@ -98,6 +98,10 @@ export async function updateSportGoal(goalId, data) {
   return sportApi.patch(`/goals/${encodeURIComponent(goalId)}`, data);
 }
 
+export async function deleteSportGoal(goalId) {
+  return sportApi.delete(`/goals/${encodeURIComponent(goalId)}`);
+}
+
 export async function getInstagramAuthUrl() {
   return sportApi.get('/publications/meta/auth');
 }

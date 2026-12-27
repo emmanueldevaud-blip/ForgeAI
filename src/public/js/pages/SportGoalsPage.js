@@ -182,18 +182,18 @@ export class SportGoalsPage {
 
     // Goal edit/delete
     this.element.querySelectorAll('[data-goal-edit]').forEach(btn => {
-      btn.addEventListener('click', () => this._openEditModal(Number(btn.getAttribute('data-goal-edit')));
+      btn.addEventListener('click', () => this._openEditModal(Number(btn.getAttribute('data-goal-edit'))));
     });
     this.element.querySelectorAll('[data-goal-delete]').forEach(btn => {
-      btn.addEventListener('click', () => this._openDeleteModal(Number(btn.getAttribute('data-goal-delete')));
+      btn.addEventListener('click', () => this._openDeleteModal(Number(btn.getAttribute('data-goal-delete'))));
     });
 
     // Roadbook edit/delete
     this.element.querySelectorAll('[data-roadbook-edit]').forEach(btn => {
-      btn.addEventListener('click', () => this._openEditRoadbookModal(Number(btn.getAttribute('data-roadbook-edit')));
+      btn.addEventListener('click', () => this._openEditRoadbookModal(Number(btn.getAttribute('data-roadbook-edit'))));
     });
     this.element.querySelectorAll('[data-roadbook-delete]').forEach(btn => {
-      btn.addEventListener('click', () => this._openDeleteRoadbookModal(Number(btn.getAttribute('data-roadbook-delete')));
+      btn.addEventListener('click', () => this._openDeleteRoadbookModal(Number(btn.getAttribute('data-roadbook-delete'))));
     });
 
     // Goal status

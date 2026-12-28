@@ -522,7 +522,7 @@ export class SportGoalsPage {
       if (!create) return;
       try {
         const payload = {
-          nom_course: goal.name || 'Roadbook',
+          name: goal.name || 'Roadbook',
           goal_id: goal.id,
           distance_totale_km: goal.distance_km ?? null,
           dplus_totaux_m: goal.elevation_gain_m ?? null,
@@ -539,7 +539,11 @@ export class SportGoalsPage {
           await this._openStrategyPanel(created.id, { initialTab: 'roadbook' });
         }
       } catch (e) {
-        this.message = e?.data?.detail || e?.message || 'Erreur lors de la création du roadbook.';
+        const detail = e?.data?.detail;
+        const msg = Array.isArray(detail)
+          ? detail.map(d => d?.msg || d?.message || JSON.stringify(d)).join(' ; ')
+          : (typeof detail === 'string' ? detail : (detail?.msg || detail?.message || e?.message || 'Erreur lors de la création du roadbook.'));
+        this.message = msg;
         this._renderContent();
       }
       return;

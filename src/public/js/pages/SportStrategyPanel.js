@@ -468,7 +468,7 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
       const val = (name) => { const el = get(name); return el ? el.value : ''; };
       const numOrNull = (name) => { const v = val(name); return v === '' ? null : Number(v); };
       return {
-        nom: val('nom').trim() || 'Checkpoint',
+        nom: (val('nom').trim() || 'Checkpoint').toUpperCase(),
         km_cumule: numOrNull('km_cumule'),
         km_depuis_precedent: numOrNull('km_depuis_precedent'),
         dplus_depuis_precedent: numOrNull('dplus_depuis_precedent'),
@@ -653,6 +653,12 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
       return p == null ? 0 : p;
     };
     cpRows().forEach((row) => {
+      const nameEl = row.querySelector('[data-cp-field="nom"]');
+      if (nameEl) nameEl.addEventListener('input', () => {
+        const pos = nameEl.selectionStart;
+        const up = nameEl.value.toUpperCase();
+        if (nameEl.value !== up) { nameEl.value = up; try { nameEl.setSelectionRange(pos, pos); } catch (_) {} }
+      });
       const cumEl = row.querySelector('[data-cp-field="km_cumule"]');
       const segEl = row.querySelector('[data-cp-field="km_depuis_precedent"]');
       if (cumEl) cumEl.addEventListener('input', () => {

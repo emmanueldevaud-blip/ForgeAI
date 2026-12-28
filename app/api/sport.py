@@ -557,7 +557,7 @@ async def create_roadbook(
         # Stratégies par défaut
     # Strat?gies modernes: ne pas recr?er les anciennes strat?gies legacy ici.
     # Le recalcul (/recalculate) r?g?n?re les 3 sc?narios prudent/?quilibr?/ambitieux.
-    await planning.db.flush()
+    await planning.db.commit()
     await planning.db.refresh(roadbook)
     return roadbook
 
@@ -618,7 +618,8 @@ async def update_roadbook(
         roadbook.strategie_secondaire = data.strategie_secondaire
     if data.objectif_chrono is not None:
         roadbook.objectif_chrono = data.objectif_chrono
-    await planning.db.flush()
+    await planning.db.commit()
+    await planning.db.refresh(roadbook)
     return roadbook
 
 
@@ -633,7 +634,7 @@ async def delete_roadbook(
     if not roadbook or roadbook.athlete_id != athlete.id:
         raise HTTPException(status_code=404, detail="Roadbook non trouvé")
     await planning.db.delete(roadbook)
-    await planning.db.flush()
+    await planning.db.commit()
     return None
 
 

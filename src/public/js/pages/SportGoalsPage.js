@@ -32,8 +32,8 @@ export class SportGoalsPage {
     this.goals = [];
     this.roadbooks = [];
     this.season = null;
-    this.year = new Date().getFullYear() + 1;
-    this.showAll = true;
+    this.year = new Date().getFullYear();
+    this.showAll = false;
     this.error = null;
     this.message = null;
     this.saving = false;

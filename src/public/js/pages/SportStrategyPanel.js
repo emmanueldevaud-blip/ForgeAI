@@ -542,7 +542,6 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
 
                 <div style="font-weight:700;color:#0f172a;margin:6px 0 8px">Stratégies</div>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
-                  ${stratCard('prudent','Prudent')}
                   ${stratCard('equilibre','Équilibré')}
                   ${stratCard('ambitieux','Ambitieux')}
                 </div>
@@ -888,7 +887,7 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
       const nightStartHour = sun.sunset.getUTCHours();
       const nightEndHour = sun.sunrise.getUTCHours();
       // Apply to all scenario inputs
-      for (const scenario of ['prudent','equilibre','ambitieux']) {
+      for (const scenario of ['equilibre','ambitieux']) {
         const setVal = (key, val) => {
           const input = root.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
           if (input) input.value = String(val);
@@ -925,7 +924,7 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
           le9: getCommon('coeff_le9'),
           gt9: getCommon('coeff_gt9'),
         };
-        for (const scenario of ['prudent','equilibre','ambitieux']) {
+        for (const scenario of ['equilibre','ambitieux']) {
           const strat = getScenario(scenario);
           if (!strat) throw new Error(`Stratégie ${scenario} introuvable. Lance d'abord un recalcul.`);
           const getVal = (key) => {

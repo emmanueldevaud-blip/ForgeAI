@@ -43,7 +43,7 @@ def test_recalc_select_compare_after_checkpoint_changes():
         r1 = await svc.recalculate(rb.id, persist=True)
         assert r1['status'] == 'ok'
         strats = (await db.execute(select(RaceStrategy).where(RaceStrategy.roadbook_id==rb.id).order_by(RaceStrategy.id))).scalars().all()
-        assert {s.scenario_type for s in strats} == {'prudent','equilibre','ambitieux'}
+        assert {s.scenario_type for s in strats} == {'equilibre','ambitieux'}
         ids_before = {s.scenario_type: s.id for s in strats}
 
         # select ambitieux
@@ -66,10 +66,10 @@ def test_recalc_select_compare_after_checkpoint_changes():
         assert ids_after == ids_before
 
         # selection still works after recalc
-        selected2 = await svc.select_scenario(rb.id, 'prudent')
-        assert selected2.id == ids_before['prudent']
+        selected2 = await svc.select_scenario(rb.id, 'equilibre')
+        assert selected2.id == ids_before['equilibre']
         r4 = await svc.compare(rb.id, persist=False)
-        assert r4['selected_scenario'] == 'prudent'
+        assert r4['selected_scenario'] == 'equilibre'
 
         # delete/recreate-like: replace checkpoints simulation (delete segments, keep strategies)
         # simulate by invalidating and recalculating again
@@ -78,14 +78,14 @@ def test_recalc_select_compare_after_checkpoint_changes():
         r5 = await svc.recalculate(rb.id, persist=True)
         assert r5['status'] == 'ok'
         strats3 = (await db.execute(select(RaceStrategy).where(RaceStrategy.roadbook_id==rb.id))).scalars().all()
-        assert len(strats3) == 3
-        assert {s.scenario_type for s in strats3} == {'prudent','equilibre','ambitieux'}
+        assert len(strats3) == 2
+        assert {s.scenario_type for s in strats3} == {'equilibre','ambitieux'}
 
         # reload-like fresh service
         svc2 = StrategyService(db, athlete)
         r6 = await svc2.compare(rb.id, persist=False)
         assert r6['status'] == 'ok'
-        assert len(r6['comparison']['scenarios']) == 3
+        assert len(r6['comparison']['scenarios']) == 2
 
         await db.close()
         await engine.dispose()

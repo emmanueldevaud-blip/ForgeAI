@@ -35,7 +35,7 @@ from app.services.strategy_engine import (
 )
 
 
-SCENARIO_ORDER = ["prudent", "equilibre", "ambitieux"]
+SCENARIO_ORDER = ["equilibre", "ambitieux"]
 
 
 def _utc(dt: datetime | None) -> datetime | None:
@@ -320,7 +320,7 @@ class StrategyService:
         course = self.build_course_input(roadbook, checkpoints)
         strategies = await self.ensure_default_strategies(roadbook)
         scenario_params = [self._scenario_params_from_strategy(s) for s in strategies if s.scenario_type in SCENARIO_ORDER]
-        # keep stable order prudent/equilibre/ambitieux
+        # keep stable order equilibre/ambitieux
         by_name = {p.name: p for p in scenario_params}
         ordered = [by_name[n] for n in SCENARIO_ORDER if n in by_name] or scenario_params
 

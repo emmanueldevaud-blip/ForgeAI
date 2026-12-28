@@ -12,6 +12,8 @@ import {
   compareRoadbookStrategies,
   listStrategies,
   selectStrategy,
+  updateStrategy,
+  updateRoadbook,
 } from '../services/sportApi.js';
 
 function esc(value) {
@@ -200,6 +202,19 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
           .strategy-print-root { position: absolute; left: 0; top: 0; width: 100%; background: #fff; }
           .strategy-no-print { display:none !important; }
         }
+        @media (prefers-color-scheme: dark) {
+          .strategy-print-root, .strategy-print-root .card, .strategy-print-root .card-body { background:#1e293b !important; color:#e5e7eb !important; }
+          .strategy-print-root .strategy-muted { color:#cbd5e1 !important; }
+          .strategy-print-root .strategy-kpi, .strategy-print-root .strategy-chart { background:#0f172a !important; border-color:#334155 !important; }
+          .strategy-print-root .strategy-kpi .label, .strategy-print-root .strategy-kpi .sub, .strategy-print-root .strategy-chart-title { color:#cbd5e1 !important; }
+          .strategy-print-root .strategy-kpi .value { color:#f8fafc !important; }
+          .strategy-print-root .strategy-table th { background:#0f172a !important; color:#e2e8f0 !important; }
+          .strategy-print-root .strategy-table td, .strategy-print-root .strategy-table th { border-color:#334155 !important; color:#e5e7eb !important; }
+          .strategy-print-root input, .strategy-print-root select { background:#0f172a !important; color:#e5e7eb !important; border-color:#475569 !important; }
+          .strategy-print-root .btn-secondary { background:#334155 !important; color:#f8fafc !important; border-color:#475569 !important; }
+          .strategy-print-root .btn-link { color:#93c5fd !important; }
+          .strategy-print-root [data-course-section="params"] div[style*="border-bottom:1px solid #f1f5f9"] { border-bottom-color:#334155 !important; }
+        }
       </style>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px 0;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc">
@@ -211,7 +226,7 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
       </div>
 
       <div class="strategy-print-root">
-        <div class="card" style="margin-bottom:12px">
+        <div class="card" data-course-main="1" style="margin-bottom:12px">
           <div class="card-body">
             <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
               <div>
@@ -228,7 +243,7 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
           </div>
         </div>
 
-        <div class="strategy-actions strategy-no-print">
+        <div class="strategy-actions strategy-no-print" data-course-main="1">
           <button type="button" class="btn btn-primary btn-sm" data-strategy-recalc>Recalculer / comparer</button>
           <button type="button" class="btn btn-secondary btn-sm" data-strategy-refresh>Rafraîchir</button>
           <button type="button" class="btn btn-secondary btn-sm" data-strategy-print>Imprimer / Export PDF</button>
@@ -236,7 +251,7 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
           <span class="strategy-muted">Le recalcul persiste la projection du scénario sélectionné. L'export PDF passe par l'impression navigateur.</span>
         </div>
 
-        ${coherenceBlock()}
+        <div data-course-main="1">${coherenceBlock()}</div>
 
         ${cmp?.calibration?.available ? `<div class="card" data-course-section="strategie" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Calibration (données mesurées / estimation)</div><div style="font-size:13px;line-height:1.7"><div><strong>Allure moyenne mesurée :</strong> ${num(cmp.calibration.suggestion?.measured_avg_pace_min_per_km,2)} min/km (${num(cmp.calibration.suggestion?.measured_runs_count,0)} activités course/trail)</div><div><strong>Suggestion base (estimation) :</strong> ${num(cmp.calibration.suggestion?.suggested_base_pace_min_per_km,2)} min/km</div><div class="strategy-muted">${esc(cmp.calibration.suggestion?.suggested_note || '')}</div><div class="strategy-muted">Calibration Garmin = estimation dérivée des activités mesurées, pas une mesure physiologique directe.</div></div></div></div>` : `<div class="card" data-course-section="strategie" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Calibration (données mesurées / estimation)</div><p class="strategy-muted" style="margin:6px 0 0">Aucune activité course/trail mesurée exploitable pour calibrer automatiquement. Les estimations restent paramétriques.</p></div></div>`}
 
@@ -297,7 +312,7 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
                   <td><input data-cp-field="barrier_time_min_from_start" type="number" step="1" value="${cp.barrier_time_min_from_start ?? ''}" /></td>
                   <td><input data-cp-field="notes" type="text" value="${esc(cp.notes || '')}" style="min-width:120px" /></td>
                   <td class="strategy-no-print" style="white-space:nowrap">
-                    <button type="button" class="btn btn-secondary btn-sm" data-cp-save="${cp.id}">Enregistrer</button>
+                    <span class="strategy-muted" data-cp-status="${cp.id}" style="font-size:11px;margin-right:6px"></span>
                     <button type="button" class="btn btn-link btn-sm" data-cp-delete="${cp.id}" style="color:#b91c1c">Suppr.</button>
                   </td>
                 </tr>`).join('')}
@@ -409,28 +424,16 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
         <div class="card" data-course-section="params" style="margin-bottom:16px">
           <div class="card-body">
             <div class="sport-eyebrow">Paramètres de course (base de calcul)</div>
-            <h3 style="margin:4px 0 6px">Coefficients & facteurs de scénario</h3>
-            <p class="strategy-muted" style="margin:0 0 12px 0">Ces paramètres servent de base au calcul des temps/allures. Modifie-les puis clique “Enregistrer + recalculer”. Valeurs par défaut = moteur actuel.</p>
+            <h3 style="margin:4px 0 6px">Allures communes + paramètres par stratégie</h3>
+            <p class="strategy-muted" style="margin:0 0 12px 0">Les allures de base (pente) sont communes. Les autres paramètres sont propres à chaque stratégie. Modifie puis clique “Enregistrer paramètres + recalculer”.</p>
+            <p class="strategy-muted" style="margin:0 0 12px 0"><strong>Mode nuit :</strong> le ralentissement nuit s’applique quand l’heure de départ du segment tombe dans la plage nuit (début/fin). Si tu ne vois pas d’effet, vérifie l’heure de départ du roadbook et la plage nuit.</p>
             ${(() => {
               const DEFAULT_COEFFS = { lt3: 6.75, lt5: 7.25, le9: 9.0, gt9: 12.0 };
               const DEFAULTS = {
-                prudent:   { pace_multiplier:1.10, fatigue_base_pct_per_hour:2.0, fatigue_dplus_pct_per_1000m:1.0, night_slowdown_pct:8.0, walk_grade_up_pct_threshold:12.0, walk_speed_kmh:4.0, stop_multiplier:1.15 },
-                equilibre: { pace_multiplier:1.00, fatigue_base_pct_per_hour:1.2, fatigue_dplus_pct_per_1000m:0.6, night_slowdown_pct:5.0, walk_grade_up_pct_threshold:15.0, walk_speed_kmh:4.2, stop_multiplier:1.00 },
-                ambitieux: { pace_multiplier:0.93, fatigue_base_pct_per_hour:0.8, fatigue_dplus_pct_per_1000m:0.3, night_slowdown_pct:3.0, walk_grade_up_pct_threshold:18.0, walk_speed_kmh:4.5, stop_multiplier:0.90 },
+                prudent:   { pace_multiplier:1.10, fatigue_base_pct_per_hour:2.0, fatigue_dplus_pct_per_1000m:1.0, night_slowdown_pct:8.0, night_start_hour:21, night_end_hour:6, walk_grade_up_pct_threshold:12.0, walk_speed_kmh:4.0, stop_multiplier:1.15 },
+                equilibre: { pace_multiplier:1.00, fatigue_base_pct_per_hour:1.2, fatigue_dplus_pct_per_1000m:0.6, night_slowdown_pct:5.0, night_start_hour:21, night_end_hour:6, walk_grade_up_pct_threshold:15.0, walk_speed_kmh:4.2, stop_multiplier:1.00 },
+                ambitieux: { pace_multiplier:0.93, fatigue_base_pct_per_hour:0.8, fatigue_dplus_pct_per_1000m:0.3, night_slowdown_pct:3.0, night_start_hour:21, night_end_hour:6, walk_grade_up_pct_threshold:18.0, walk_speed_kmh:4.5, stop_multiplier:0.90 },
               };
-              const rows = [
-                { key:'coeff_lt3', label:'Pente < 3% (min/km)', step:0.05, min:1, max:30, get:(p,c)=> (c.lt3 ?? DEFAULT_COEFFS.lt3), set:(p,c,v)=>{c.lt3=v;}, kind:'coeff' },
-                { key:'coeff_lt5', label:'Pente 3–5% (min/km)', step:0.05, min:1, max:30, get:(p,c)=> (c.lt5 ?? DEFAULT_COEFFS.lt5), set:(p,c,v)=>{c.lt5=v;}, kind:'coeff' },
-                { key:'coeff_le9', label:'Pente 5–9% (min/km)', step:0.05, min:1, max:40, get:(p,c)=> (c.le9 ?? DEFAULT_COEFFS.le9), set:(p,c,v)=>{c.le9=v;}, kind:'coeff' },
-                { key:'coeff_gt9', label:'Pente > 9% (min/km)', step:0.1, min:1, max:60, get:(p,c)=> (c.gt9 ?? DEFAULT_COEFFS.gt9), set:(p,c,v)=>{c.gt9=v;}, kind:'coeff' },
-                { key:'pace_multiplier', label:'Multiplicateur allure (scénario)', step:0.01, min:0.5, max:2.0 },
-                { key:'fatigue_base_pct_per_hour', label:'Fatigue base (%/h)', step:0.1, min:0, max:20 },
-                { key:'fatigue_dplus_pct_per_1000m', label:'Fatigue D+ (%/1000m)', step:0.1, min:0, max:20 },
-                { key:'night_slowdown_pct', label:'Ralentissement nuit (%)', step:0.5, min:0, max:50 },
-                { key:'walk_grade_up_pct_threshold', label:'Seuil marche montée (%)', step:0.5, min:0, max:50 },
-                { key:'walk_speed_kmh', label:'Vitesse marche (km/h)', step:0.1, min:1, max:10 },
-                { key:'stop_multiplier', label:'Multiplicateur arrêts', step:0.01, min:0, max:3 },
-              ];
               const getScenario = (name) => (state.strategies || []).find(s => s.scenario_type === name) || null;
               const getParams = (name) => {
                 const strat = getScenario(name);
@@ -439,50 +442,112 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
                 for (const k of ['pace_multiplier','fatigue_base_pct_per_hour','fatigue_dplus_pct_per_1000m','night_slowdown_pct','walk_grade_up_pct_threshold','walk_speed_kmh','stop_multiplier']) {
                   if (p[k] == null) p[k] = (strat && strat[k] != null) ? strat[k] : defs[k];
                 }
+                for (const k of ['night_start_hour','night_end_hour']) {
+                  if (p[k] == null) {
+                    const nw = p.night_window;
+                    if (Array.isArray(nw) && nw.length === 2) p[k] = (k === 'night_start_hour' ? nw[0] : nw[1]);
+                    else p[k] = defs[k];
+                  }
+                }
                 const coeffs = (p.coeffs_min_per_km && typeof p.coeffs_min_per_km === 'object') ? { ...DEFAULT_COEFFS, ...p.coeffs_min_per_km } : { ...DEFAULT_COEFFS };
                 return { strat, p, coeffs, defs };
               };
               const numVal = (v) => (v == null || v === '' || !Number.isFinite(Number(v))) ? '' : Number(v);
-              const card = (name, title) => {
-                const { strat, p, coeffs } = getParams(name);
+              const coeffRows = [
+                { key:'coeff_lt3', label:'Pente < 3% (min/km)', step:0.05, min:1, max:30 },
+                { key:'coeff_lt5', label:'Pente 3–5% (min/km)', step:0.05, min:1, max:30 },
+                { key:'coeff_le9', label:'Pente 5–9% (min/km)', step:0.05, min:1, max:40 },
+                { key:'coeff_gt9', label:'Pente > 9% (min/km)', step:0.1, min:1, max:60 },
+              ];
+              const stratRows = [
+                { key:'pace_multiplier', label:'Multiplicateur allure (scénario)', step:0.01, min:0.5, max:2.0 },
+                { key:'fatigue_base_pct_per_hour', label:'Fatigue base (%/h)', step:0.1, min:0, max:20 },
+                { key:'fatigue_dplus_pct_per_1000m', label:'Fatigue D+ (%/1000m)', step:0.1, min:0, max:20 },
+                { key:'night_slowdown_pct', label:'Ralentissement nuit (%)', step:0.5, min:0, max:50 },
+                { key:'night_start_hour', label:'Nuit début (heure)', step:1, min:0, max:23, kind:'int' },
+                { key:'night_end_hour', label:'Nuit fin (heure)', step:1, min:0, max:23, kind:'int' },
+                { key:'walk_grade_up_pct_threshold', label:'Seuil marche montée (%)', step:0.5, min:0, max:50 },
+                { key:'walk_speed_kmh', label:'Vitesse marche (km/h)', step:0.1, min:1, max:10 },
+                { key:'stop_multiplier', label:'Multiplicateur arrêts', step:0.01, min:0, max:3 },
+              ];
+              const field = (scope, row, val) => `
+                <div style="display:grid;grid-template-columns:minmax(180px,1.4fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9">
+                  <div style="font-size:12px;color:inherit;opacity:.9">${esc(row.label)}</div>
+                  <div style="display:inline-flex;align-items:center;gap:6px;justify-self:end">
+                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="-${row.step}" style="min-width:34px">−</button>
+                    <input type="number" step="${row.step}" min="${row.min}" max="${row.max}" value="${esc(String(numVal(val)))}" data-param-input="${esc(scope)}" data-param-key="${esc(row.key)}" style="width:92px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:right" />
+                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="${row.step}" style="min-width:34px">+</button>
+                  </div>
+                </div>`;
+
+              const eq = getParams('equilibre');
+              const commonCoeffs = eq.coeffs;
+
+              const stratCard = (name, title) => {
+                const { strat, p } = getParams(name);
                 const sid = strat?.id || '';
-                const field = (row) => {
-                  const val = row.kind === 'coeff' ? coeffs[row.key.replace('coeff_','')] : p[row.key];
-                  return `
-                    <div style="display:grid;grid-template-columns:minmax(180px,1.4fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9">
-                      <div style="font-size:12px;color:#334155">${esc(row.label)}</div>
-                      <div style="display:inline-flex;align-items:center;gap:6px;justify-self:end">
-                        <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(name)}" data-param-key="${esc(row.key)}" data-param-delta="-${row.step}" style="min-width:34px">−</button>
-                        <input type="number" step="${row.step}" min="${row.min}" max="${row.max}" value="${esc(String(numVal(val)))}" data-param-input="${esc(name)}" data-param-key="${esc(row.key)}" style="width:92px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:right" />
-                        <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(name)}" data-param-key="${esc(row.key)}" data-param-delta="${row.step}" style="min-width:34px">+</button>
-                      </div>
-                    </div>`;
-                };
                 return `
                   <div class="card" style="border:1px solid #e2e8f0;box-shadow:none">
                     <div class="card-body">
                       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
                         <div>
-                          <div style="font-weight:700;color:#0f172a">${esc(title)}</div>
+                          <div style="font-weight:700;color:inherit">${esc(title)}</div>
                           <div class="strategy-muted">${esc(name)} ${sid ? `· stratégie #${sid}` : '· (stratégie non initialisée)'}</div>
                         </div>
                         <button type="button" class="btn btn-secondary btn-sm" data-param-reset="${esc(name)}">Réinitialiser défauts</button>
                       </div>
                       <div data-param-card="${esc(name)}">
-                        ${rows.map(field).join('')}
+                        ${stratRows.map(row => field(name, row, (row.kind === 'int') ? (p[row.key] == null ? '' : parseInt(p[row.key],10)) : p[row.key])).join('')}
                       </div>
                     </div>
                   </div>`;
               };
+
               return `
+                <div class="card" style="border:1px solid #e2e8f0;box-shadow:none;margin-bottom:12px">
+                  <div class="card-body">
+                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+                      <div>
+                        <div style="font-weight:700;color:inherit">Allures communes (pente)</div>
+                        <div class="strategy-muted">Appliquées aux 3 stratégies</div>
+                      </div>
+                      <button type="button" class="btn btn-secondary btn-sm" data-param-reset="__common__">Réinitialiser défauts</button>
+                    </div>
+                    <div data-param-card="__common__">
+                      ${coeffRows.map(row => field('__common__', row, commonCoeffs[row.key.replace('coeff_','')])).join('')}
+                    </div>
+                  </div>
+                </div>
+
+                                <div class="card" style="border:1px solid #e2e8f0;box-shadow:none;margin-bottom:12px">
+                  <div class="card-body">
+                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+                      <div>
+                        <div style="font-weight:700;color:inherit">Position départ & calcul nuit</div>
+                        <div class="strategy-muted">Calcule les heures de nuit à partir de la date de départ et de la latitude/longitude.</div>
+                      </div>
+                      <button type="button" class="btn btn-secondary btn-sm" data-calc-night>Calculer heures de nuit</button>
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;align-items:end">
+                      <label style="font-size:12px;color:inherit">Latitude départ
+                        <input type="number" step="0.0001" min="-90" max="90" data-roadbook-lat value="${esc(state.roadbook?.start_lat ?? '')}" style="width:100%;margin-top:4px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px" />
+                      </label>
+                      <label style="font-size:12px;color:inherit">Longitude départ
+                        <input type="number" step="0.0001" min="-180" max="180" data-roadbook-lon value="${esc(state.roadbook?.start_lon ?? '')}" style="width:100%;margin-top:4px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px" />
+                      </label>
+                      <div class="strategy-muted" id="night-calc-msg" style="padding-bottom:8px">${esc(state.nightCalcMsg || '')}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="font-weight:700;color:#0f172a;margin:6px 0 8px">Stratégies</div>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
-                  ${card('prudent','Prudent')}
-                  ${card('equilibre','Équilibré')}
-                  ${card('ambitieux','Ambitieux')}
+                  ${stratCard('prudent','Prudent')}
+                  ${stratCard('equilibre','Équilibré')}
+                  ${stratCard('ambitieux','Ambitieux')}
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px">
-                  <button type="button" class="btn btn-primary btn-sm" data-save-params-recalc>Enregistrer paramètres + recalculer</button>
-                  <span class="strategy-muted" id="params-editor-msg">${esc(state.paramsMsg || '')}</span>
+                  <span class="strategy-muted" id="params-editor-msg">${esc(state.paramsMsg || 'Modifications enregistrées automatiquement.')}</span>
                 </div>`;
             })()}
           </div>
@@ -506,6 +571,8 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
     root.querySelectorAll('[data-course-section]').forEach(el => {
       el.style.display = (el.getAttribute('data-course-section') === tab) ? '' : 'none';
     });
+    const isParams = tab === 'params';
+    root.querySelectorAll('[data-course-main]').forEach(el => { el.style.display = isParams ? 'none' : ''; });
     // le premier bloc KPI (strategy-grid) est géré par data-course-section si présent
     root.querySelector('[data-strategy-refresh]')?.addEventListener('click', () => load(Boolean(state.comparison)));
     root.querySelector('[data-strategy-print]')?.addEventListener('click', () => window.print());
@@ -590,20 +657,33 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
       }
     });
 
-    root.querySelectorAll('[data-cp-save]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const id = Number(btn.getAttribute('data-cp-save'));
-        const row = root.querySelector(`[data-cp-row="${id}"]`);
-        if (!row) return;
-        btn.disabled = true;
-        try {
-          await updateCheckpoint(roadbook.id, id, readCpRow(row));
-          if (cpMsg()) cpMsg().textContent = 'Checkpoint enregistré. Lance un recalcul pour mettre à jour les temps.';
-          await load(Boolean(state.comparison));
-        } catch (e) {
-          if (cpMsg()) cpMsg().textContent = `Erreur sauvegarde: ${e?.data?.detail || e?.message || 'inconnue'}`;
-          btn.disabled = false;
-        }
+    // Auto-save checkpoints on change (no save button / no full reload)
+    const cpTimers = new Map();
+    const saveCheckpointRow = async (id, row) => {
+      const status = root.querySelector(`[data-cp-status="${id}"]`);
+      if (status) status.textContent = 'Enregistrement…';
+      try {
+        await updateCheckpoint(roadbook.id, id, readCpRow(row));
+        if (status) status.textContent = 'Enregistré';
+        if (cpMsg()) cpMsg().textContent = 'Checkpoint enregistré. Lance un recalcul pour mettre à jour les temps.';
+      } catch (e) {
+        if (status) status.textContent = 'Erreur';
+        if (cpMsg()) cpMsg().textContent = `Erreur sauvegarde: ${e?.data?.detail || e?.message || 'inconnue'}`;
+      }
+    };
+    const scheduleCheckpointSave = (id, row, delay = 400) => {
+      const prev = cpTimers.get(id);
+      if (prev) clearTimeout(prev);
+      cpTimers.set(id, setTimeout(() => { cpTimers.delete(id); saveCheckpointRow(id, row); }, delay));
+    };
+    root.querySelectorAll('[data-cp-row]').forEach((row) => {
+      const id = Number(row.getAttribute('data-cp-row'));
+      if (!id) return;
+      row.querySelectorAll('[data-cp-field]').forEach((input) => {
+        input.addEventListener('change', () => {
+          if (cpMsg()) cpMsg().textContent = '';
+          scheduleCheckpointSave(id, row, 0);
+        });
       });
     });
 
@@ -718,9 +798,9 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
     const getScenario = (name) => (state.strategies || []).find(s => s.scenario_type === name) || null;
     const DEFAULT_COEFFS = { lt3: 6.75, lt5: 7.25, le9: 9.0, gt9: 12.0 };
     const DEFAULTS = {
-      prudent:   { pace_multiplier:1.10, fatigue_base_pct_per_hour:2.0, fatigue_dplus_pct_per_1000m:1.0, night_slowdown_pct:8.0, walk_grade_up_pct_threshold:12.0, walk_speed_kmh:4.0, stop_multiplier:1.15, coeffs_min_per_km:{...DEFAULT_COEFFS} },
-      equilibre: { pace_multiplier:1.00, fatigue_base_pct_per_hour:1.2, fatigue_dplus_pct_per_1000m:0.6, night_slowdown_pct:5.0, walk_grade_up_pct_threshold:15.0, walk_speed_kmh:4.2, stop_multiplier:1.00, coeffs_min_per_km:{...DEFAULT_COEFFS} },
-      ambitieux: { pace_multiplier:0.93, fatigue_base_pct_per_hour:0.8, fatigue_dplus_pct_per_1000m:0.3, night_slowdown_pct:3.0, walk_grade_up_pct_threshold:18.0, walk_speed_kmh:4.5, stop_multiplier:0.90, coeffs_min_per_km:{...DEFAULT_COEFFS} },
+      prudent:   { pace_multiplier:1.10, fatigue_base_pct_per_hour:2.0, fatigue_dplus_pct_per_1000m:1.0, night_slowdown_pct:8.0, night_start_hour:21, night_end_hour:6, walk_grade_up_pct_threshold:12.0, walk_speed_kmh:4.0, stop_multiplier:1.15, coeffs_min_per_km:{...DEFAULT_COEFFS} },
+      equilibre: { pace_multiplier:1.00, fatigue_base_pct_per_hour:1.2, fatigue_dplus_pct_per_1000m:0.6, night_slowdown_pct:5.0, night_start_hour:21, night_end_hour:6, walk_grade_up_pct_threshold:15.0, walk_speed_kmh:4.2, stop_multiplier:1.00, coeffs_min_per_km:{...DEFAULT_COEFFS} },
+      ambitieux: { pace_multiplier:0.93, fatigue_base_pct_per_hour:0.8, fatigue_dplus_pct_per_1000m:0.3, night_slowdown_pct:3.0, night_start_hour:21, night_end_hour:6, walk_grade_up_pct_threshold:18.0, walk_speed_kmh:4.5, stop_multiplier:0.90, coeffs_min_per_km:{...DEFAULT_COEFFS} },
     };
     root.querySelectorAll('[data-param-step]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -744,26 +824,107 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
     root.querySelectorAll('[data-param-reset]').forEach(btn => {
       btn.addEventListener('click', () => {
         const scenario = btn.getAttribute('data-param-reset');
-        const defs = DEFAULTS[scenario];
-        if (!defs) return;
         const card = root.querySelector(`[data-param-card="${scenario}"]`);
         if (!card) return;
-        const setVal = (key, val) => {
-          const input = card.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
+        const setVal = (scope, key, val) => {
+          const input = card.querySelector(`[data-param-input="${scope}"][data-param-key="${key}"]`);
           if (input) input.value = String(val);
         };
-        setVal('coeff_lt3', defs.coeffs_min_per_km.lt3);
-        setVal('coeff_lt5', defs.coeffs_min_per_km.lt5);
-        setVal('coeff_le9', defs.coeffs_min_per_km.le9);
-        setVal('coeff_gt9', defs.coeffs_min_per_km.gt9);
-        ['pace_multiplier','fatigue_base_pct_per_hour','fatigue_dplus_pct_per_1000m','night_slowdown_pct','walk_grade_up_pct_threshold','walk_speed_kmh','stop_multiplier'].forEach(k => setVal(k, defs[k]));
+        if (scenario === '__common__') {
+          setVal('__common__','coeff_lt3', DEFAULT_COEFFS.lt3);
+          setVal('__common__','coeff_lt5', DEFAULT_COEFFS.lt5);
+          setVal('__common__','coeff_le9', DEFAULT_COEFFS.le9);
+          setVal('__common__','coeff_gt9', DEFAULT_COEFFS.gt9);
+          if (paramsMsg()) paramsMsg().textContent = 'Allures communes réinitialisées (non enregistrées).';
+          return;
+        }
+        const defs = DEFAULTS[scenario];
+        if (!defs) return;
+        ['pace_multiplier','fatigue_base_pct_per_hour','fatigue_dplus_pct_per_1000m','night_slowdown_pct','night_start_hour','night_end_hour','walk_grade_up_pct_threshold','walk_speed_kmh','stop_multiplier'].forEach(k => setVal(scenario, k, defs[k]));
         if (paramsMsg()) paramsMsg().textContent = `Valeurs par défaut réappliquées pour ${scenario} (non enregistrées).`;
       });
     });
-    root.querySelector('[data-save-params-recalc]')?.addEventListener('click', async () => {
-      const btn = root.querySelector('[data-save-params-recalc]');
-      if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement…'; }
+    // Night hours calculation from date + lat/lon
+    const calcSunTimes = (date, lat, lon) => {
+      // NOAA solar calculation approximation. Returns {sunrise, sunset} as Date (local-ish in UTC calc) or null.
+      const toRad = (d) => d * Math.PI / 180;
+      const toDeg = (r) => r * 180 / Math.PI;
+      const dayOfYear = Math.floor((Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86400000);
+      const gamma = 2 * Math.PI / 365 * (dayOfYear - 1 + ((date.getUTCHours() + date.getUTCMinutes()/60) / 24));
+      const eqTime = 229.18 * (0.000075 + 0.001868*Math.cos(gamma) - 0.032077*Math.sin(gamma) - 0.014615*Math.cos(2*gamma) - 0.040849*Math.sin(2*gamma));
+      const decl = 0.006918 - 0.399912*Math.cos(gamma) + 0.070257*Math.sin(gamma) - 0.006758*Math.cos(2*gamma) + 0.000907*Math.sin(2*gamma) - 0.002697*Math.cos(3*gamma) + 0.00148*Math.sin(3*gamma);
+      const ha = Math.acos(Math.cos(toRad(90.833)) / (Math.cos(toRad(lat)) * Math.cos(decl)) - Math.tan(toRad(lat)) * Math.tan(decl));
+      if (!Number.isFinite(ha)) return null;
+      const haDeg = toDeg(ha);
+      const sunriseMin = 720 - 4 * (lon + haDeg) - eqTime;
+      const sunsetMin = 720 - 4 * (lon - haDeg) - eqTime;
+      const mk = (mins) => {
+        const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 0, 0, 0));
+        d.setUTCMinutes(Math.round(mins));
+        return d;
+      };
+      return { sunrise: mk(sunriseMin), sunset: mk(sunsetMin) };
+    };
+
+    root.querySelector('[data-calc-night]')?.addEventListener('click', async () => {
+      const latEl = root.querySelector('[data-roadbook-lat]');
+      const lonEl = root.querySelector('[data-roadbook-lon]');
+      const msg = root.querySelector('#night-calc-msg');
+      const lat = latEl?.value === '' ? null : Number(latEl.value);
+      const lon = lonEl?.value === '' ? null : Number(lonEl.value);
+      if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) {
+        if (msg) msg.textContent = 'Latitude/longitude manquantes.';
+        return;
+      }
+      const dep = state.roadbook?.date_heure_depart ? new Date(state.roadbook.date_heure_depart) : null;
+      if (!dep || Number.isNaN(dep.getTime())) {
+        if (msg) msg.textContent = 'Date/heure de départ du roadbook manquante.';
+        return;
+      }
+      const sun = calcSunTimes(dep, lat, lon);
+      if (!sun) { if (msg) msg.textContent = 'Calcul impossible pour ces coordonnées/date.'; return; }
+      // Convert to local hours based on departure timezone offset approximation: use UTC hours as simple baseline.
+      // Better: use the departure date's local hour by taking UTC hours; user can adjust.
+      const nightStartHour = sun.sunset.getUTCHours();
+      const nightEndHour = sun.sunrise.getUTCHours();
+      // Apply to all scenario inputs
+      for (const scenario of ['prudent','equilibre','ambitieux']) {
+        const setVal = (key, val) => {
+          const input = root.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
+          if (input) input.value = String(val);
+        };
+        setVal('night_start_hour', nightStartHour);
+        setVal('night_end_hour', nightEndHour);
+      }
+      if (msg) msg.textContent = `Nuit calculée (UTC): début ${String(nightStartHour).padStart(2,'0')}h, fin ${String(nightEndHour).padStart(2,'0')}h (coucher/lever soleil).`;
+      state.nightCalcMsg = msg ? msg.textContent : '';
+      // Save lat/lon to roadbook
       try {
+        await updateRoadbook(roadbook.id, { start_lat: lat, start_lon: lon });
+        state.roadbook = { ...(state.roadbook || {}), start_lat: lat, start_lon: lon };
+      } catch (_) {}
+      // Save params (auto)
+      scheduleParamsSave(0);
+    });
+
+    // Auto-save params (no button). Save on change, debounced.
+    let paramsTimer = null;
+    const saveParams = async () => {
+      const msg = paramsMsg();
+      if (msg) msg.textContent = 'Enregistrement…';
+      try {
+        const getCommon = (key) => {
+          const input = root.querySelector(`[data-param-input="__common__"][data-param-key="${key}"]`);
+          if (!input || input.value === '') return null;
+          const n = Number(input.value);
+          return Number.isFinite(n) ? n : null;
+        };
+        const commonCoeffs = {
+          lt3: getCommon('coeff_lt3'),
+          lt5: getCommon('coeff_lt5'),
+          le9: getCommon('coeff_le9'),
+          gt9: getCommon('coeff_gt9'),
+        };
         for (const scenario of ['prudent','equilibre','ambitieux']) {
           const strat = getScenario(scenario);
           if (!strat) throw new Error(`Stratégie ${scenario} introuvable. Lance d'abord un recalcul.`);
@@ -773,12 +934,8 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
             const n = Number(input.value);
             return Number.isFinite(n) ? n : null;
           };
-          const coeffs = {
-            lt3: getVal('coeff_lt3'),
-            lt5: getVal('coeff_lt5'),
-            le9: getVal('coeff_le9'),
-            gt9: getVal('coeff_gt9'),
-          };
+          const nightStart = getVal('night_start_hour');
+          const nightEnd = getVal('night_end_hour');
           const payload = {
             pace_multiplier: getVal('pace_multiplier'),
             fatigue_base_pct_per_hour: getVal('fatigue_base_pct_per_hour'),
@@ -789,11 +946,15 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
             stop_multiplier: getVal('stop_multiplier'),
             parameters_json: {
               ...(strat.parameters_json && typeof strat.parameters_json === 'object' ? strat.parameters_json : {}),
-              coeffs_min_per_km: coeffs,
+              coeffs_min_per_km: commonCoeffs,
               pace_multiplier: getVal('pace_multiplier'),
               fatigue_base_pct_per_hour: getVal('fatigue_base_pct_per_hour'),
               fatigue_dplus_pct_per_1000m: getVal('fatigue_dplus_pct_per_1000m'),
               night_slowdown_pct: getVal('night_slowdown_pct'),
+              night_start_hour: nightStart,
+              night_end_hour: nightEnd,
+              night_window: [nightStart ?? 21, nightEnd ?? 6],
+              night_enabled: true,
               walk_grade_up_pct_threshold: getVal('walk_grade_up_pct_threshold'),
               walk_speed_kmh: getVal('walk_speed_kmh'),
               stop_multiplier: getVal('stop_multiplier'),
@@ -801,15 +962,23 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
           };
           await updateStrategy(roadbook.id, strat.id, payload);
         }
-        state.comparison = await recalculateRoadbook(roadbook.id, { persist: true });
-        state.selectedScenario = state.comparison?.selected_scenario || state.selectedScenario;
-        state.paramsMsg = 'Paramètres enregistrés et recalcul terminé.';
-        await load(true);
-        if (onChanged) await onChanged();
+        if (msg) msg.textContent = 'Paramètres enregistrés automatiquement. Clique “Recalculer / comparer” pour appliquer au calcul.';
       } catch (e) {
-        if (paramsMsg()) paramsMsg().textContent = `Erreur paramètres: ${e?.data?.detail || e?.message || 'inconnue'}`;
-        if (btn) { btn.disabled = false; btn.textContent = 'Enregistrer paramètres + recalculer'; }
+        if (msg) msg.textContent = `Erreur paramètres: ${e?.data?.detail || e?.message || 'inconnue'}`;
       }
+    };
+    const scheduleParamsSave = (delay = 700) => {
+      if (paramsTimer) clearTimeout(paramsTimer);
+      paramsTimer = setTimeout(() => { paramsTimer = null; saveParams(); }, delay);
+    };
+    root.querySelectorAll('[data-param-input]').forEach((input) => {
+      input.addEventListener('change', () => scheduleParamsSave(0));
+    });
+    root.querySelectorAll('[data-param-step]').forEach((btn) => {
+      btn.addEventListener('click', () => scheduleParamsSave(300));
+    });
+    root.querySelectorAll('[data-param-reset]').forEach((btn) => {
+      btn.addEventListener('click', () => scheduleParamsSave(0));
     });
 
     // Checkpoints: realtime km_cumule <-> km_depuis_precedent + focus after add
@@ -852,7 +1021,11 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
         const next = rows[idx + 1];
         if (next) {
           const nextCum = cpNum(next, 'km_cumule');
-          if (nextCum != null) cpSet(next, 'km_depuis_precedent', nextCum - cum);
+          if (nextCum != null) {
+            const nextSeg = next.querySelector('[data-cp-field="km_depuis_precedent"]');
+            cpSet(next, 'km_depuis_precedent', nextCum - cum);
+            if (nextSeg) nextSeg.dispatchEvent(new Event('change', { bubbles: true }));
+          }
         }
       });
       if (segEl) segEl.addEventListener('input', () => {
@@ -865,7 +1038,11 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
         const next = rows[idx + 1];
         if (next) {
           const nextCum = cpNum(next, 'km_cumule');
-          if (nextCum != null) cpSet(next, 'km_depuis_precedent', nextCum - cum);
+          if (nextCum != null) {
+            const nextSeg = next.querySelector('[data-cp-field="km_depuis_precedent"]');
+            cpSet(next, 'km_depuis_precedent', nextCum - cum);
+            if (nextSeg) nextSeg.dispatchEvent(new Event('change', { bubbles: true }));
+          }
         }
       });
     });

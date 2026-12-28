@@ -235,18 +235,39 @@ class StrategyService:
             if val is not None:
                 setattr(base, field, float(val))
         params_json = strategy.parameters_json or {}
-        coeffs = params_json.get("coeffs_min_per_km") if isinstance(params_json, dict) else None
-        if isinstance(coeffs, dict):
-            cleaned = dict(base.coeffs_min_per_km)
-            for k in ("lt3", "lt5", "le9", "gt9"):
-                if k in coeffs and coeffs[k] is not None:
+        if isinstance(params_json, dict):
+            coeffs = params_json.get("coeffs_min_per_km")
+            if isinstance(coeffs, dict):
+                cleaned = dict(base.coeffs_min_per_km)
+                for k in ("lt3", "lt5", "le9", "gt9"):
+                    if k in coeffs and coeffs[k] is not None:
+                        try:
+                            v = float(coeffs[k])
+                            if v > 0:
+                                cleaned[k] = v
+                        except Exception:
+                            pass
+                base.coeffs_min_per_km = cleaned
+            if params_json.get("night_enabled") is not None:
+                base.night_enabled = bool(params_json.get("night_enabled"))
+            nw = params_json.get("night_window")
+            if isinstance(nw, (list, tuple)) and len(nw) == 2:
+                try:
+                    base.night_start_hour = int(nw[0])
+                    base.night_end_hour = int(nw[1])
+                except Exception:
+                    pass
+            for k in ("night_start_hour", "night_end_hour"):
+                if params_json.get(k) is not None:
                     try:
-                        v = float(coeffs[k])
-                        if v > 0:
-                            cleaned[k] = v
+                        setattr(base, k, int(params_json.get(k)))
                     except Exception:
                         pass
-            base.coeffs_min_per_km = cleaned
+            if params_json.get("night_slowdown_pct") is not None:
+                try:
+                    base.night_slowdown_pct = float(params_json.get("night_slowdown_pct"))
+                except Exception:
+                    pass
         base.name = strategy.scenario_type if strategy.scenario_type in SCENARIO_ORDER else "equilibre"  # type: ignore[assignment]
         return base
 

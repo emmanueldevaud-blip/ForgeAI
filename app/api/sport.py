@@ -618,6 +618,22 @@ async def update_roadbook(
         roadbook.strategie_secondaire = data.strategie_secondaire
     if data.objectif_chrono is not None:
         roadbook.objectif_chrono = data.objectif_chrono
+    if data.start_location is not None:
+        roadbook.start_location = data.start_location
+    if data.finish_location is not None:
+        roadbook.finish_location = data.finish_location
+    if data.start_lat is not None:
+        roadbook.start_lat = data.start_lat
+    if data.start_lon is not None:
+        roadbook.start_lon = data.start_lon
+    if data.date_heure_depart is not None:
+        roadbook.date_heure_depart = data.date_heure_depart
+    if data.distance_totale_km is not None:
+        roadbook.distance_totale_km = data.distance_totale_km
+    if data.dplus_totaux_m is not None:
+        roadbook.dplus_totaux_m = data.dplus_totaux_m
+    if data.dminus_totaux_m is not None:
+        roadbook.dminus_totaux_m = data.dminus_totaux_m
     await planning.db.commit()
     await planning.db.refresh(roadbook)
     return roadbook

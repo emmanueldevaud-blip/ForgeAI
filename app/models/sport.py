@@ -455,6 +455,8 @@ class Roadbook(Base):
     arrival_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # UTC
     start_location: Mapped[str | None] = mapped_column(String(200), nullable=True)
     finish_location: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    start_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    start_lon: Mapped[float | None] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", server_default="draft")
     reference_source: Mapped[str | None] = mapped_column(String(50), nullable=True)
     calculation_notes: Mapped[str | None] = mapped_column(Text, nullable=True)

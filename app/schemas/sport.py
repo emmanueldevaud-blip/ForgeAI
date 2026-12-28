@@ -565,6 +565,8 @@ class RoadbookBaseFields(BaseModel):
     arrival_deadline_at: Optional[datetime] = None
     start_location: Optional[str] = Field(None, max_length=200)
     finish_location: Optional[str] = Field(None, max_length=200)
+    start_lat: Optional[float] = Field(None, ge=-90, le=90)
+    start_lon: Optional[float] = Field(None, ge=-180, le=180)
     status: Optional[str] = Field(None, max_length=30)
     reference_source: Optional[str] = Field(None, max_length=50)
     calculation_notes: Optional[str] = None
@@ -661,6 +663,8 @@ class RoadbookResponse(BaseModel):
     arrival_deadline_at: Optional[datetime] = None
     start_location: Optional[str] = None
     finish_location: Optional[str] = None
+    start_lat: Optional[float] = None
+    start_lon: Optional[float] = None
     status: str = "draft"
     reference_source: Optional[str] = None
     calculation_notes: Optional[str] = None

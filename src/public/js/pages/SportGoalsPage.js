@@ -33,6 +33,7 @@ export class SportGoalsPage {
     this.roadbooks = [];
     this.season = null;
     this.year = new Date().getFullYear() + 1;
+    this.showAll = true;
     this.error = null;
     this.message = null;
     this.saving = false;
@@ -71,11 +72,15 @@ export class SportGoalsPage {
     const byId = new Map();
     for (const g of allGoals) byId.set(Number(g.id), { ...g, recent_28d: g.recent_28d || {} });
     for (const g of seasonGoals) byId.set(Number(g.id), { ...(byId.get(Number(g.id)) || {}), ...g, recent_28d: g.recent_28d || (byId.get(Number(g.id)) || {}).recent_28d || {} });
-    const goals = Array.from(byId.values()).sort((a, b) => {
+    const allMerged = Array.from(byId.values()).sort((a, b) => {
       const da = a.target_date || '9999-12-31';
       const db = b.target_date || '9999-12-31';
       if (da !== db) return String(da).localeCompare(String(db));
       return Number(a.id || 0) - Number(b.id || 0);
+    });
+    const goals = this.showAll ? allMerged : allMerged.filter(g => {
+      const y = g.season_year != null ? Number(g.season_year) : (g.target_date ? Number(String(g.target_date).slice(0,4)) : null);
+      return y === Number(this.year);
     });
     const realized = season.realized || {};
     const projected = season.projected || {};
@@ -105,7 +110,7 @@ export class SportGoalsPage {
         </div>
         <div class="page-header-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" data-goal-new>Nouvel objectif</button>
-          <label style="font-size:13px;">Saison <select data-season-year class="form-control" style="width:110px;display:inline-block;">${this._seasonList().map(y => `<option value="${y}" ${y === this.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+          <label style="font-size:13px;">Saison <select data-season-year class="form-control" style="width:130px;display:inline-block;"><option value="all" ${this.showAll ? 'selected' : ''}>Toutes</option>${this._seasonList().map(y => `<option value="${y}" ${(!this.showAll && y === this.year) ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
         </div>
       </div>
       ${this.error ? '<div class="card" role="alert"><div class="card-body">Impossible de charger les objectifs.</div></div>' : ''}
@@ -230,7 +235,12 @@ export class SportGoalsPage {
 
   _bindEvents() {
     const yearInput = this.element.querySelector('[data-season-year]');
-    if (yearInput) yearInput.addEventListener('change', async () => { this.year = Number(yearInput.value) || this.year; await this.initialize(); this._renderContent(); });
+    if (yearInput) yearInput.addEventListener('change', async () => {
+      const v = yearInput.value;
+      this.showAll = (v === 'all');
+      if (!this.showAll) this.year = Number(v) || this.year;
+      await this.initialize(); this._renderContent();
+    });
 
     this.element.querySelector('[data-goal-new]')?.addEventListener('click', () => this._openNewGoalModal());
     this.element.querySelector('[data-roadbook-new]')?.addEventListener('click', () => this._openNewRoadbookModal());

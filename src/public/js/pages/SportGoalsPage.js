@@ -10,8 +10,8 @@ const GOAL_TYPES = [
   { value: 'activities', label: "Nombre d'activités", unit: 'activités' },
 ];
 
-const STATUSES = ['active', 'planned', 'done', 'achieved', 'missed', 'cancelled'];
-const STATUS_LABELS = { active: 'Actif', planned: 'Planifié', done: 'Terminé', achieved: 'Atteint', missed: 'Manqué', cancelled: 'Annulé' };
+const STATUSES = ['active', 'achieved', 'cancelled'];
+const STATUS_LABELS = { active: 'Actif', achieved: 'Atteint', cancelled: 'Annulé', planned: 'Actif', done: 'Atteint', missed: 'Annulé', completed: 'Atteint' };
 
 // Roadbook slope categories (mapping SlopeCategory)
 const SLOPE_CATEGORIES = [
@@ -106,7 +106,6 @@ export class SportGoalsPage {
         <div class="page-header-left">
           <span class="sport-kicker">FORGEAI SPORT · MES COURSES</span>
           <h1>Mes courses</h1>
-          <p class="strategy-muted" style="margin:6px 0 0;max-width:820px">Une course = un objectif. Ouvre une course pour gérer son roadbook et sa stratégie dans une seule fiche.</p>
         </div>
         <div class="page-header-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" data-goal-new>Nouvel objectif</button>
@@ -116,25 +115,65 @@ export class SportGoalsPage {
       ${this.error ? '<div class="card" role="alert"><div class="card-body">Impossible de charger les objectifs.</div></div>' : ''}
       ${this.message ? `<div class="card sport-card" style="margin-bottom:16px;" role="status"><div class="card-body" data-goal-message style="font-size:14px;">${this._esc(this.message)}</div></div>` : ''}
 
-      <div class="sport-dashboard-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px;">
+            <div class="sport-dashboard-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px;">
         ${this._stat(`Volume réalisé ${this.year}`, `${realized.distance_km ?? 0} km`, `Projection année: ${projected.distance_km != null ? projected.distance_km + ' km' : 'n/d'}${projected.basis === 'recent_28d' ? ' (base : 28 derniers jours)' : ''}`)}
         ${this._stat('28 derniers jours', `${recent28.distance_km ?? 0} km`, `D+ ${recent28.dplus_m ?? 0} m · ${recent28.duration_hours ?? 0} h · ${recent28.activities_count ?? 0} activités · ${recent28.active_days ?? 0} jours actifs`)}
         ${this._stat(`D+ réalisé ${this.year}`, `${realized.dplus_m ?? 0} m`, `Projection année: ${projected.dplus_m != null ? projected.dplus_m + ' m' : 'n/d'}${projected.basis === 'recent_28d' ? ' (base : 28 derniers jours)' : ''}`)}
         ${this._stat('Temps / charge', `${realized.duration_hours ?? 0} h`, `${realized.activities_count ?? 0} activités · ${realized.active_days ?? 0} jours actifs`)}
-        ${this._stat('Risques', (risks[0]?.level || 'ok').toUpperCase(), risks.slice(0,2).map(r => this._esc(r.message)).join(' · ') || 'Aucun risque détecté')}
       </div>
 
       <div class="card sport-card" style="margin-bottom:16px;">
         <div class="card-header"><div><span class="sport-eyebrow">VISION SAISON</span><h2>Progression annuelle & risques</h2></div></div>
         <div class="card-body">
-          ${(risks || []).length ? `<ul>${risks.map(r => `<li><strong>${this._esc(r.level || '')}</strong> · ${this._esc(r.message || '')}</li>`).join('')}</ul>` : '<p>Aucun risque identifié.</p>'}
-          <p style="font-size:13px;color:#64748b;margin-bottom:0;">Comparaison prévu/réalisé basée sur les activités Garmin synchronisées. Les métriques absentes ne sont pas inventées.</p>
+          ${(() => {
+            const pct = (value, target) => {
+              const v = Number(value);
+              const t = Number(target);
+              if (!Number.isFinite(v) || !Number.isFinite(t) || t <= 0) return null;
+              return Math.max(0, Math.min(100, Math.round((v / t) * 100)));
+            };
+            const bar = (label, value, target, unit, color) => {
+              const p = pct(value, target);
+              const safeValue = Number(value || 0);
+              const safeTarget = (target != null && Number.isFinite(Number(target))) ? Number(target) : null;
+              const status = p == null ? 'n/d' : `${p}%`;
+              return `
+                <div style="padding:12px;border:1px solid #e5e7eb;border-radius:12px;background:#fff;">
+                  <div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:8px;">
+                    <div style="font-weight:600;color:#0f172a;">${this._esc(label)}</div>
+                    <div style="font-size:12px;color:#64748b;">${this._esc(String(safeValue))}${unit} / ${safeTarget != null ? this._esc(String(safeTarget)) + unit : 'n/d'}</div>
+                  </div>
+                  <div style="height:10px;background:#e5e7eb;border-radius:999px;overflow:hidden;">
+                    <div style="height:100%;width:${p ?? 0}%;background:${color};border-radius:999px;transition:width .2s ease;"></div>
+                  </div>
+                  <div style="margin-top:6px;font-size:12px;color:#475569;">${status}${projected.basis === 'recent_28d' ? ' · projection base 28 jours' : ''}</div>
+                </div>`;
+            };
+            const riskColor = (level) => ({ high: '#dc2626', medium: '#d97706', low: '#2563eb', ok: '#16a34a' }[String(level || '').toLowerCase()] || '#64748b');
+            const riskBg = (level) => ({ high: '#fef2f2', medium: '#fffbeb', low: '#eff6ff', ok: '#f0fdf4' }[String(level || '').toLowerCase()] || '#f8fafc');
+            const riskLabel = (level) => ({ high: 'Élevé', medium: 'Modéré', low: 'Faible', ok: 'OK' }[String(level || '').toLowerCase()] || (level || 'Info'));
+            const riskItems = Array.isArray(risks) ? risks : [];
+            return `
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:14px;">
+                ${bar('Distance', realized.distance_km ?? 0, projected.distance_km, ' km', '#2563eb')}
+                ${bar('Dénivelé +', realized.dplus_m ?? 0, projected.dplus_m, ' m', '#16a34a')}
+                ${bar('Temps', realized.duration_hours ?? 0, projected.duration_hours, ' h', '#f59e0b')}
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+                ${riskItems.length ? riskItems.map(r => `
+                  <div style="display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid ${riskColor(r.level)}22;border-left:4px solid ${riskColor(r.level)};border-radius:10px;background:${riskBg(r.level)};">
+                    <span style="display:inline-flex;align-items:center;justify-content:center;min-width:54px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;color:${riskColor(r.level)};background:#fff;border:1px solid ${riskColor(r.level)}33;">${this._esc(riskLabel(r.level))}</span>
+                    <div style="font-size:13px;color:#334155;line-height:1.4;">${this._esc(r.message || '')}</div>
+                  </div>`).join('') : `
+                  <div style="display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid #16a34a22;border-left:4px solid #16a34a;border-radius:10px;background:#f0fdf4;">
+                    <span style="display:inline-flex;align-items:center;justify-content:center;min-width:54px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;color:#16a34a;background:#fff;border:1px solid #16a34a33;">OK</span>
+                    <div style="font-size:13px;color:#334155;line-height:1.4;">Aucun risque détecté.</div>
+                  </div>`}
+              </div>`;
+          })()}
         </div>
-      </div>
-
-      ${section('COURSE ACTIVE / PRIORITAIRE', 'Objectif prioritaire', 'La course active est pilotée en premier. UTPMA 2027 doit rester la référence active.', active, 'Aucune course active.')}
-      ${section('COURSES TERMINÉES', 'Historique et références', 'Bourbon 2025 et GTA 2026 servent de référence réelle (temps réalisé, pas estimation).', done, 'Aucune course terminée.')}
-      ${section('COURSES FUTURES / PROJETS', 'À planifier', 'Courses futures ou projets à préparer.', [...future, ...cancelled], 'Aucune course future/projet.')}
+      </div>      ${section('COURSE ACTIVE / PRIORITAIRE', 'Objectif prioritaire', '', active, 'Aucune course active.')}
+      ${section('COURSES TERMINÉES', 'Historique et références', '', done, 'Aucune course terminée.')}
     `;
     this._bindEvents();
   }
@@ -710,7 +749,7 @@ export class SportGoalsPage {
         <div class="form-row">
           <label><span>Temps cible (hh:mm, optionnel)</span><input class="form-control" name="target_time" type="text" placeholder="18:30" value="${g.target_duration_seconds ? esc(this._timeInput(g.target_duration_seconds)) : ''}"></label>
           <label><span>Strat├®gie course / notes</span><input class="form-control" name="race_strategy" maxlength="300" placeholder="D├®part prudent, marche active en mont├®es, ravitos r├®guliers" value="${esc(meta.race_strategy || '')}"></label>
-          <label><span>Statut</span><select class="form-control" name="status">${STATUSES.map(s => `<option value="${s}" ${sel(g.status || 'active', s)}>${STATUS_LABELS[s]}</option>`).join('')}</select></label>
+          <label><span>Statut</span><select class="form-control" name="status">${(() => { const cur = g.status || 'active'; const opts = [...STATUSES]; if (cur && !opts.includes(cur)) opts.push(cur); return opts.map(s => `<option value="${s}" ${sel(cur, s)}>${STATUS_LABELS[s] || s}</option>`).join(''); })()}</select></label>
         </div>
         <div class="form-actions">
           <span data-goal-modal-message role="status" style="font-size:13px;color:#b91c1c;"></span>
@@ -831,7 +870,7 @@ export class SportGoalsPage {
           <div style="margin-top:10px;">
             <label style="font-size:13px;">Statut
               <select class="form-control" data-goal-status="${goal.id}">
-                ${STATUSES.map(s => `<option value="${s}" ${goal.status===s?'selected':''}>${STATUS_LABELS[s]}</option>`).join('')}
+                ${(() => { const cur = goal.status || 'active'; const opts = [...STATUSES]; if (cur && !opts.includes(cur)) opts.push(cur); return opts.map(s => `<option value="${s}" ${cur===s?'selected':''}>${STATUS_LABELS[s] || s}</option>`).join(''); })()}
               </select>
             </label>
           </div>

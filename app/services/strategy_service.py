@@ -234,6 +234,19 @@ class StrategyService:
             val = getattr(strategy, field, None)
             if val is not None:
                 setattr(base, field, float(val))
+        params_json = strategy.parameters_json or {}
+        coeffs = params_json.get("coeffs_min_per_km") if isinstance(params_json, dict) else None
+        if isinstance(coeffs, dict):
+            cleaned = dict(base.coeffs_min_per_km)
+            for k in ("lt3", "lt5", "le9", "gt9"):
+                if k in coeffs and coeffs[k] is not None:
+                    try:
+                        v = float(coeffs[k])
+                        if v > 0:
+                            cleaned[k] = v
+                    except Exception:
+                        pass
+            base.coeffs_min_per_km = cleaned
         base.name = strategy.scenario_type if strategy.scenario_type in SCENARIO_ORDER else "equilibre"  # type: ignore[assignment]
         return base
 

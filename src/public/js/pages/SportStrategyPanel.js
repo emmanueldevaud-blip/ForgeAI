@@ -170,7 +170,7 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
     const selected = getSelectedResult();
     const rb = state.roadbook;
     const nutrition = cmp?.nutrition_reference;
-    const tab = state.activeTab === 'strategie' ? 'strategie' : 'roadbook';
+    const tab = (state.activeTab === 'strategie' || state.activeTab === 'params') ? state.activeTab : 'roadbook';
     const tabBtn = (key, label) => `<button type="button" class="btn ${tab===key?'btn-primary':'btn-secondary'} btn-sm" data-course-tab="${key}" style="min-width:150px">${label}</button>`;
 
     root.innerHTML = `
@@ -206,6 +206,7 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
         <span class="strategy-muted" style="font-weight:600;margin-right:4px">Vue :</span>
         ${tabBtn('roadbook','Roadbook')}
         ${tabBtn('strategie','Stratégie')}
+        ${tabBtn('params','Paramètres')}
         <span class="strategy-muted" style="margin-left:auto">1 course = 1 objectif · 1 roadbook · stratégies calculées</span>
       </div>
 
@@ -404,6 +405,88 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
           </table></div>` : '<p class="strategy-muted">Aucun roadbook calculé. Lance un recalcul.</p>'}
           <p class="strategy-muted" style="margin-top:10px">Document généré par ForgeAI (estimation). Vérifier barrières horaires, météo, matériel et autonomie avant départ. Nutrition = référence/estimation, pas prescription médicale.</p>
         </div></div>
+
+        <div class="card" data-course-section="params" style="margin-bottom:16px">
+          <div class="card-body">
+            <div class="sport-eyebrow">Paramètres de course (base de calcul)</div>
+            <h3 style="margin:4px 0 6px">Coefficients & facteurs de scénario</h3>
+            <p class="strategy-muted" style="margin:0 0 12px 0">Ces paramètres servent de base au calcul des temps/allures. Modifie-les puis clique “Enregistrer + recalculer”. Valeurs par défaut = moteur actuel.</p>
+            ${(() => {
+              const DEFAULT_COEFFS = { lt3: 6.75, lt5: 7.25, le9: 9.0, gt9: 12.0 };
+              const DEFAULTS = {
+                prudent:   { pace_multiplier:1.10, fatigue_base_pct_per_hour:2.0, fatigue_dplus_pct_per_1000m:1.0, night_slowdown_pct:8.0, walk_grade_up_pct_threshold:12.0, walk_speed_kmh:4.0, stop_multiplier:1.15 },
+                equilibre: { pace_multiplier:1.00, fatigue_base_pct_per_hour:1.2, fatigue_dplus_pct_per_1000m:0.6, night_slowdown_pct:5.0, walk_grade_up_pct_threshold:15.0, walk_speed_kmh:4.2, stop_multiplier:1.00 },
+                ambitieux: { pace_multiplier:0.93, fatigue_base_pct_per_hour:0.8, fatigue_dplus_pct_per_1000m:0.3, night_slowdown_pct:3.0, walk_grade_up_pct_threshold:18.0, walk_speed_kmh:4.5, stop_multiplier:0.90 },
+              };
+              const rows = [
+                { key:'coeff_lt3', label:'Pente < 3% (min/km)', step:0.05, min:1, max:30, get:(p,c)=> (c.lt3 ?? DEFAULT_COEFFS.lt3), set:(p,c,v)=>{c.lt3=v;}, kind:'coeff' },
+                { key:'coeff_lt5', label:'Pente 3–5% (min/km)', step:0.05, min:1, max:30, get:(p,c)=> (c.lt5 ?? DEFAULT_COEFFS.lt5), set:(p,c,v)=>{c.lt5=v;}, kind:'coeff' },
+                { key:'coeff_le9', label:'Pente 5–9% (min/km)', step:0.05, min:1, max:40, get:(p,c)=> (c.le9 ?? DEFAULT_COEFFS.le9), set:(p,c,v)=>{c.le9=v;}, kind:'coeff' },
+                { key:'coeff_gt9', label:'Pente > 9% (min/km)', step:0.1, min:1, max:60, get:(p,c)=> (c.gt9 ?? DEFAULT_COEFFS.gt9), set:(p,c,v)=>{c.gt9=v;}, kind:'coeff' },
+                { key:'pace_multiplier', label:'Multiplicateur allure (scénario)', step:0.01, min:0.5, max:2.0 },
+                { key:'fatigue_base_pct_per_hour', label:'Fatigue base (%/h)', step:0.1, min:0, max:20 },
+                { key:'fatigue_dplus_pct_per_1000m', label:'Fatigue D+ (%/1000m)', step:0.1, min:0, max:20 },
+                { key:'night_slowdown_pct', label:'Ralentissement nuit (%)', step:0.5, min:0, max:50 },
+                { key:'walk_grade_up_pct_threshold', label:'Seuil marche montée (%)', step:0.5, min:0, max:50 },
+                { key:'walk_speed_kmh', label:'Vitesse marche (km/h)', step:0.1, min:1, max:10 },
+                { key:'stop_multiplier', label:'Multiplicateur arrêts', step:0.01, min:0, max:3 },
+              ];
+              const getScenario = (name) => (state.strategies || []).find(s => s.scenario_type === name) || null;
+              const getParams = (name) => {
+                const strat = getScenario(name);
+                const p = (strat?.parameters_json && typeof strat.parameters_json === 'object') ? { ...strat.parameters_json } : {};
+                const defs = DEFAULTS[name] || DEFAULTS.equilibre;
+                for (const k of ['pace_multiplier','fatigue_base_pct_per_hour','fatigue_dplus_pct_per_1000m','night_slowdown_pct','walk_grade_up_pct_threshold','walk_speed_kmh','stop_multiplier']) {
+                  if (p[k] == null) p[k] = (strat && strat[k] != null) ? strat[k] : defs[k];
+                }
+                const coeffs = (p.coeffs_min_per_km && typeof p.coeffs_min_per_km === 'object') ? { ...DEFAULT_COEFFS, ...p.coeffs_min_per_km } : { ...DEFAULT_COEFFS };
+                return { strat, p, coeffs, defs };
+              };
+              const numVal = (v) => (v == null || v === '' || !Number.isFinite(Number(v))) ? '' : Number(v);
+              const card = (name, title) => {
+                const { strat, p, coeffs } = getParams(name);
+                const sid = strat?.id || '';
+                const field = (row) => {
+                  const val = row.kind === 'coeff' ? coeffs[row.key.replace('coeff_','')] : p[row.key];
+                  return `
+                    <div style="display:grid;grid-template-columns:minmax(180px,1.4fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9">
+                      <div style="font-size:12px;color:#334155">${esc(row.label)}</div>
+                      <div style="display:inline-flex;align-items:center;gap:6px;justify-self:end">
+                        <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(name)}" data-param-key="${esc(row.key)}" data-param-delta="-${row.step}" style="min-width:34px">−</button>
+                        <input type="number" step="${row.step}" min="${row.min}" max="${row.max}" value="${esc(String(numVal(val)))}" data-param-input="${esc(name)}" data-param-key="${esc(row.key)}" style="width:92px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:right" />
+                        <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(name)}" data-param-key="${esc(row.key)}" data-param-delta="${row.step}" style="min-width:34px">+</button>
+                      </div>
+                    </div>`;
+                };
+                return `
+                  <div class="card" style="border:1px solid #e2e8f0;box-shadow:none">
+                    <div class="card-body">
+                      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+                        <div>
+                          <div style="font-weight:700;color:#0f172a">${esc(title)}</div>
+                          <div class="strategy-muted">${esc(name)} ${sid ? `· stratégie #${sid}` : '· (stratégie non initialisée)'}</div>
+                        </div>
+                        <button type="button" class="btn btn-secondary btn-sm" data-param-reset="${esc(name)}">Réinitialiser défauts</button>
+                      </div>
+                      <div data-param-card="${esc(name)}">
+                        ${rows.map(field).join('')}
+                      </div>
+                    </div>
+                  </div>`;
+              };
+              return `
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
+                  ${card('prudent','Prudent')}
+                  ${card('equilibre','Équilibré')}
+                  ${card('ambitieux','Ambitieux')}
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px">
+                  <button type="button" class="btn btn-primary btn-sm" data-save-params-recalc>Enregistrer paramètres + recalculer</button>
+                  <span class="strategy-muted" id="params-editor-msg">${esc(state.paramsMsg || '')}</span>
+                </div>`;
+            })()}
+          </div>
+        </div>
       </div>
     `;
     bind();
@@ -411,11 +494,11 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
 
   function bind() {
     if (!root) return;
-    const tab = state.activeTab === 'strategie' ? 'strategie' : 'roadbook';
+    const tab = (state.activeTab === 'strategie' || state.activeTab === 'params') ? state.activeTab : 'roadbook';
     root.querySelectorAll('[data-course-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-course-tab');
-        if (next !== 'roadbook' && next !== 'strategie') return;
+        if (!['roadbook','strategie','params'].includes(next)) return;
         state.activeTab = next;
         render();
       });
@@ -630,6 +713,105 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
         }
       });
     });
+    // Params tab handlers
+    const paramsMsg = () => root.querySelector('#params-editor-msg');
+    const getScenario = (name) => (state.strategies || []).find(s => s.scenario_type === name) || null;
+    const DEFAULT_COEFFS = { lt3: 6.75, lt5: 7.25, le9: 9.0, gt9: 12.0 };
+    const DEFAULTS = {
+      prudent:   { pace_multiplier:1.10, fatigue_base_pct_per_hour:2.0, fatigue_dplus_pct_per_1000m:1.0, night_slowdown_pct:8.0, walk_grade_up_pct_threshold:12.0, walk_speed_kmh:4.0, stop_multiplier:1.15, coeffs_min_per_km:{...DEFAULT_COEFFS} },
+      equilibre: { pace_multiplier:1.00, fatigue_base_pct_per_hour:1.2, fatigue_dplus_pct_per_1000m:0.6, night_slowdown_pct:5.0, walk_grade_up_pct_threshold:15.0, walk_speed_kmh:4.2, stop_multiplier:1.00, coeffs_min_per_km:{...DEFAULT_COEFFS} },
+      ambitieux: { pace_multiplier:0.93, fatigue_base_pct_per_hour:0.8, fatigue_dplus_pct_per_1000m:0.3, night_slowdown_pct:3.0, walk_grade_up_pct_threshold:18.0, walk_speed_kmh:4.5, stop_multiplier:0.90, coeffs_min_per_km:{...DEFAULT_COEFFS} },
+    };
+    root.querySelectorAll('[data-param-step]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const scenario = btn.getAttribute('data-param-step');
+        const key = btn.getAttribute('data-param-key');
+        const delta = Number(btn.getAttribute('data-param-delta') || 0);
+        const input = root.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
+        if (!input) return;
+        const step = Number(input.step || 1);
+        const min = input.min === '' ? -Infinity : Number(input.min);
+        const max = input.max === '' ? Infinity : Number(input.max);
+        const cur = input.value === '' ? 0 : Number(input.value);
+        let next = (Number.isFinite(cur) ? cur : 0) + delta;
+        // round to step precision
+        const decimals = (String(step).split('.')[1] || '').length;
+        next = Number(next.toFixed(Math.max(decimals, 0)));
+        next = Math.min(max, Math.max(min, next));
+        input.value = String(next);
+      });
+    });
+    root.querySelectorAll('[data-param-reset]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const scenario = btn.getAttribute('data-param-reset');
+        const defs = DEFAULTS[scenario];
+        if (!defs) return;
+        const card = root.querySelector(`[data-param-card="${scenario}"]`);
+        if (!card) return;
+        const setVal = (key, val) => {
+          const input = card.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
+          if (input) input.value = String(val);
+        };
+        setVal('coeff_lt3', defs.coeffs_min_per_km.lt3);
+        setVal('coeff_lt5', defs.coeffs_min_per_km.lt5);
+        setVal('coeff_le9', defs.coeffs_min_per_km.le9);
+        setVal('coeff_gt9', defs.coeffs_min_per_km.gt9);
+        ['pace_multiplier','fatigue_base_pct_per_hour','fatigue_dplus_pct_per_1000m','night_slowdown_pct','walk_grade_up_pct_threshold','walk_speed_kmh','stop_multiplier'].forEach(k => setVal(k, defs[k]));
+        if (paramsMsg()) paramsMsg().textContent = `Valeurs par défaut réappliquées pour ${scenario} (non enregistrées).`;
+      });
+    });
+    root.querySelector('[data-save-params-recalc]')?.addEventListener('click', async () => {
+      const btn = root.querySelector('[data-save-params-recalc]');
+      if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement…'; }
+      try {
+        for (const scenario of ['prudent','equilibre','ambitieux']) {
+          const strat = getScenario(scenario);
+          if (!strat) throw new Error(`Stratégie ${scenario} introuvable. Lance d'abord un recalcul.`);
+          const getVal = (key) => {
+            const input = root.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
+            if (!input || input.value === '') return null;
+            const n = Number(input.value);
+            return Number.isFinite(n) ? n : null;
+          };
+          const coeffs = {
+            lt3: getVal('coeff_lt3'),
+            lt5: getVal('coeff_lt5'),
+            le9: getVal('coeff_le9'),
+            gt9: getVal('coeff_gt9'),
+          };
+          const payload = {
+            pace_multiplier: getVal('pace_multiplier'),
+            fatigue_base_pct_per_hour: getVal('fatigue_base_pct_per_hour'),
+            fatigue_dplus_pct_per_1000m: getVal('fatigue_dplus_pct_per_1000m'),
+            night_slowdown_pct: getVal('night_slowdown_pct'),
+            walk_grade_up_pct_threshold: getVal('walk_grade_up_pct_threshold'),
+            walk_speed_kmh: getVal('walk_speed_kmh'),
+            stop_multiplier: getVal('stop_multiplier'),
+            parameters_json: {
+              ...(strat.parameters_json && typeof strat.parameters_json === 'object' ? strat.parameters_json : {}),
+              coeffs_min_per_km: coeffs,
+              pace_multiplier: getVal('pace_multiplier'),
+              fatigue_base_pct_per_hour: getVal('fatigue_base_pct_per_hour'),
+              fatigue_dplus_pct_per_1000m: getVal('fatigue_dplus_pct_per_1000m'),
+              night_slowdown_pct: getVal('night_slowdown_pct'),
+              walk_grade_up_pct_threshold: getVal('walk_grade_up_pct_threshold'),
+              walk_speed_kmh: getVal('walk_speed_kmh'),
+              stop_multiplier: getVal('stop_multiplier'),
+            },
+          };
+          await updateStrategy(roadbook.id, strat.id, payload);
+        }
+        state.comparison = await recalculateRoadbook(roadbook.id, { persist: true });
+        state.selectedScenario = state.comparison?.selected_scenario || state.selectedScenario;
+        state.paramsMsg = 'Paramètres enregistrés et recalcul terminé.';
+        await load(true);
+        if (onChanged) await onChanged();
+      } catch (e) {
+        if (paramsMsg()) paramsMsg().textContent = `Erreur paramètres: ${e?.data?.detail || e?.message || 'inconnue'}`;
+        if (btn) { btn.disabled = false; btn.textContent = 'Enregistrer paramètres + recalculer'; }
+      }
+    });
+
     // Checkpoints: realtime km_cumule <-> km_depuis_precedent + focus after add
     const cpRows = () => Array.from(root.querySelectorAll('[data-cp-row]'));
     const cpNum = (row, name) => {

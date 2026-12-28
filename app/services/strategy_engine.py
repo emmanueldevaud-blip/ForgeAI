@@ -446,6 +446,7 @@ def compute_enriched_plan(course: CourseInput, scenario: ScenarioParams) -> dict
         ],
         "parameters": {
             "pace_multiplier": scenario.pace_multiplier,
+            "coeffs_min_per_km": dict(scenario.coeffs_min_per_km),
             "fatigue_base_pct_per_hour": scenario.fatigue_base_pct_per_hour,
             "fatigue_dplus_pct_per_1000m": scenario.fatigue_dplus_pct_per_1000m,
             "night_enabled": scenario.night_enabled,

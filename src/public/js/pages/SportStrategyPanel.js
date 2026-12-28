@@ -200,7 +200,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         .strategy-editor td{min-width:72px}
         @media (max-width: 640px) {
           .param-row { grid-template-columns: 1fr !important; gap:6px !important; }
-          .param-row > div:last-child { justify-self:start !important; }
+          .param-row > div:last-child { justify-self:stretch !important; width:100% !important; }
+          .param-row-controls { width:100% !important; justify-content:space-between !important; }
+          .param-row-controls input { width:auto !important; flex:1 1 0 !important; }
           .strategy-grid { grid-template-columns: 1fr; }
           .strategy-charts { grid-template-columns: 1fr; }
           .strategy-kpi .value { font-size: 18px; }
@@ -484,11 +486,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               ];
               const field = (scope, row, val) => `
                 <div class="param-row" style="display:grid;grid-template-columns:minmax(0,1.4fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9">
-                  <div style="font-size:12px;color:inherit;opacity:.9">${esc(row.label)}</div>
-                  <div style="display:inline-flex;align-items:center;gap:6px;justify-self:end;max-width:100%">
-                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="-${row.step}" style="min-width:34px;padding:4px 8px">−</button>
-                    <input type="number" step="${row.step}" min="${row.min}" max="${row.max}" value="${esc(String(numVal(val)))}" data-param-input="${esc(scope)}" data-param-key="${esc(row.key)}" style="width:84px;max-width:100%;padding:6px 6px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:right" />
-                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="${row.step}" style="min-width:34px;padding:4px 8px">+</button>
+                  <div style="font-size:12px;color:inherit;opacity:.9;min-width:0">${esc(row.label)}</div>
+                  <div class="param-row-controls" style="display:inline-flex;align-items:center;gap:6px;justify-self:end;max-width:100%;min-width:0;flex-wrap:nowrap">
+                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="-${row.step}" style="min-width:32px;padding:4px 6px;flex:0 0 auto">−</button>
+                    <input type="number" step="${row.step}" min="${row.min}" max="${row.max}" value="${esc(String(numVal(val)))}" data-param-input="${esc(scope)}" data-param-key="${esc(row.key)}" style="width:72px;min-width:0;max-width:100%;padding:6px 4px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:right;flex:1 1 72px" />
+                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="${row.step}" style="min-width:32px;padding:4px 6px;flex:0 0 auto">+</button>
                   </div>
                 </div>`;
 

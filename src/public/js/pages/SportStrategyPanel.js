@@ -177,8 +177,10 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
     root.innerHTML = `
       <style>
-        .strategy-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-bottom:16px; }
-        .strategy-kpi { border:1px solid #e2e8f0; border-radius:10px; padding:12px; background:#fff; }
+        .strategy-print-root { max-width:100%; overflow-x:hidden; }
+        .strategy-print-root .card { min-width:0; max-width:100%; }
+        .strategy-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; margin-bottom:16px; }
+        .strategy-kpi { border:1px solid #e2e8f0; border-radius:10px; padding:12px; background:#fff; min-width:0; overflow:hidden; }
         .strategy-kpi .label{font-size:12px;color:#64748b;margin-bottom:4px}
         .strategy-kpi .value{font-size:20px;font-weight:700;color:#0f172a}
         .strategy-kpi .sub{font-size:12px;color:#64748b;margin-top:4px}
@@ -189,13 +191,25 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         .strategy-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0 16px}
         .strategy-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#eff6ff;color:#1d4ed8}
         .strategy-pill.ok{background:#ecfdf5;color:#047857}.strategy-pill.warn{background:#fff7ed;color:#c2410c}.strategy-pill.bad{background:#fef2f2;color:#b91c1c}
-        .strategy-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:12px 0 16px}
+        .strategy-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin:12px 0 16px}
         .strategy-chart{border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#fff}
         .strategy-chart-title{font-size:12px;font-weight:600;color:#334155;margin-bottom:6px}
         .strategy-warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;padding:10px 12px;border-radius:8px;font-size:12px;line-height:1.5}
         .strategy-editor input[type="number"], .strategy-editor input[type="text"]{width:100%;min-width:64px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px}
         .strategy-editor select{width:100%;min-width:72px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px}
         .strategy-editor td{min-width:72px}
+        @media (max-width: 640px) {
+          .param-row { grid-template-columns: 1fr !important; gap:6px !important; }
+          .param-row > div:last-child { justify-self:start !important; }
+          .strategy-grid { grid-template-columns: 1fr; }
+          .strategy-charts { grid-template-columns: 1fr; }
+          .strategy-kpi .value { font-size: 18px; }
+          .strategy-card { padding: 0; }
+          .strategy-table th, .strategy-table td { padding: 6px 4px; font-size: 11px; }
+          .strategy-actions { gap: 6px; }
+          .strategy-actions .btn { width: 100%; justify-content: center; }
+          .strategy-editor input, .strategy-editor select { min-width: 72px; }
+        }
         @media print {
           body * { visibility: hidden !important; }
           .strategy-print-root, .strategy-print-root * { visibility: visible !important; }
@@ -469,12 +483,12 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 { key:'stop_multiplier', label:'Multiplicateur arrêts', step:0.01, min:0, max:3 },
               ];
               const field = (scope, row, val) => `
-                <div style="display:grid;grid-template-columns:minmax(180px,1.4fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9">
+                <div class="param-row" style="display:grid;grid-template-columns:minmax(0,1.4fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9">
                   <div style="font-size:12px;color:inherit;opacity:.9">${esc(row.label)}</div>
-                  <div style="display:inline-flex;align-items:center;gap:6px;justify-self:end">
-                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="-${row.step}" style="min-width:34px">−</button>
-                    <input type="number" step="${row.step}" min="${row.min}" max="${row.max}" value="${esc(String(numVal(val)))}" data-param-input="${esc(scope)}" data-param-key="${esc(row.key)}" style="width:92px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:right" />
-                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="${row.step}" style="min-width:34px">+</button>
+                  <div style="display:inline-flex;align-items:center;gap:6px;justify-self:end;max-width:100%">
+                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="-${row.step}" style="min-width:34px;padding:4px 8px">−</button>
+                    <input type="number" step="${row.step}" min="${row.min}" max="${row.max}" value="${esc(String(numVal(val)))}" data-param-input="${esc(scope)}" data-param-key="${esc(row.key)}" style="width:84px;max-width:100%;padding:6px 6px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:right" />
+                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="${row.step}" style="min-width:34px;padding:4px 8px">+</button>
                   </div>
                 </div>`;
 
@@ -532,7 +546,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 </div>
 
                 <div style="font-weight:700;color:#0f172a;margin:6px 0 8px">Stratégies</div>
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;">
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;">
                   ${stratCard('equilibre','Équilibré')}
                   ${stratCard('ambitieux','Ambitieux')}
                 </div>

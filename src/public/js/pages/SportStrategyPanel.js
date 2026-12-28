@@ -255,7 +255,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
         ${cmp?.calibration?.available ? `<div class="card" data-course-section="strategie" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Calibration (données mesurées / estimation)</div><div style="font-size:13px;line-height:1.7"><div><strong>Allure moyenne mesurée :</strong> ${num(cmp.calibration.suggestion?.measured_avg_pace_min_per_km,2)} min/km (${num(cmp.calibration.suggestion?.measured_runs_count,0)} activités course/trail)</div><div><strong>Suggestion base (estimation) :</strong> ${num(cmp.calibration.suggestion?.suggested_base_pace_min_per_km,2)} min/km</div><div class="strategy-muted">${esc(cmp.calibration.suggestion?.suggested_note || '')}</div><div class="strategy-muted">Calibration Garmin = estimation dérivée des activités mesurées, pas une mesure physiologique directe.</div></div></div></div>` : `<div class="card" data-course-section="strategie" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Calibration (données mesurées / estimation)</div><p class="strategy-muted" style="margin:6px 0 0">Aucune activité course/trail mesurée exploitable pour calibrer automatiquement. Les estimations restent paramétriques.</p></div></div>`}
 
-        <div class="strategy-grid">
+        <div class="strategy-grid" data-course-section="strategie">
           <div class="strategy-kpi"><div class="label">Temps total (${esc(scenarioLabel(selected?.scenario || state.selectedScenario))})</div><div class="value">${minToHhmm(selected?.total_time_min)}</div><div class="sub">Mouvement ${minToHhmm(selected?.total_moving_time_min)} · Arrêts ${minToHhmm(selected?.total_stop_min)}</div></div>
           <div class="strategy-kpi"><div class="label">Arrivée estimée</div><div class="value">${selected?.segments?.length ? esc(selected.segments[selected.segments.length-1].eta_hhmm_from_start || minToHhmm(selected.total_time_min)) : '-'}</div><div class="sub">${rb.date_heure_depart ? `Départ ${fmtDateTime(rb.date_heure_depart)}` : 'Date/heure de départ non définie'}</div></div>
           <div class="strategy-kpi"><div class="label">Allure moyenne estimée</div><div class="value">${selected?.distance_km ? pace((selected.total_time_min||0) / Math.max(0.001, selected.distance_km)) : '-'}</div><div class="sub">Inclut arrêts (temps total / distance)</div></div>
@@ -264,7 +264,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
         <div class="card" data-course-section="strategie" style="margin-bottom:16px"><div class="card-body">
           <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-            <div><div class="sport-eyebrow">Comparaison scénarios</div><h3 style="margin:4px 0 0">Prudent / Équilibre / Ambitieux</h3></div>
+            <div><div class="sport-eyebrow">Comparaison scénarios</div><h3 style="margin:4px 0 0">Équilibré / Ambitieux</h3></div>
             <div class="strategy-muted">Mode comparé: ${esc(cmp?.comparison?.mode || 'B_enriched_forecast')}</div>
           </div>
           ${scenarios.length ? `
@@ -281,11 +281,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           </table></div>` : '<p class="strategy-muted" style="margin:8px 0 0">Aucune comparaison calculée. Clique sur « Recalculer / comparer ».</p>'}
         </div></div>
 
-        <div class="strategy-charts">
+        <div class="strategy-charts" data-course-section="strategie">
           ${svgBarChart({ title: 'Comparaison temps total (min)', items: scenarios.map(s=>({label:scenarioLabel(s.scenario), value: Number(s.total_time_min||0), color: scenarioColor(s.scenario)})), valueFmt:(v)=>minToHhmm(v) })}
           ${svgLineChart({ title: 'Progression cumulative (temps)', points: (selected?.segments||[]).map((s,i)=>({x:i+1,y:s.cum_time_min,label:s.name})), yLabel:'min', color: scenarioColor(selected?.scenario||'equilibre'), valueFmt:(v)=>minToHhmm(v) })}
         </div>
-        <div class="strategy-charts">
+        <div class="strategy-charts" data-course-section="strategie">
           ${svgLineChart({ title: 'D+ cumulé', points: (selected?.segments||[]).map((s,i)=>({x:i+1,y:s.cum_dplus_m,label:s.name})), yLabel:'m', color:'#7c3aed', valueFmt:(v)=>`${Math.round(v)} m` })}
           ${svgLineChart({ title: 'Fatigue estimée (facteur)', points: (selected?.segments||[]).map((s,i)=>({x:i+1,y:s.fatigue_factor,label:s.name})), yLabel:'x', color:'#b45309', valueFmt:(v)=>num(v,3) })}
         </div>

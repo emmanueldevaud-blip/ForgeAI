@@ -91,7 +91,7 @@ function svgBarChart({ title, items, valueFmt = (v)=>String(v), color='#0f766e' 
 function scenarioLabel(name) { return ({prudent:'Prudent',equilibre:'Équilibre',ambitieux:'Ambitieux'})[name] || name || 'Scénario'; }
 function scenarioColor(name) { return ({prudent:'#0f766e',equilibre:'#2563eb',ambitieux:'#dc2626'})[name] || '#475569'; }
 
-export async function openStrategyPanel({ roadbook, goals = [], season = null, onChanged = null, initialTab = 'roadbook' }) {
+export async function openStrategyPanel({ roadbook, goal = null, goals = [], season = null, onChanged = null, initialTab = 'roadbook' }) {
   const state = {
     roadbook: { ...roadbook },
     checkpoints: [], segments: [], nutrition: [], strategies: [],

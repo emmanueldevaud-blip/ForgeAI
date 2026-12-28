@@ -1,6 +1,6 @@
 import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi } from '../services/sportApi.js?v=28';
 import { openModal } from '../components/Modal.js';
-import { openStrategyPanel } from './SportStrategyPanel.js?v=8';
+import { openStrategyPanel } from './SportStrategyPanel.js?v=9';
 
 const GOAL_TYPES = [
   { value: 'race', label: 'Course trail/ultra', unit: 'km' },
@@ -593,8 +593,10 @@ export class SportGoalsPage {
   async _openStrategyPanel(roadbookId, options = {}) {
     const roadbook = this._roadbookById(roadbookId);
     if (!roadbook) return;
+    const goal = (this.goals || []).find(g => Number(g.id) === Number(roadbook.goal_id)) || null;
     await openStrategyPanel({
       roadbook,
+      goal,
       initialTab: options.initialTab || 'roadbook',
       goals: this.goals || [],
       season: this.season,

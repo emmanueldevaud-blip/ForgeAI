@@ -259,7 +259,7 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
           <div class="strategy-kpi"><div class="label">Temps total (${esc(scenarioLabel(selected?.scenario || state.selectedScenario))})</div><div class="value">${minToHhmm(selected?.total_time_min)}</div><div class="sub">Mouvement ${minToHhmm(selected?.total_moving_time_min)} · Arrêts ${minToHhmm(selected?.total_stop_min)}</div></div>
           <div class="strategy-kpi"><div class="label">Arrivée estimée</div><div class="value">${selected?.segments?.length ? esc(selected.segments[selected.segments.length-1].eta_hhmm_from_start || minToHhmm(selected.total_time_min)) : '-'}</div><div class="sub">${rb.date_heure_depart ? `Départ ${fmtDateTime(rb.date_heure_depart)}` : 'Date/heure de départ non définie'}</div></div>
           <div class="strategy-kpi"><div class="label">Allure moyenne estimée</div><div class="value">${selected?.distance_km ? pace((selected.total_time_min||0) / Math.max(0.001, selected.distance_km)) : '-'}</div><div class="sub">Inclut arrêts (temps total / distance)</div></div>
-          <div class="strategy-kpi"><div class="label">Écarts vs équilibre</div><div class="value">${selected ? (selected.scenario === 'equilibre' ? 'Référence' : `${(cmp?.comparison?.delta_min_vs_equilibre?.[selected.scenario] ?? 0) > 0 ? '+' : ''}${num(cmp?.comparison?.delta_min_vs_equilibre?.[selected.scenario],0)} min`) : '-'}</div><div class="sub">Prudent + / Ambitieux - attendu en général</div></div>
+          <div class="strategy-kpi"><div class="label">Écarts vs équilibre</div><div class="value">${selected ? (selected.scenario === 'equilibre' ? 'Référence' : `${(cmp?.comparison?.delta_min_vs_equilibre?.[selected.scenario] ?? 0) > 0 ? '+' : ''}${num(cmp?.comparison?.delta_min_vs_equilibre?.[selected.scenario],0)} min`) : '-'}</div><div class="sub">Ambitieux - attendu en général</div></div>
         </div>
 
         <div class="card" data-course-section="strategie" style="margin-bottom:16px"><div class="card-body">
@@ -425,8 +425,6 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
           <div class="card-body">
             <div class="sport-eyebrow">Paramètres de course (base de calcul)</div>
             <h3 style="margin:4px 0 6px">Allures communes + paramètres par stratégie</h3>
-            <p class="strategy-muted" style="margin:0 0 12px 0">Les allures de base (pente) sont communes. Les autres paramètres sont propres à chaque stratégie. Modifie puis clique “Enregistrer paramètres + recalculer”.</p>
-            <p class="strategy-muted" style="margin:0 0 12px 0"><strong>Mode nuit :</strong> le ralentissement nuit s’applique quand l’heure de départ du segment tombe dans la plage nuit (début/fin). Si tu ne vois pas d’effet, vérifie l’heure de départ du roadbook et la plage nuit.</p>
             ${(() => {
               const DEFAULT_COEFFS = { lt3: 6.75, lt5: 7.25, le9: 9.0, gt9: 12.0 };
               const DEFAULTS = {
@@ -523,20 +521,13 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
                   <div class="card-body">
                     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
                       <div>
-                        <div style="font-weight:700;color:inherit">Position départ & calcul nuit</div>
-                        <div class="strategy-muted">Calcule les heures de nuit à partir de la date de départ et de la latitude/longitude.</div>
+                        <div style="font-weight:700;color:inherit">Calcul nuit (depuis l'objectif)</div>
+                        <div class="strategy-muted">Utilise la date de départ du roadbook et la latitude/longitude de l'objectif.</div>
                       </div>
                       <button type="button" class="btn btn-secondary btn-sm" data-calc-night>Calculer heures de nuit</button>
                     </div>
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;align-items:end">
-                      <label style="font-size:12px;color:inherit">Latitude départ
-                        <input type="number" step="0.0001" min="-90" max="90" data-roadbook-lat value="${esc(state.roadbook?.start_lat ?? '')}" style="width:100%;margin-top:4px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px" />
-                      </label>
-                      <label style="font-size:12px;color:inherit">Longitude départ
-                        <input type="number" step="0.0001" min="-180" max="180" data-roadbook-lon value="${esc(state.roadbook?.start_lon ?? '')}" style="width:100%;margin-top:4px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px" />
-                      </label>
-                      <div class="strategy-muted" id="night-calc-msg" style="padding-bottom:8px">${esc(state.nightCalcMsg || '')}</div>
-                    </div>
+                    <div class="strategy-muted" style="margin-bottom:6px">Lat/Lon objectif : <strong>${esc(goal?.start_lat ?? '—')}</strong> / <strong>${esc(goal?.start_lon ?? '—')}</strong> <span style="opacity:.8">(à modifier dans l’objectif)</span></div>
+                    <div class="strategy-muted" id="night-calc-msg">${esc(state.nightCalcMsg || '')}</div>
                   </div>
                 </div>
 
@@ -866,13 +857,11 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
     };
 
     root.querySelector('[data-calc-night]')?.addEventListener('click', async () => {
-      const latEl = root.querySelector('[data-roadbook-lat]');
-      const lonEl = root.querySelector('[data-roadbook-lon]');
       const msg = root.querySelector('#night-calc-msg');
-      const lat = latEl?.value === '' ? null : Number(latEl.value);
-      const lon = lonEl?.value === '' ? null : Number(lonEl.value);
+      const lat = goal?.start_lat == null || goal?.start_lat === '' ? null : Number(goal.start_lat);
+      const lon = goal?.start_lon == null || goal?.start_lon === '' ? null : Number(goal.start_lon);
       if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) {
-        if (msg) msg.textContent = 'Latitude/longitude manquantes.';
+        if (msg) msg.textContent = 'Latitude/longitude manquantes sur l’objectif (à renseigner dans l’objectif).';
         return;
       }
       const dep = state.roadbook?.date_heure_depart ? new Date(state.roadbook.date_heure_depart) : null;
@@ -882,11 +871,8 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
       }
       const sun = calcSunTimes(dep, lat, lon);
       if (!sun) { if (msg) msg.textContent = 'Calcul impossible pour ces coordonnées/date.'; return; }
-      // Convert to local hours based on departure timezone offset approximation: use UTC hours as simple baseline.
-      // Better: use the departure date's local hour by taking UTC hours; user can adjust.
       const nightStartHour = sun.sunset.getUTCHours();
       const nightEndHour = sun.sunrise.getUTCHours();
-      // Apply to all scenario inputs
       for (const scenario of ['equilibre','ambitieux']) {
         const setVal = (key, val) => {
           const input = root.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
@@ -897,12 +883,6 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
       }
       if (msg) msg.textContent = `Nuit calculée (UTC): début ${String(nightStartHour).padStart(2,'0')}h, fin ${String(nightEndHour).padStart(2,'0')}h (coucher/lever soleil).`;
       state.nightCalcMsg = msg ? msg.textContent : '';
-      // Save lat/lon to roadbook
-      try {
-        await updateRoadbook(roadbook.id, { start_lat: lat, start_lon: lon });
-        state.roadbook = { ...(state.roadbook || {}), start_lat: lat, start_lon: lon };
-      } catch (_) {}
-      // Save params (auto)
       scheduleParamsSave(0);
     });
 

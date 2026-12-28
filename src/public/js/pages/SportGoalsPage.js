@@ -1,6 +1,6 @@
 import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi } from '../services/sportApi.js?v=28';
 import { openModal } from '../components/Modal.js';
-import { openStrategyPanel } from './SportStrategyPanel.js?v=7';
+import { openStrategyPanel } from './SportStrategyPanel.js?v=8';
 
 const GOAL_TYPES = [
   { value: 'race', label: 'Course trail/ultra', unit: 'km' },
@@ -745,6 +745,8 @@ export class SportGoalsPage {
           <label><span>Distance (km)</span><input class="form-control" name="distance_km" type="number" min="0" step="0.1" placeholder="105" value="${g.distance_km ?? ''}"></label>
           <label><span>D+ (m)</span><input class="form-control" name="elevation_gain_m" type="number" min="0" step="10" placeholder="5000" value="${g.elevation_gain_m ?? ''}"></label>
           <label><span>D- (m)</span><input class="form-control" name="elevation_loss_m" type="number" min="0" step="10" placeholder="5000" value="${g.elevation_loss_m ?? ''}"></label>
+          <label><span>Latitude départ</span><input class="form-control" name="start_lat" type="number" step="0.0001" min="-90" max="90" placeholder="45.9237" value="${g.start_lat ?? ''}"></label>
+          <label><span>Longitude départ</span><input class="form-control" name="start_lon" type="number" step="0.0001" min="-180" max="180" placeholder="6.8694" value="${g.start_lon ?? ''}"></label>
         </div>
         <div class="form-row">
           <label><span>Temps cible (hh:mm, optionnel)</span><input class="form-control" name="target_time" type="text" placeholder="18:30" value="${g.target_duration_seconds ? esc(this._timeInput(g.target_duration_seconds)) : ''}"></label>
@@ -814,6 +816,8 @@ export class SportGoalsPage {
       objective_kind: data.objective_kind || null,
       season_year: Number(data.season_year) || this.year,
       status: data.status || 'active',
+      start_lat: data.start_lat !== '' && data.start_lat != null ? Number(data.start_lat) : null,
+      start_lon: data.start_lon !== '' && data.start_lon != null ? Number(data.start_lon) : null,
       metadata_json: { ...(goal ? (goal.metadata_json || {}) : {}), race_strategy: (data.race_strategy || '').trim() },
     };
   }

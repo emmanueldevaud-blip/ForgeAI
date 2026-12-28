@@ -180,6 +180,8 @@ class SportGoal(Base):
     objective_kind: Mapped[str | None] = mapped_column(String(30), nullable=True)  # performance/preparation
     season_year: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     is_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    start_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    start_lon: Mapped[float | None] = mapped_column(Float, nullable=True)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

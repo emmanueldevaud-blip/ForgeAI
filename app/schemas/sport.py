@@ -70,6 +70,8 @@ class SportGoalCreate(BaseModel):
     objective_kind: Optional[str] = Field(None, max_length=30)
     season_year: Optional[int] = Field(None, ge=2000, le=2100)
     is_locked: bool = False
+    start_lat: Optional[float] = Field(None, ge=-90, le=90)
+    start_lon: Optional[float] = Field(None, ge=-180, le=180)
     metadata_json: dict[str, Any] = {}
 
 
@@ -114,6 +116,8 @@ class SportGoalUpdate(BaseModel):
     objective_kind: Optional[str] = Field(None, max_length=30)
     season_year: Optional[int] = Field(None, ge=2000, le=2100)
     is_locked: Optional[bool] = None
+    start_lat: Optional[float] = Field(None, ge=-90, le=90)
+    start_lon: Optional[float] = Field(None, ge=-180, le=180)
     metadata_json: Optional[dict[str, Any]] = None
 
 

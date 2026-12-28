@@ -706,6 +706,7 @@
 
 .modal-content {
   position: relative;
+  z-index: calc(var(--z-index-modal-backdrop) + 1);
   width: min(680px, 90%);
   max-height: 90vh;
   max-height: min(90dvh, 90vh);

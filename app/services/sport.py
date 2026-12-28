@@ -16,7 +16,7 @@ from sqlalchemy.orm import load_only, selectinload
 
 from app.models.sport import (SportActivity, SportActivityAnalysis, SportAgentExecution, SportAnalysis, SportAthlete,
                                SportAthleteObservation, SportGarminConnection, SportGoal, SportHealthDaily,
-                               SportRecommendation, SportTrackPoint, SportTrainingCycle, SportTrainingPlan)
+                               SportRecommendation, SportTrackPoint, SportTrainingCycle, SportTrainingPlan, Roadbook, RaceStrategy)
 from app.models.user import User
 from app.schemas.sport import (SportActivityCreate, SportGoalCreate, SportGoalUpdate, SportNormalizedActivity,
                                 SportHeartRateConfig, SportObservationCreate)
@@ -1202,8 +1202,21 @@ class SportService:
 
     async def list_goals(self) -> list[SportGoal]:
         athlete = await self.get_or_create_athlete()
-        result = await self.db.execute(select(SportGoal).where(SportGoal.athlete_id == athlete.id).order_by(SportGoal.target_date.asc()))
-        return list(result.scalars().all())
+        result = await self.db.execute(
+            select(SportGoal)
+            .where(SportGoal.athlete_id == athlete.id)
+            .options(selectinload(SportGoal.roadbooks).selectinload(Roadbook.strategies))
+            .order_by(SportGoal.target_date.asc(), SportGoal.id.asc())
+        )
+        goals = list(result.scalars().all())
+        for goal in goals:
+            for rb in (goal.roadbooks or []):
+                strategies = list(rb.strategies or [])
+                selected = next((s for s in strategies if s.is_selected), None)
+                # Enrich ORM object for Pydantic from_attributes (do not replace relationship collection).
+                setattr(rb, "selected_strategy_name", (selected.nom if selected else None))
+                setattr(rb, "strategies_count", len(strategies))
+        return goals
 
     async def create_goal(self, data: SportGoalCreate) -> SportGoal:
         athlete = await self.get_or_create_athlete()

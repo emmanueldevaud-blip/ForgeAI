@@ -1,7 +1,7 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class SportActivityResponse(BaseModel):
@@ -73,12 +73,29 @@ class SportGoalCreate(BaseModel):
     metadata_json: dict[str, Any] = {}
 
 
+class SportGoalRoadbookLink(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    goal_id: int | None = None
+    nom_course: str | None = None
+    date_heure_depart: datetime | None = None
+    objectif_chrono: str | None = None
+    distance_totale_km: float | None = None
+    dplus_totaux_m: float | None = None
+    status: str = "draft"
+    reference_source: str | None = None
+    selected_strategy_name: str | None = None
+    strategies_count: int = 0
+
+
 class SportGoalResponse(SportGoalCreate):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     athlete_id: int
     status: str
+    roadbooks: list[SportGoalRoadbookLink] = Field(default_factory=list)
 
 
 class SportGoalUpdate(BaseModel):
@@ -518,16 +535,115 @@ CALENDAR_ENTRY_STATUSES = [
 
 
 
-class RoadbookCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=200)
-    goal_id: int
+SCENARIO_TYPES = ["prudent", "equilibre", "ambitieux", "custom"]
+ROADBOOK_STATUSES = ["draft", "ready", "archived"]
+MOVEMENT_MODES = ["run", "walk", "mixed"]
+DIFFICULTY_LEVELS = ["easy", "moderate", "hard", "extreme"]
+
+
+def _normalize_utc_datetime(value: datetime | None, field_name: str) -> datetime | None:
+    """Normalize datetimes to UTC.
+
+    Policy (explicit): timezone-aware datetimes are accepted and converted to UTC.
+    Naive datetimes are accepted but treated as UTC (no local-time guess).
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None or value.utcoffset() is None:
+        # Naive datetime: treat as UTC explicitly (no implicit local timezone).
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+class RoadbookBaseFields(BaseModel):
     distance_totale_km: Optional[float] = Field(None, ge=0)
     dplus_totaux_m: Optional[float] = Field(None, ge=0)
     dminus_totaux_m: Optional[float] = Field(None, ge=0)
+    altitude_min_m: Optional[float] = None
+    altitude_max_m: Optional[float] = None
+    time_limit_min: Optional[int] = Field(None, ge=0)
+    arrival_deadline_at: Optional[datetime] = None
+    start_location: Optional[str] = Field(None, max_length=200)
+    finish_location: Optional[str] = Field(None, max_length=200)
+    status: Optional[str] = Field(None, max_length=30)
+    reference_source: Optional[str] = Field(None, max_length=50)
+    calculation_notes: Optional[str] = None
     date_heure_depart: Optional[datetime] = None
     objectif_chrono: Optional[str] = Field(None, max_length=100)
     strategie_principale: Optional[str] = Field(None, max_length=50)
     strategie_secondaire: Optional[str] = Field(None, max_length=50)
+
+    @field_validator("date_heure_depart", "arrival_deadline_at", mode="before")
+    @classmethod
+    def _normalize_roadbook_datetimes(cls, value: Any) -> datetime | None:
+        if value is None or isinstance(value, datetime):
+            return _normalize_utc_datetime(value, "datetime")
+        return value
+
+    @field_validator("status")
+    @classmethod
+    def _validate_roadbook_status(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if value not in ROADBOOK_STATUSES:
+            raise ValueError(f"status must be one of: {', '.join(ROADBOOK_STATUSES)}")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_altitude_range(self) -> "RoadbookBaseFields":
+        if self.altitude_min_m is not None and self.altitude_max_m is not None:
+            if self.altitude_max_m < self.altitude_min_m:
+                raise ValueError("altitude_max_m must be >= altitude_min_m")
+        return self
+
+
+class RoadbookCreate(RoadbookBaseFields):
+    name: str = Field(..., min_length=1, max_length=200)
+    goal_id: int
+
+
+class RoadbookUpdate(RoadbookBaseFields):
+    nom_course: Optional[str] = Field(None, max_length=200)
+
+class StrategyRecalculateRequest(BaseModel):
+    persist: bool = True
+    scenario_types: list[str] = Field(default_factory=lambda: ["prudent", "equilibre", "ambitieux"])
+
+    @field_validator("scenario_types")
+    @classmethod
+    def _validate_scenario_types(cls, value: list[str]) -> list[str]:
+        allowed = {"prudent", "equilibre", "ambitieux", "custom"}
+        out = []
+        for v in value:
+            if v not in allowed:
+                raise ValueError(f"scenario_types must contain only: {', '.join(sorted(allowed))}")
+            if v not in out:
+                out.append(v)
+        return out or ["prudent", "equilibre", "ambitieux"]
+
+
+class StrategySelectRequest(BaseModel):
+    scenario_type: str = Field(..., max_length=20)
+
+    @field_validator("scenario_type")
+    @classmethod
+    def _validate_scenario_type(cls, value: str) -> str:
+        if value not in SCENARIO_TYPES:
+            raise ValueError(f"scenario_type must be one of: {', '.join(SCENARIO_TYPES)}")
+        return value
+
+
+class StrategyCompareResponse(BaseModel):
+    roadbook_id: int
+    status: str
+    reference: Optional[dict[str, Any]] = None
+    comparison: Optional[dict[str, Any]] = None
+    nutrition_reference: Optional[dict[str, Any]] = None
+    selected_scenario: Optional[str] = None
+    calibration: Optional[dict[str, Any]] = None
+    coherence: list[dict[str, Any]] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
 
 
 class RoadbookResponse(BaseModel):
@@ -539,6 +655,15 @@ class RoadbookResponse(BaseModel):
     distance_totale_km: Optional[float] = None
     dplus_totaux_m: Optional[float] = None
     dminus_totaux_m: Optional[float] = None
+    altitude_min_m: Optional[float] = None
+    altitude_max_m: Optional[float] = None
+    time_limit_min: Optional[int] = None
+    arrival_deadline_at: Optional[datetime] = None
+    start_location: Optional[str] = None
+    finish_location: Optional[str] = None
+    status: str = "draft"
+    reference_source: Optional[str] = None
+    calculation_notes: Optional[str] = None
     date_heure_depart: Optional[datetime] = None
     objectif_chrono: Optional[str] = None
     strategie_principale: Optional[str] = None
@@ -557,30 +682,45 @@ class RoadbookDetailResponse(RoadbookResponse):
     strategies: list["RaceStrategyResponse"] = []
 
 
-class CheckpointCreate(BaseModel):
-    nom: str = Field(..., min_length=1, max_length=200)
-    km_cumule: Optional[float] = None
+class CheckpointBase(BaseModel):
+    nom: Optional[str] = Field(None, min_length=1, max_length=200)
+    km_cumule: Optional[float] = Field(None, ge=0)
     km_depuis_precedent: Optional[float] = Field(None, ge=0)
     dplus_depuis_precedent: Optional[float] = Field(None, ge=0)
     dminus_depuis_precedent: Optional[float] = Field(None, ge=0)
-    has_ravitaillement: bool = False
-    assistance_personnelle_autorisee: bool = False
-    recuperer_sac_possible: bool = False
+    has_ravitaillement: Optional[bool] = None
+    assistance_personnelle_autorisee: Optional[bool] = None
+    recuperer_sac_possible: Optional[bool] = None
     temps_arret_prevu_min: Optional[int] = Field(None, ge=0)
-    ord_idx: int = 0
+    ord_idx: Optional[int] = Field(None, ge=0)
+    barrier_time_at: Optional[datetime] = None
+    barrier_time_min_from_start: Optional[int] = Field(None, ge=0)
+    target_passage_at: Optional[datetime] = None
+    estimated_passage_at: Optional[datetime] = None
+    cum_time_min: Optional[float] = Field(None, ge=0)
+    stop_duration_min: Optional[int] = Field(None, ge=0)
+    notes: Optional[str] = None
 
-class SegmentCreate(BaseModel):
+    @field_validator(
+        "barrier_time_at", "target_passage_at", "estimated_passage_at", mode="before"
+    )
+    @classmethod
+    def _normalize_checkpoint_datetimes(cls, value: Any) -> datetime | None:
+        if value is None or isinstance(value, datetime):
+            return _normalize_utc_datetime(value, "datetime")
+        return value
+
+
+class CheckpointCreate(CheckpointBase):
     nom: str = Field(..., min_length=1, max_length=200)
-    km_cumule: Optional[float] = None
-    km_depuis_precedent: Optional[float] = Field(None, ge=0)
-    dplus_depuis_precedent: Optional[float] = Field(None, ge=0)
-    dminus_depuis_precedent: Optional[float] = Field(None, ge=0)
     has_ravitaillement: bool = False
     assistance_personnelle_autorisee: bool = False
     recuperer_sac_possible: bool = False
-    temps_arret_prevu_min: Optional[int] = Field(None, ge=0)
     ord_idx: int = 0
 
+
+class CheckpointUpdate(CheckpointBase):
+    pass
 
 
 class CheckpointResponse(BaseModel):
@@ -597,6 +737,90 @@ class CheckpointResponse(BaseModel):
     recuperer_sac_possible: bool
     temps_arret_prevu_min: Optional[int] = None
     ord_idx: int
+    barrier_time_at: Optional[datetime] = None
+    barrier_time_min_from_start: Optional[int] = None
+    target_passage_at: Optional[datetime] = None
+    estimated_passage_at: Optional[datetime] = None
+    cum_time_min: Optional[float] = None
+    stop_duration_min: Optional[int] = None
+    notes: Optional[str] = None
+
+
+class SegmentCreate(BaseModel):
+    # Legacy-compatible fields used by existing roadbook checkpoint creation flow.
+    nom: str = Field(..., min_length=1, max_length=200)
+    km_cumule: Optional[float] = Field(None, ge=0)
+    km_depuis_precedent: Optional[float] = Field(None, ge=0)
+    dplus_depuis_precedent: Optional[float] = Field(None, ge=0)
+    dminus_depuis_precedent: Optional[float] = Field(None, ge=0)
+    has_ravitaillement: bool = False
+    assistance_personnelle_autorisee: bool = False
+    recuperer_sac_possible: bool = False
+    temps_arret_prevu_min: Optional[int] = Field(None, ge=0)
+    ord_idx: int = Field(0, ge=0)
+    # New additive fields (optional, no break on old payloads).
+    name: Optional[str] = Field(None, max_length=200)
+    altitude_start_m: Optional[float] = None
+    altitude_end_m: Optional[float] = None
+    terrain_type: Optional[str] = Field(None, max_length=50)
+    difficulty: Optional[str] = Field(None, max_length=30)
+    movement_mode: Optional[str] = Field(None, max_length=20)
+    intensity: Optional[str] = Field(None, max_length=30)
+    fatigue_score: Optional[float] = Field(None, ge=0, le=100)
+    night_factor_applied: Optional[float] = Field(None, gt=0)
+    notes: Optional[str] = None
+
+    @field_validator("movement_mode")
+    @classmethod
+    def _validate_movement_mode(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if value not in MOVEMENT_MODES:
+            raise ValueError(f"movement_mode must be one of: {', '.join(MOVEMENT_MODES)}")
+        return value
+
+    @field_validator("difficulty")
+    @classmethod
+    def _validate_difficulty(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if value not in DIFFICULTY_LEVELS:
+            raise ValueError(f"difficulty must be one of: {', '.join(DIFFICULTY_LEVELS)}")
+        return value
+
+
+class SegmentUpdate(BaseModel):
+    # Only client-editable metadata/toggles; calculated fields are excluded.
+    name: Optional[str] = Field(None, max_length=200)
+    ord_idx: Optional[int] = Field(None, ge=0)
+    altitude_start_m: Optional[float] = None
+    altitude_end_m: Optional[float] = None
+    terrain_type: Optional[str] = Field(None, max_length=50)
+    difficulty: Optional[str] = Field(None, max_length=30)
+    movement_mode: Optional[str] = Field(None, max_length=20)
+    intensity: Optional[str] = Field(None, max_length=30)
+    fatigue_score: Optional[float] = Field(None, ge=0, le=100)
+    night_factor_applied: Optional[float] = Field(None, gt=0)
+    notes: Optional[str] = None
+    actif: Optional[bool] = None
+
+    @field_validator("movement_mode")
+    @classmethod
+    def _validate_movement_mode(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if value not in MOVEMENT_MODES:
+            raise ValueError(f"movement_mode must be one of: {', '.join(MOVEMENT_MODES)}")
+        return value
+
+    @field_validator("difficulty")
+    @classmethod
+    def _validate_difficulty(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if value not in DIFFICULTY_LEVELS:
+            raise ValueError(f"difficulty must be one of: {', '.join(DIFFICULTY_LEVELS)}")
+        return value
 
 
 class SegmentResponse(BaseModel):
@@ -616,6 +840,17 @@ class SegmentResponse(BaseModel):
     dplus_cumules: Optional[float] = None
     dminus_cumules: Optional[float] = None
     actif: bool
+    name: Optional[str] = None
+    ord_idx: int = 0
+    altitude_start_m: Optional[float] = None
+    altitude_end_m: Optional[float] = None
+    terrain_type: Optional[str] = None
+    difficulty: Optional[str] = None
+    movement_mode: Optional[str] = None
+    intensity: Optional[str] = None
+    fatigue_score: Optional[float] = None
+    night_factor_applied: Optional[float] = None
+    notes: Optional[str] = None
 
 
 class NutritionProductCreate(BaseModel):
@@ -627,6 +862,21 @@ class NutritionProductCreate(BaseModel):
     volume_ml: Optional[float] = Field(None, ge=0)
     type_produit: Optional[str] = Field(None, max_length=50)
     remarques: Optional[str] = None
+    unit_label: Optional[str] = Field(None, max_length=30)
+    is_reference_excel: bool = False
+
+
+class NutritionProductUpdate(BaseModel):
+    nom: Optional[str] = Field(None, min_length=1, max_length=200)
+    quantite_par_emballage: Optional[float] = Field(None, ge=0)
+    glucides_g: Optional[float] = Field(None, ge=0)
+    sodium_mg: Optional[float] = Field(None, ge=0)
+    calories: Optional[float] = Field(None, ge=0)
+    volume_ml: Optional[float] = Field(None, ge=0)
+    type_produit: Optional[str] = Field(None, max_length=50)
+    remarques: Optional[str] = None
+    unit_label: Optional[str] = Field(None, max_length=30)
+    is_reference_excel: Optional[bool] = None
 
 
 class NutritionProductResponse(BaseModel):
@@ -641,35 +891,102 @@ class NutritionProductResponse(BaseModel):
     volume_ml: Optional[float] = None
     type_produit: Optional[str] = None
     remarques: Optional[str] = None
+    unit_label: Optional[str] = None
+    is_reference_excel: bool = False
 
 
 class NutritionSegmentCreate(BaseModel):
+    segment_id: Optional[int] = Field(None, ge=1)
     duree_estimee_min: Optional[float] = Field(None, ge=0)
     eau_ml: Optional[int] = Field(None, ge=0)
     glucides_g: Optional[float] = Field(None, ge=0)
     sodium_mg: Optional[float] = Field(None, ge=0)
     produits_recommandes: Optional[str] = None
     quantites_emporter: Optional[str] = None
+    checkpoint_id: Optional[int] = Field(None, ge=1)
+    target_carbs_g_per_h: Optional[float] = Field(None, ge=0)
+    target_water_ml_per_h: Optional[float] = Field(None, ge=0)
+    target_sodium_mg_per_h: Optional[float] = Field(None, ge=0)
+    actual_plan_json: Optional[dict[str, Any]] = None
+    alerts_json: Optional[dict[str, Any]] = None
+    is_excel_reference: bool = False
+    nutrition_unit_warning: Optional[str] = None
+
+
+class NutritionSegmentUpdate(BaseModel):
+    duree_estimee_min: Optional[float] = Field(None, ge=0)
+    eau_ml: Optional[int] = Field(None, ge=0)
+    glucides_g: Optional[float] = Field(None, ge=0)
+    sodium_mg: Optional[float] = Field(None, ge=0)
+    produits_recommandes: Optional[str] = None
+    quantites_emporter: Optional[str] = None
+    checkpoint_id: Optional[int] = Field(None, ge=1)
+    target_carbs_g_per_h: Optional[float] = Field(None, ge=0)
+    target_water_ml_per_h: Optional[float] = Field(None, ge=0)
+    target_sodium_mg_per_h: Optional[float] = Field(None, ge=0)
+    actual_plan_json: Optional[dict[str, Any]] = None
+    alerts_json: Optional[dict[str, Any]] = None
+    is_excel_reference: Optional[bool] = None
+    nutrition_unit_warning: Optional[str] = None
 
 
 class NutritionSegmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     segment_id: int
+    roadbook_id: Optional[int] = None
     duree_estimee_min: Optional[float] = None
     eau_ml: Optional[int] = None
     glucides_g: Optional[float] = None
     sodium_mg: Optional[float] = None
     produits_recommandes: Optional[str] = None
     quantites_emporter: Optional[str] = None
+    checkpoint_id: Optional[int] = None
+    target_carbs_g_per_h: Optional[float] = None
+    target_water_ml_per_h: Optional[float] = None
+    target_sodium_mg_per_h: Optional[float] = None
+    actual_plan_json: Optional[dict[str, Any]] = None
+    alerts_json: Optional[dict[str, Any]] = None
+    is_excel_reference: bool = False
+    nutrition_unit_warning: Optional[str] = None
 
 
-class RaceStrategyCreate(BaseModel):
-    nom: str = Field(..., min_length=1, max_length=100)
+class RaceStrategyBase(BaseModel):
     description: Optional[str] = None
-    allure_cible_min_per_km: Optional[float] = Field(None, ge=0)
+    allure_cible_min_per_km: Optional[float] = Field(None, gt=0)
     temps_arret_total_min: Optional[int] = Field(None, ge=0)
     duree_cible_min: Optional[float] = Field(None, ge=0)
+    scenario_type: Optional[str] = Field(None, max_length=20)
+    is_selected: Optional[bool] = None
+    pace_multiplier: Optional[float] = Field(None, gt=0, le=3.0)
+    fatigue_base_pct_per_hour: Optional[float] = Field(None, ge=0, le=100)
+    fatigue_dplus_pct_per_1000m: Optional[float] = Field(None, ge=0, le=100)
+    night_slowdown_pct: Optional[float] = Field(None, ge=0, le=100)
+    walk_grade_up_pct_threshold: Optional[float] = Field(None, ge=0, le=100)
+    walk_speed_kmh: Optional[float] = Field(None, gt=0, le=20)
+    stop_multiplier: Optional[float] = Field(None, gt=0, le=5.0)
+    target_finish_min: Optional[float] = Field(None, ge=0)
+    parameters_json: Optional[dict[str, Any]] = None
+
+    @field_validator("scenario_type")
+    @classmethod
+    def _validate_scenario_type(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if value not in SCENARIO_TYPES:
+            raise ValueError(f"scenario_type must be one of: {', '.join(SCENARIO_TYPES)}")
+        return value
+
+
+class RaceStrategyCreate(RaceStrategyBase):
+    nom: str = Field(..., min_length=1, max_length=100)
+    scenario_type: str = Field("custom", max_length=20)
+    is_selected: bool = False
+
+
+class RaceStrategyUpdate(RaceStrategyBase):
+    nom: Optional[str] = Field(None, min_length=1, max_length=100)
+    actif: Optional[bool] = None
 
 
 class RaceStrategyResponse(BaseModel):
@@ -682,6 +999,19 @@ class RaceStrategyResponse(BaseModel):
     temps_arret_total_min: Optional[int] = None
     duree_cible_min: Optional[float] = None
     actif: bool
+    scenario_type: str = "custom"
+    is_selected: bool = False
+    pace_multiplier: Optional[float] = None
+    fatigue_base_pct_per_hour: Optional[float] = None
+    fatigue_dplus_pct_per_1000m: Optional[float] = None
+    night_slowdown_pct: Optional[float] = None
+    walk_grade_up_pct_threshold: Optional[float] = None
+    walk_speed_kmh: Optional[float] = None
+    stop_multiplier: Optional[float] = None
+    target_finish_min: Optional[float] = None
+    parameters_json: Optional[dict[str, Any]] = None
+    result_summary_json: Optional[dict[str, Any]] = None
+    computed_at: Optional[datetime] = None
 
 
 class CommunityManagerStrategyBase(BaseModel):
@@ -914,15 +1244,5 @@ class SportSessionLockRequest(BaseModel):
 class SportWeekLockRequest(BaseModel):
     locked: bool
 
-
-class RoadbookUpdate(BaseModel):
-    nom_course: Optional[str] = Field(None, max_length=200)
-    distance_totale_km: Optional[float] = Field(None, ge=0)
-    dplus_totaux_m: Optional[float] = Field(None, ge=0)
-    dminus_totaux_m: Optional[float] = Field(None, ge=0)
-    date_heure_depart: Optional[datetime] = None
-    objectif_chrono: Optional[str] = Field(None, max_length=100)
-    strategie_principale: Optional[str] = Field(None, max_length=50)
-    strategie_secondaire: Optional[str] = Field(None, max_length=50)
 
 

@@ -1,0 +1,658 @@
+"""Strategy orchestration service (Lot B3).
+
+Bridges DB roadbook data and the pure strategy_engine.
+No frontend/API concerns here.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import selectinload
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.sport import (
+    Checkpoint,
+    NutritionSegment,
+    RaceStrategy,
+    Roadbook,
+    Segment,
+    SportActivity,
+    SportAthlete,
+    SportGoal,
+)
+from app.services.strategy_engine import (
+    CourseInput,
+    ScenarioName,
+    ScenarioParams,
+    SegmentInput,
+    compare_scenarios,
+    compute_bourbon_nutrition,
+    compute_enriched_plan,
+    compute_reference_plan,
+    get_default_scenario,
+)
+
+
+SCENARIO_ORDER = ["prudent", "equilibre", "ambitieux"]
+
+
+def _utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _minutes_to_hhmm(total_min: float | None) -> str | None:
+    if total_min is None:
+        return None
+    total = int(round(total_min))
+    h, m = divmod(max(0, total), 60)
+    return f"{h:02d}:{m:02d}"
+
+
+class StrategyService:
+    def __init__(self, db: AsyncSession, athlete: SportAthlete):
+        self.db = db
+        self.athlete = athlete
+
+    async def get_owned_roadbook(self, roadbook_id: int) -> Roadbook:
+        roadbook = await self.db.get(Roadbook, roadbook_id)
+        if not roadbook or roadbook.athlete_id != self.athlete.id:
+            raise ValueError("Roadbook non trouvé")
+        return roadbook
+
+    async def list_roadbooks(self) -> list[Roadbook]:
+        res = await self.db.execute(
+            select(Roadbook).where(Roadbook.athlete_id == self.athlete.id).order_by(Roadbook.created_at.desc())
+        )
+        return list(res.scalars().all())
+
+    async def load_checkpoints(self, roadbook_id: int) -> list[Checkpoint]:
+        res = await self.db.execute(
+            select(Checkpoint).where(Checkpoint.roadbook_id == roadbook_id).order_by(Checkpoint.ord_idx, Checkpoint.id)
+        )
+        return list(res.scalars().all())
+
+    async def load_segments(self, roadbook_id: int) -> list[Segment]:
+        res = await self.db.execute(
+            select(Segment).where(Segment.roadbook_id == roadbook_id).order_by(Segment.ord_idx, Segment.id)
+        )
+        return list(res.scalars().all())
+
+    async def load_strategies(self, roadbook_id: int) -> list[RaceStrategy]:
+        res = await self.db.execute(
+            select(RaceStrategy).where(RaceStrategy.roadbook_id == roadbook_id).order_by(RaceStrategy.id)
+        )
+        return list(res.scalars().all())
+
+    def _checkpoint_pairs(self, checkpoints: list[Checkpoint]) -> list[tuple[Checkpoint, Checkpoint]]:
+        cps = checkpoints
+        prev_km = 0.0
+        usable: list[Checkpoint] = []
+        for cp in cps:
+            km_cum = float(cp.km_cumule) if cp.km_cumule is not None else prev_km + float(cp.km_depuis_precedent or 0)
+            km = float(cp.km_depuis_precedent) if cp.km_depuis_precedent is not None else max(0.0, km_cum - prev_km)
+            dplus = float(cp.dplus_depuis_precedent or 0)
+            dminus = float(cp.dminus_depuis_precedent or 0)
+            if km <= 0 and dplus == 0 and dminus == 0 and len(usable) == 0:
+                prev_km = km_cum
+                continue
+            usable.append(cp)
+            prev_km = km_cum
+        pairs: list[tuple[Checkpoint, Checkpoint]] = []
+        start_cp = checkpoints[0] if checkpoints else None
+        if start_cp and usable and usable[0].id != start_cp.id:
+            pairs.append((start_cp, usable[0]))
+            for i in range(len(usable) - 1):
+                pairs.append((usable[i], usable[i+1]))
+        else:
+            for i in range(len(usable) - 1):
+                pairs.append((usable[i], usable[i+1]))
+        if not pairs and len(checkpoints) >= 2:
+            for i in range(len(checkpoints)-1):
+                pairs.append((checkpoints[i], checkpoints[i+1]))
+        return pairs
+
+    def build_course_input(self, roadbook: Roadbook, checkpoints: list[Checkpoint]) -> CourseInput:
+        # Build segments from consecutive checkpoints. Source of truth: checkpoint deltas/cumuls.
+        segments: list[SegmentInput] = []
+        prev_km = 0.0
+        for cp in checkpoints:
+            km_cum = float(cp.km_cumule) if cp.km_cumule is not None else prev_km + float(cp.km_depuis_precedent or 0)
+            km = float(cp.km_depuis_precedent) if cp.km_depuis_precedent is not None else max(0.0, km_cum - prev_km)
+            dplus = float(cp.dplus_depuis_precedent or 0)
+            dminus = float(cp.dminus_depuis_precedent or 0)
+            # Skip a pure start point with no distance
+            if km <= 0 and dplus == 0 and dminus == 0 and (cp.ord_idx == 0 or len(segments) == 0):
+                prev_km = km_cum
+                continue
+            segments.append(
+                SegmentInput(
+                    name=cp.nom,
+                    distance_km=max(0.0, km),
+                    dplus_m=max(0.0, dplus),
+                    dminus_m=max(0.0, dminus),
+                    barrier_time_min_from_start=float(cp.barrier_time_min_from_start) if cp.barrier_time_min_from_start is not None else None,
+                    planned_stop_min=float(cp.stop_duration_min if cp.stop_duration_min is not None else (cp.temps_arret_prevu_min or 0)),
+                    has_aid_station=bool(cp.has_ravitaillement),
+                )
+            )
+            prev_km = km_cum
+        return CourseInput(
+            name=roadbook.nom_course or "Course",
+            start_time=_utc(roadbook.date_heure_depart),
+            segments=segments,
+            distance_km=roadbook.distance_totale_km,
+            dplus_m=roadbook.dplus_totaux_m,
+            dminus_m=roadbook.dminus_totaux_m,
+        )
+
+
+    async def invalidate_strategies(self, roadbook_id: int, reason: str = "inputs_changed") -> None:
+        strategies = await self.load_strategies(roadbook_id)
+        for st in strategies:
+            st.computed_at = None
+            st.duree_cible_min = None
+            st.temps_arret_total_min = None
+            summary = dict(st.result_summary_json or {})
+            summary["stale"] = True
+            summary["reason"] = reason
+            st.result_summary_json = summary
+        roadbook = await self.db.get(Roadbook, roadbook_id)
+        if roadbook:
+            roadbook.temps_cours_total_min = None
+            roadbook.temps_arret_total_min = None
+            roadbook.heure_arrivee_estimee = None
+        await self.db.flush()
+
+    async def ensure_default_strategies(self, roadbook: Roadbook) -> list[RaceStrategy]:
+        existing = await self.load_strategies(roadbook.id)
+        by_type = {s.scenario_type: s for s in existing}
+        created = []
+        for name in SCENARIO_ORDER:
+            if name in by_type:
+                continue
+            params = get_default_scenario(name)  # type: ignore[arg-type]
+            strat = RaceStrategy(
+                roadbook_id=roadbook.id,
+                nom=name,
+                description=f"Scénario {name}",
+                scenario_type=name,
+                is_selected=(name == "equilibre" and not any(s.is_selected for s in existing)),
+                actif=True,
+                pace_multiplier=params.pace_multiplier,
+                fatigue_base_pct_per_hour=params.fatigue_base_pct_per_hour,
+                fatigue_dplus_pct_per_1000m=params.fatigue_dplus_pct_per_1000m,
+                night_slowdown_pct=params.night_slowdown_pct,
+                walk_grade_up_pct_threshold=params.walk_grade_up_pct_threshold,
+                walk_speed_kmh=params.walk_speed_kmh,
+                stop_multiplier=params.stop_multiplier,
+                parameters_json={
+                    "name": params.name,
+                    "pace_multiplier": params.pace_multiplier,
+                    "fatigue_enabled": params.fatigue_enabled,
+                    "fatigue_base_pct_per_hour": params.fatigue_base_pct_per_hour,
+                    "fatigue_dplus_pct_per_1000m": params.fatigue_dplus_pct_per_1000m,
+                    "night_enabled": params.night_enabled,
+                    "night_slowdown_pct": params.night_slowdown_pct,
+                    "night_start_hour": params.night_start_hour,
+                    "night_end_hour": params.night_end_hour,
+                    "walk_enabled": params.walk_enabled,
+                    "walk_grade_up_pct_threshold": params.walk_grade_up_pct_threshold,
+                    "walk_speed_kmh": params.walk_speed_kmh,
+                    "stop_min_per_aid_station": params.stop_min_per_aid_station,
+                    "stop_multiplier": params.stop_multiplier,
+                },
+            )
+            self.db.add(strat)
+            created.append(strat)
+        if created:
+            await self.db.flush()
+            existing = await self.load_strategies(roadbook.id)
+        # ensure exactly one selected if none
+        if existing and not any(s.is_selected for s in existing):
+            for s in existing:
+                if s.scenario_type == "equilibre":
+                    s.is_selected = True
+                    break
+            else:
+                existing[0].is_selected = True
+            await self.db.flush()
+        return existing
+
+    def _scenario_params_from_strategy(self, strategy: RaceStrategy) -> ScenarioParams:
+        base = get_default_scenario(strategy.scenario_type if strategy.scenario_type in SCENARIO_ORDER else "equilibre")  # type: ignore[arg-type]
+        # override with stored values when present
+        for field in [
+            "pace_multiplier", "fatigue_base_pct_per_hour", "fatigue_dplus_pct_per_1000m",
+            "night_slowdown_pct", "walk_grade_up_pct_threshold", "walk_speed_kmh", "stop_multiplier",
+        ]:
+            val = getattr(strategy, field, None)
+            if val is not None:
+                setattr(base, field, float(val))
+        base.name = strategy.scenario_type if strategy.scenario_type in SCENARIO_ORDER else "equilibre"  # type: ignore[assignment]
+        return base
+
+    async def get_calibration_context(self) -> dict[str, Any]:
+        """Derive calibration hints from real measured activities (Garmin/manual). No invented data."""
+        res = await self.db.execute(
+            select(SportActivity)
+            .where(SportActivity.athlete_id == self.athlete.id)
+            .order_by(SportActivity.started_at.desc())
+            .limit(200)
+        )
+        activities = list(res.scalars().all())
+        run_like = []
+        for a in activities:
+            st = (a.sport_type or "").lower()
+            if any(k in st for k in ["run", "trail", "hike", "walk"]):
+                # measured pace only
+                pace = float(a.avg_pace_sec_km) / 60.0 if a.avg_pace_sec_km else None
+                if pace and 3.0 < pace < 20.0:
+                    run_like.append({
+                        "pace_min_per_km": pace,
+                        "distance_km": (float(a.distance_m) / 1000.0) if a.distance_m else None,
+                        "dplus_m": float(a.elevation_gain_m) if a.elevation_gain_m else None,
+                    })
+        if not run_like:
+            return {"available": False, "source": "sport_activities", "message": "Aucune activité course/trail mesurée avec allure exploitable."}
+        paces = [x["pace_min_per_km"] for x in run_like]
+        avg_pace = sum(paces) / len(paces)
+        # simple measured-derived suggestion: trail/ultra base pace slightly slower than avg run pace
+        suggested = {
+            "measured_runs_count": len(run_like),
+            "measured_avg_pace_min_per_km": round(avg_pace, 2),
+            "suggested_base_pace_min_per_km": round(avg_pace * 1.10, 2),
+            "suggested_note": "Suggestion dérivée des allures mesurées (moyenne * 1.10). Estimation à valider, pas une mesure de course.",
+        }
+        return {"available": True, "source": "sport_activities", "measured": True, "suggestion": suggested}
+
+    async def recalculate(self, roadbook_id: int, persist: bool = True) -> dict[str, Any]:
+        roadbook = await self.get_owned_roadbook(roadbook_id)
+        checkpoints = await self.load_checkpoints(roadbook_id)
+        if len(checkpoints) < 2:
+            # still return a valid empty structure
+            return {
+                "roadbook_id": roadbook.id,
+                "status": "insufficient_checkpoints",
+                "message": "At least 2 checkpoints are required for strategy calculation.",
+                "checkpoints_count": len(checkpoints),
+                "scenarios": [],
+            }
+        course = self.build_course_input(roadbook, checkpoints)
+        strategies = await self.ensure_default_strategies(roadbook)
+        scenario_params = [self._scenario_params_from_strategy(s) for s in strategies if s.scenario_type in SCENARIO_ORDER]
+        # keep stable order prudent/equilibre/ambitieux
+        by_name = {p.name: p for p in scenario_params}
+        ordered = [by_name[n] for n in SCENARIO_ORDER if n in by_name] or scenario_params
+
+        reference = compute_reference_plan(course, get_default_scenario("equilibre"))
+        compared = compare_scenarios(course, ordered, mode="B")
+        now = datetime.now(timezone.utc)
+
+        # persist strategy summaries
+        if persist:
+            by_type = {s.scenario_type: s for s in strategies}
+            for result in compared["scenarios"]:
+                st = by_type.get(result["scenario"])
+                if not st:
+                    continue
+                st.result_summary_json = {
+                    "total_time_min": result["total_time_min"],
+                    "total_moving_time_min": result.get("total_moving_time_min"),
+                    "total_stop_min": result.get("total_stop_min"),
+                    "distance_km": result["distance_km"],
+                    "dplus_m": result["dplus_m"],
+                    "dminus_m": result["dminus_m"],
+                    "delta_min_vs_equilibre": compared["delta_min_vs_equilibre"].get(result["scenario"]),
+                }
+                st.computed_at = now
+                st.parameters_json = result.get("parameters")
+                st.duree_cible_min = result["total_time_min"]
+                st.temps_arret_total_min = int(round(result.get("total_stop_min") or 0))
+
+            # persist selected/equilibre segment projection onto Segment rows
+            selected_name = next((s.scenario_type for s in strategies if s.is_selected and s.scenario_type in SCENARIO_ORDER), "equilibre")
+            selected_result = next((r for r in compared["scenarios"] if r["scenario"] == selected_name), compared["scenarios"][0])
+            await self._persist_segments(roadbook, checkpoints, selected_result)
+            # update checkpoint estimated passage/cum_time from selected projection
+            seg_results = selected_result.get("segments", [])
+            pairs = self._checkpoint_pairs(checkpoints)
+            for idx, (_amont, aval) in enumerate(pairs):
+                res = seg_results[idx] if idx < len(seg_results) else None
+                if not res:
+                    continue
+                aval.cum_time_min = float(res["cum_time_min"]) if res.get("cum_time_min") is not None else None
+                eta = res.get("eta")
+                if eta:
+                    try:
+                        aval.estimated_passage_at = datetime.fromisoformat(eta)
+                    except Exception:
+                        pass
+            # first checkpoint (start) gets 0 if present
+            if checkpoints:
+                checkpoints[0].cum_time_min = 0.0 if checkpoints[0].cum_time_min is None else checkpoints[0].cum_time_min
+            await self.db.flush()
+
+            # update roadbook summary
+            roadbook.temps_cours_total_min = float(selected_result.get("total_moving_time_min") or 0)
+            roadbook.temps_arret_total_min = float(selected_result.get("total_stop_min") or 0)
+            if course.start_time and selected_result.get("total_time_min") is not None:
+                from datetime import timedelta
+                roadbook.heure_arrivee_estimee = _utc(course.start_time) + timedelta(minutes=float(selected_result["total_time_min"]))
+
+            await self.db.flush()
+            await self.db.commit()
+
+        nutrition = compute_bourbon_nutrition(reference["total_time_min"])
+        calibration = await self.get_calibration_context()
+        segments = await self.load_segments(roadbook_id)
+        checkpoints = await self.load_checkpoints(roadbook_id)
+        coherence = self.validate_coherence(roadbook, checkpoints, segments)
+        warnings = [
+            nutrition["nutrition_unit_warning"],
+            "Le mode A est une reproduction de référence Excel; le mode B est une estimation paramétrique explicable.",
+            "Facteur nuit: basé sur l'heure de début du segment (limite documentée).",
+        ]
+        if calibration.get("available"):
+            s = calibration["suggestion"]
+            warnings.append(
+                f"Calibration mesurée (Garmin/activités): allure moyenne mesurée {s['measured_avg_pace_min_per_km']} min/km sur {s['measured_runs_count']} activités; suggestion base {s['suggested_base_pace_min_per_km']} min/km (estimation)."
+            )
+        return {
+            "roadbook_id": roadbook.id,
+            "status": "ok",
+            "coherence": coherence,
+            "reference": {
+                "mode": "A_excel_reference",
+                "total_time_min": reference["total_time_min"],
+                "distance_km": reference["distance_km"],
+                "dplus_m": reference["dplus_m"],
+                "dminus_m": reference["dminus_m"],
+                "segments": reference["segments"],
+            },
+            "comparison": compared,
+            "nutrition_reference": nutrition,
+            "selected_scenario": next((s.scenario_type for s in strategies if s.is_selected), None),
+            "calibration": calibration,
+            "warnings": warnings,
+        }
+
+    async def _persist_segments(self, roadbook: Roadbook, checkpoints: list[Checkpoint], scenario_result: dict[str, Any]) -> None:
+        # Rebuild segments to match checkpoints order and attach computed projection.
+        existing = await self.load_segments(roadbook.id)
+        by_pair = {(s.checkpoint_amont_id, s.checkpoint_aval_id): s for s in existing}
+        # keep ids referenced by nutrition rows where possible
+        used_ids: set[int] = set()
+        seg_results = scenario_result.get("segments", [])
+        # build checkpoint pairs in order (skip initial start point like in build_course_input)
+        pairs: list[tuple[Checkpoint, Checkpoint]] = []
+        # determine which checkpoints were used as segment starts by walking same logic
+        cps = checkpoints
+        prev_km = 0.0
+        usable: list[Checkpoint] = []
+        for cp in cps:
+            km_cum = float(cp.km_cumule) if cp.km_cumule is not None else prev_km + float(cp.km_depuis_precedent or 0)
+            km = float(cp.km_depuis_precedent) if cp.km_depuis_precedent is not None else max(0.0, km_cum - prev_km)
+            dplus = float(cp.dplus_depuis_precedent or 0)
+            dminus = float(cp.dminus_depuis_precedent or 0)
+            if km <= 0 and dplus == 0 and dminus == 0 and len(usable) == 0:
+                prev_km = km_cum
+                continue
+            usable.append(cp)
+            prev_km = km_cum
+        # usable checkpoints are "arrival" checkpoints of segments; create pairs from synthetic start->first? easier: pair previous usable as amont when possible
+        # If there is a start checkpoint, use it.
+        start_cp = checkpoints[0] if checkpoints else None
+        if start_cp and usable and usable[0].id != start_cp.id:
+            pairs.append((start_cp, usable[0]))
+            for i in range(len(usable) - 1):
+                pairs.append((usable[i], usable[i+1]))
+        else:
+            for i in range(len(usable) - 1):
+                pairs.append((usable[i], usable[i+1]))
+
+        # fallback: if no pairs but 2+ checkpoints
+        if not pairs and len(checkpoints) >= 2:
+            for i in range(len(checkpoints)-1):
+                pairs.append((checkpoints[i], checkpoints[i+1]))
+
+        for idx, (amont, aval) in enumerate(pairs):
+            res = seg_results[idx] if idx < len(seg_results) else None
+            seg = by_pair.get((amont.id, aval.id))
+            if not seg:
+                seg = Segment(roadbook_id=roadbook.id, checkpoint_amont_id=amont.id, checkpoint_aval_id=aval.id, ord_idx=idx)
+                self.db.add(seg)
+                await self.db.flush()
+            seg.ord_idx = idx
+            # Default name follows checkpoint; keep existing custom name if already set.
+            if not seg.name:
+                seg.name = aval.nom
+            seg.actif = True
+            # Preserve user metadata across recalcs: terrain_type, difficulty, intensity, notes, altitude_start_m, altitude_end_m.
+            if res:
+                seg.pente_moyenne_positive = res.get("grade_up_pct")
+                seg.pente_moyenne_negative = res.get("grade_down_pct")
+                seg.allure_estimee_min_per_km = res.get("pace_min_per_km")
+                seg.duree_cours_min = res.get("adjusted_moving_time_min")
+                seg.temps_arret_min = res.get("stop_min")
+                seg.duree_totale_min = res.get("segment_total_min")
+                seg.km_cumules = res.get("cum_distance_km")
+                seg.dplus_cumules = res.get("cum_dplus_m")
+                seg.dminus_cumules = res.get("cum_dminus_m")
+                seg.night_factor_applied = res.get("night_factor")
+                seg.movement_mode = res.get("mode")
+                eta = res.get("eta")
+                if eta:
+                    try:
+                        seg.heure_passage_estimee = datetime.fromisoformat(eta)
+                    except Exception:
+                        pass
+                ff = float(res.get("fatigue_factor") or 1.0)
+                seg.fatigue_score = max(0.0, min(100.0, (ff - 1.0) * 1000)) if ff > 1 else 0.0
+            used_ids.add(seg.id)
+
+        # delete orphan segments no longer in pairs
+        for seg in existing:
+            if seg.id not in used_ids and (seg.checkpoint_amont_id, seg.checkpoint_aval_id) not in {(a.id,b.id) for a,b in pairs}:
+                # keep if referenced? safest: only delete if no nutrition rows
+                res_n = await self.db.execute(select(NutritionSegment.id).where(NutritionSegment.segment_id == seg.id).limit(1))
+                if not res_n.scalar_one_or_none():
+                    await self.db.delete(seg)
+
+        await self.db.flush()
+
+    async def compare(self, roadbook_id: int, persist: bool = False) -> dict[str, Any]:
+        # compare without forcing selected-segment persistence by default
+        return await self.recalculate(roadbook_id, persist=persist)
+
+    async def select_scenario(self, roadbook_id: int, scenario_type: str) -> RaceStrategy:
+        roadbook = await self.get_owned_roadbook(roadbook_id)
+        strategies = await self.ensure_default_strategies(roadbook)
+        found = None
+        for s in strategies:
+            s.is_selected = (s.scenario_type == scenario_type)
+            if s.is_selected:
+                found = s
+        if not found:
+            raise ValueError("Scénario introuvable")
+        await self.db.flush()
+        await self.db.commit()
+        # recompute to persist selected projection
+        await self.recalculate(roadbook_id, persist=True)
+        return found
+
+    async def upsert_strategy(self, roadbook_id: int, payload: dict[str, Any]) -> RaceStrategy:
+        roadbook = await self.get_owned_roadbook(roadbook_id)
+        strategies = await self.load_strategies(roadbook_id)
+        scenario_type = payload.get("scenario_type") or "custom"
+        target = None
+        if scenario_type in SCENARIO_ORDER:
+            for s in strategies:
+                if s.scenario_type == scenario_type:
+                    target = s
+                    break
+        if target is None:
+            target = RaceStrategy(roadbook_id=roadbook.id, nom=payload.get("nom") or scenario_type, scenario_type=scenario_type)
+            self.db.add(target)
+            await self.db.flush()
+        for k in ["nom","description","allure_cible_min_per_km","temps_arret_total_min","duree_cible_min","scenario_type","is_selected",
+                  "pace_multiplier","fatigue_base_pct_per_hour","fatigue_dplus_pct_per_1000m","night_slowdown_pct","walk_grade_up_pct_threshold",
+                  "walk_speed_kmh","stop_multiplier","target_finish_min","parameters_json","actif"]:
+            if k in payload and payload[k] is not None:
+                setattr(target, k, payload[k])
+        if payload.get("is_selected"):
+            for s in strategies:
+                if s.id != target.id:
+                    s.is_selected = False
+        await self.db.flush()
+        await self.db.commit()
+        return target
+
+    def validate_coherence(self, roadbook: Roadbook, checkpoints: list[Checkpoint], segments: list[Segment] | None = None) -> list[dict[str, Any]]:
+        issues: list[dict[str, Any]] = []
+        if len(checkpoints) < 2:
+            issues.append({"level": "warning", "code": "insufficient_checkpoints", "message": "Au moins 2 checkpoints sont nécessaires pour un calcul fiable."})
+        prev_cum = None
+        total_dplus = 0.0
+        total_dminus = 0.0
+        for i, cp in enumerate(checkpoints):
+            name = cp.nom or f"CP#{i+1}"
+            km = cp.km_depuis_precedent
+            dplus = cp.dplus_depuis_precedent
+            dminus = cp.dminus_depuis_precedent
+            cum = cp.km_cumule
+            stop = cp.stop_duration_min if cp.stop_duration_min is not None else cp.temps_arret_prevu_min
+            if km is not None and km < 0:
+                issues.append({"level": "error", "code": "negative_distance", "message": f"{name}: distance segment négative."})
+            if dplus is not None and dplus < 0:
+                issues.append({"level": "error", "code": "negative_dplus", "message": f"{name}: D+ négatif."})
+            if dminus is not None and dminus < 0:
+                issues.append({"level": "error", "code": "negative_dminus", "message": f"{name}: D- négatif."})
+            if stop is not None and stop < 0:
+                issues.append({"level": "error", "code": "negative_stop", "message": f"{name}: temps d'arrêt négatif."})
+            if cum is not None and cum < 0:
+                issues.append({"level": "error", "code": "negative_cum", "message": f"{name}: km cumulé négatif."})
+            if cum is not None and prev_cum is not None and cum + 1e-9 < prev_cum:
+                issues.append({"level": "error", "code": "km_order", "message": f"{name}: km cumulé décroissant ({cum} < {prev_cum})."})
+            if km is not None and cum is not None and prev_cum is not None:
+                expected = prev_cum + km
+                if abs(expected - cum) > 0.25:
+                    issues.append({"level": "warning", "code": "km_mismatch", "message": f"{name}: km cumulé ({cum}) incohérent avec précédent+cumul segment ({expected:.2f})."})
+            if cp.barrier_time_min_from_start is not None and cp.barrier_time_min_from_start < 0:
+                issues.append({"level": "error", "code": "negative_barrier", "message": f"{name}: barrière horaire négative."})
+            if dplus: total_dplus += float(dplus)
+            if dminus: total_dminus += float(dminus)
+            if cum is not None:
+                prev_cum = cum
+            elif prev_cum is not None and km is not None:
+                prev_cum = prev_cum + km
+        last_cum = None
+        for cp in reversed(checkpoints):
+            if cp.km_cumule is not None:
+                last_cum = float(cp.km_cumule)
+                break
+        if roadbook.distance_totale_km is not None and last_cum is not None and abs(float(roadbook.distance_totale_km) - last_cum) > 1.0:
+            issues.append({"level": "warning", "code": "distance_total_mismatch", "message": f"Distance roadbook ({roadbook.distance_totale_km} km) != dernier km cumulé ({last_cum} km)."})
+        if roadbook.dplus_totaux_m is not None and abs(float(roadbook.dplus_totaux_m) - total_dplus) > 50:
+            issues.append({"level": "warning", "code": "dplus_total_mismatch", "message": f"D+ roadbook ({roadbook.dplus_totaux_m} m) != somme segments ({total_dplus:.0f} m)."})
+        if roadbook.dminus_totaux_m is not None and abs(float(roadbook.dminus_totaux_m) - total_dminus) > 50:
+            issues.append({"level": "warning", "code": "dminus_total_mismatch", "message": f"D- roadbook ({roadbook.dminus_totaux_m} m) != somme segments ({total_dminus:.0f} m)."})
+        for cp in checkpoints:
+            if cp.barrier_time_min_from_start is not None and cp.cum_time_min is not None:
+                if float(cp.cum_time_min) > float(cp.barrier_time_min_from_start):
+                    issues.append({"level": "error", "code": "barrier_exceeded", "message": f"{cp.nom}: temps estimé ({cp.cum_time_min:.0f} min) dépasse la barrière ({cp.barrier_time_min_from_start} min)."})
+        for cp in checkpoints:
+            if cp.km_cumule is None and cp.km_depuis_precedent is None:
+                issues.append({"level": "warning", "code": "missing_distance", "message": f"{cp.nom}: distance manquante (km cumulé / depuis précédent)."})
+        if not roadbook.date_heure_depart:
+            issues.append({"level": "info", "code": "missing_start_time", "message": "Heure de départ absente: les ETA horaires ne seront pas calculées."})
+        return issues
+
+    async def load_nutrition_segments(self, roadbook_id: int) -> list[NutritionSegment]:
+        res = await self.db.execute(
+            select(NutritionSegment)
+            .join(Segment, Segment.id == NutritionSegment.segment_id)
+            .where(Segment.roadbook_id == roadbook_id)
+            .options(selectinload(NutritionSegment.segment))
+            .order_by(NutritionSegment.id)
+        )
+        return list(res.scalars().all())
+
+    async def upsert_nutrition_segment(self, roadbook_id: int, payload: dict[str, Any], nutrition_id: int | None = None) -> NutritionSegment:
+        roadbook = await self.get_owned_roadbook(roadbook_id)
+        target = None
+        if nutrition_id is not None:
+            target = await self.db.get(NutritionSegment, nutrition_id)
+            if target is not None:
+                seg = await self.db.get(Segment, int(target.segment_id))
+                if not seg or seg.roadbook_id != roadbook.id:
+                    target = None
+            if target is None:
+                raise ValueError("Ligne nutrition introuvable")
+        if target is None:
+            seg_id = payload.get("segment_id")
+            if not seg_id:
+                raise ValueError("segment_id requis")
+            seg = await self.db.get(Segment, int(seg_id))
+            if not seg or seg.roadbook_id != roadbook.id:
+                raise ValueError("Segment introuvable")
+            target = NutritionSegment(segment_id=seg.id)
+            self.db.add(target)
+            await self.db.flush()
+
+        # If segment_id changes, validate ownership of target segment.
+        if "segment_id" in payload and payload["segment_id"] is not None:
+            new_seg = await self.db.get(Segment, int(payload["segment_id"]))
+            if not new_seg or new_seg.roadbook_id != roadbook.id:
+                raise ValueError("Segment introuvable")
+
+        for k in ["segment_id","duree_estimee_min","eau_ml","glucides_g","sodium_mg","produits_recommandes","quantites_emporter","checkpoint_id","target_carbs_g_per_h","target_water_ml_per_h","target_sodium_mg_per_h","actual_plan_json","alerts_json","is_excel_reference","nutrition_unit_warning"]:
+            if k in payload:
+                setattr(target, k, payload[k])
+        await self.db.flush()
+        await self.db.commit()
+        await self.db.refresh(target)
+        # Ensure derived roadbook_id is available for response serialization.
+        await self.db.refresh(target, ["segment"])
+        return target
+
+    async def update_segment(self, roadbook_id: int, segment_id: int, payload: dict[str, Any]) -> Segment:
+        roadbook = await self.get_owned_roadbook(roadbook_id)
+        seg = await self.db.get(Segment, segment_id)
+        if not seg or seg.roadbook_id != roadbook.id:
+            raise ValueError("Segment introuvable")
+        allowed = {"name","ord_idx","altitude_start_m","altitude_end_m","terrain_type","difficulty","movement_mode","intensity","fatigue_score","night_factor_applied","notes","actif"}
+        for k, v in payload.items():
+            if k in allowed:
+                setattr(seg, k, v)
+        await self.invalidate_strategies(roadbook_id, reason="segment_updated")
+        await self.db.commit()
+        await self.db.refresh(seg)
+        return seg
+
+    async def build_roadbook_view(self, roadbook_id: int) -> dict[str, Any]:
+        roadbook = await self.get_owned_roadbook(roadbook_id)
+        checkpoints = await self.load_checkpoints(roadbook_id)
+        segments = await self.load_segments(roadbook_id)
+        strategies = await self.ensure_default_strategies(roadbook)
+        # nutrition (derived via segment.roadbook_id; no roadbook_id column on nutrition_segments)
+        res_n = await self.db.execute(
+            select(NutritionSegment)
+            .join(Segment, Segment.id == NutritionSegment.segment_id)
+            .where(Segment.roadbook_id == roadbook_id)
+            .options(selectinload(NutritionSegment.segment))
+            .order_by(NutritionSegment.id)
+        )
+        nutrition = list(res_n.scalars().all())
+        return {
+            "roadbook": roadbook,
+            "checkpoints": checkpoints,
+            "segments": segments,
+            "strategies": strategies,
+            "nutrition_segments": nutrition,
+        }

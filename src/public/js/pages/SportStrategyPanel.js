@@ -1,0 +1,635 @@
+import {
+  listCheckpoints,
+  createCheckpoint,
+  updateCheckpoint,
+  deleteCheckpoint,
+  listSegments,
+  updateSegment,
+  listNutritionSegments,
+  createNutritionSegment,
+  updateNutritionSegment,
+  recalculateRoadbook,
+  compareRoadbookStrategies,
+  listStrategies,
+  selectStrategy,
+} from '../services/sportApi.js';
+
+function esc(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function num(v, digits = 1) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-';
+  const n = Number(v);
+  return n.toFixed(digits).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1');
+}
+function km(v) { return v == null ? '-' : `${num(v, 2)} km`; }
+function m(v) { return v == null ? '-' : `${Math.round(Number(v))} m`; }
+function minToHhmm(v) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return '-';
+  const total = Math.max(0, Math.round(Number(v)));
+  const h = Math.floor(total / 60); const mm = total % 60;
+  return `${String(h).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
+}
+function fmtDateTime(v) {
+  if (!v) return '-';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return String(v);
+  return d.toLocaleString('fr-FR', { timeZone: 'UTC', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) + ' UTC';
+}
+function fmtDate(v) {
+  if (!v) return '-';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return String(v);
+  return d.toLocaleDateString('fr-FR');
+}
+function pace(v) { return v == null ? '-' : `${num(v, 2)} min/km`; }
+function pct(v) { return v == null ? '-' : `${num(v, 2)} %`; }
+function valOrNull(v) { if (v === '' || v === null || v === undefined) return null; const n = Number(v); return Number.isFinite(n) ? n : null; }
+function strOrNull(v) { const s = String(v ?? '').trim(); return s === '' ? null : s; }
+
+function svgLineChart({ title, points, yLabel, color = '#2563eb', valueFmt = (v) => String(v), height = 180 }) {
+  const w = 520; const h = height; const pad = { l: 42, r: 12, t: 18, b: 28 };
+  const xs = points.map(p => p.x); const ys = points.map(p => p.y);
+  const minX = Math.min(...xs, 0); const maxX = Math.max(...xs, 1);
+  const minY = Math.min(...ys, 0); const maxY = Math.max(...ys, 1);
+  const spanX = (maxX - minX) || 1; const spanY = (maxY - minY) || 1;
+  const sx = (x) => pad.l + ((x - minX) / spanX) * (w - pad.l - pad.r);
+  const sy = (y) => h - pad.b - ((y - minY) / spanY) * (h - pad.t - pad.b);
+  const path = points.map((p,i)=>`${i===0?'M':'L'} ${sx(p.x).toFixed(1)} ${sy(p.y).toFixed(1)}`).join(' ');
+  const yTicks = 4;
+  const ticks = Array.from({length:yTicks+1}, (_,i)=> minY + (spanY*i/yTicks));
+  return `
+    <div class="strategy-chart">
+      <div class="strategy-chart-title">${esc(title)}</div>
+      <svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="${esc(title)}">
+        <line x1="${pad.l}" y1="${h-pad.b}" x2="${w-pad.r}" y2="${h-pad.b}" stroke="#cbd5e1" />
+        <line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${h-pad.b}" stroke="#cbd5e1" />
+        ${ticks.map(t => {
+          const y = sy(t); return `<g><line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${w-pad.r}" y2="${y.toFixed(1)}" stroke="#e2e8f0" /><text x="${pad.l-6}" y="${(y+4).toFixed(1)}" text-anchor="end" font-size="10" fill="#64748b">${esc(valueFmt(t))}</text></g>`;
+        }).join('')}
+        <path d="${path}" fill="none" stroke="${color}" stroke-width="2.2" />
+        ${points.map(p=>`<circle cx="${sx(p.x).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="2.8" fill="${color}"><title>${esc(p.label||'')}: ${esc(valueFmt(p.y))}</title></circle>`).join('')}
+        <text x="${(w/2).toFixed(0)}" y="${h-4}" text-anchor="middle" font-size="10" fill="#64748b">Segments</text>
+        <text x="12" y="${(h/2).toFixed(0)}" transform="rotate(-90 12 ${(h/2).toFixed(0)})" text-anchor="middle" font-size="10" fill="#64748b">${esc(yLabel)}</text>
+      </svg>
+    </div>`;
+}
+function svgBarChart({ title, items, valueFmt = (v)=>String(v), color='#0f766e' }) {
+  const w = 520; const h = 180; const pad = {l:42,r:12,t:18,b:34};
+  const max = Math.max(...items.map(i=>i.value), 1);
+  const bw = (w - pad.l - pad.r) / Math.max(items.length,1) * 0.65;
+  const gap = (w - pad.l - pad.r) / Math.max(items.length,1);
+  return `<div class="strategy-chart"><div class="strategy-chart-title">${esc(title)}</div>
+  <svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="${esc(title)}">
+    <line x1="${pad.l}" y1="${h-pad.b}" x2="${w-pad.r}" y2="${h-pad.b}" stroke="#cbd5e1" />
+    ${items.map((it,i)=>{ const x = pad.l + i*gap + (gap-bw)/2; const bh = ((it.value||0)/max)*(h-pad.t-pad.b); const y = h-pad.b-bh; return `<g><rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,bh).toFixed(1)}" fill="${it.color||color}" rx="3"><title>${esc(it.label)}: ${esc(valueFmt(it.value))}</title></rect><text x="${(x+bw/2).toFixed(1)}" y="${h-10}" text-anchor="middle" font-size="10" fill="#475569">${esc(it.label)}</text><text x="${(x+bw/2).toFixed(1)}" y="${Math.max(12,y-4).toFixed(1)}" text-anchor="middle" font-size="10" fill="#334155">${esc(valueFmt(it.value))}</text></g>`; }).join('')}
+  </svg></div>`;
+}
+function scenarioLabel(name) { return ({prudent:'Prudent',equilibre:'Équilibre',ambitieux:'Ambitieux'})[name] || name || 'Scénario'; }
+function scenarioColor(name) { return ({prudent:'#0f766e',equilibre:'#2563eb',ambitieux:'#dc2626'})[name] || '#475569'; }
+
+export async function openStrategyPanel({ roadbook, goals = [], season = null, onChanged = null, initialTab = 'roadbook' }) {
+  const state = {
+    roadbook: { ...roadbook },
+    checkpoints: [], segments: [], nutrition: [], strategies: [],
+    comparison: null, loading: true, error: null, busy: false,
+    selectedScenario: null, segmentMsg: null, nutritionMsg: null,
+    activeTab: initialTab === 'strategie' ? 'strategie' : 'roadbook',
+  };
+
+  const modal = document.createElement('div');
+  modal.className = 'modal show strategy-modal';
+  modal.innerHTML = `
+    <div class="modal-overlay" data-close="1"></div>
+    <div class="modal-content strategy-modal-content" style="max-width:1380px;width:min(98vw,1380px);max-height:92vh;overflow:auto">
+      <div class="modal-header">
+        <div>
+          <div class="sport-eyebrow">Fiche course</div>
+          <h2 class="modal-title" style="margin-bottom:4px">${esc(roadbook.nom_course || 'Course')}</h2>
+          <p class="strategy-muted" style="margin:0">Roadbook (données de référence) · Stratégie (scénarios calculés). La stratégie utilise le roadbook associé.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="1" aria-label="Fermer">&times;</button>
+      </div>
+      <div class="modal-body" id="strategy-panel-root"><p class="strategy-muted">Chargement…</p></div>
+    </div>`;
+  document.body.appendChild(modal);
+  modal.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', () => modal.remove()));
+  modal.addEventListener('keydown', (e) => { if (e.key === 'Escape') modal.remove(); });
+  const root = modal.querySelector('#strategy-panel-root');
+
+  async function load(compare = false) {
+    state.loading = true; state.error = null; render();
+    try {
+      const [cps, segs, strs, nutrs, cmp] = await Promise.all([
+        listCheckpoints(roadbook.id),
+        listSegments(roadbook.id).catch(() => []),
+        listStrategies(roadbook.id).catch(() => []),
+        listNutritionSegments(roadbook.id).catch(() => []),
+        compare ? compareRoadbookStrategies(roadbook.id).catch(() => null) : Promise.resolve(state.comparison),
+      ]);
+      state.checkpoints = Array.isArray(cps) ? cps : (cps?.items || []);
+      state.segments = Array.isArray(segs) ? segs : (segs?.items || []);
+      state.strategies = Array.isArray(strs) ? strs : (strs?.items || []);
+      state.nutrition = Array.isArray(nutrs) ? nutrs : (nutrs?.items || []);
+      state.comparison = cmp || state.comparison;
+      const selected = (state.strategies || []).find(s => s.is_selected);
+      state.selectedScenario = selected?.scenario_type || state.selectedScenario || state.comparison?.selected_scenario || 'equilibre';
+      state.loading = false;
+      render();
+    } catch (e) {
+      state.loading = false;
+      state.error = e?.data?.detail || e?.message || 'Erreur de chargement stratégie';
+      render();
+    }
+  }
+
+  function getSelectedResult() {
+    const cmp = state.comparison;
+    if (!cmp?.comparison?.scenarios) return null;
+    return cmp.comparison.scenarios.find(s => s.scenario === state.selectedScenario)
+      || cmp.comparison.scenarios.find(s => s.scenario === cmp.selected_scenario)
+      || cmp.comparison.scenarios[0] || null;
+  }
+
+  function coherenceBlock() {
+    const issues = state.comparison?.coherence || [];
+    if (!issues.length) return '<div class="card" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Contrôles cohérence</div><p class="strategy-muted" style="margin:6px 0 0">Aucune incohérence détectée sur les contrôles automatiques (km/D+/D-/ordre/barrières/données de base).</p></div></div>';
+    const color = (lvl) => lvl === 'error' ? '#dc2626' : (lvl === 'warning' ? '#b45309' : '#475569');
+    return `<div class="card" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Contrôles cohérence</div>
+      <ul style="margin:8px 0 0;padding-left:18px;line-height:1.7">${issues.map(i => `<li style="color:${color(i.level)}"><strong>${esc(i.level || 'info')}</strong> — ${esc(i.message || i.code || '')}</li>`).join('')}</ul>
+    </div></div>`;
+  }
+
+  function render() {
+    if (!root) return;
+    if (state.loading) { root.innerHTML = '<p class="strategy-muted">Chargement de la fiche course…</p>'; return; }
+    if (state.error) { root.innerHTML = `<div class="alert alert-danger" style="margin-bottom:12px">${esc(state.error)}</div>`; }
+    const cmp = state.comparison;
+    const scenarios = cmp?.comparison?.scenarios || [];
+    const selected = getSelectedResult();
+    const rb = state.roadbook;
+    const nutrition = cmp?.nutrition_reference;
+    const tab = state.activeTab === 'strategie' ? 'strategie' : 'roadbook';
+    const tabBtn = (key, label) => `<button type="button" class="btn ${tab===key?'btn-primary':'btn-secondary'} btn-sm" data-course-tab="${key}" style="min-width:150px">${label}</button>`;
+
+    root.innerHTML = `
+      <style>
+        .strategy-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-bottom:16px; }
+        .strategy-kpi { border:1px solid #e2e8f0; border-radius:10px; padding:12px; background:#fff; }
+        .strategy-kpi .label{font-size:12px;color:#64748b;margin-bottom:4px}
+        .strategy-kpi .value{font-size:20px;font-weight:700;color:#0f172a}
+        .strategy-kpi .sub{font-size:12px;color:#64748b;margin-top:4px}
+        .strategy-muted{color:#64748b;font-size:13px}
+        .strategy-table{width:100%;border-collapse:collapse;font-size:12px}
+        .strategy-table th,.strategy-table td{padding:6px 8px;border-bottom:1px solid #e2e8f0;vertical-align:top;text-align:left}
+        .strategy-table th{font-size:11px;color:#475569;text-transform:uppercase;letter-spacing:.03em;background:#f8fafc;position:sticky;top:0}
+        .strategy-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0 16px}
+        .strategy-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#eff6ff;color:#1d4ed8}
+        .strategy-pill.ok{background:#ecfdf5;color:#047857}.strategy-pill.warn{background:#fff7ed;color:#c2410c}.strategy-pill.bad{background:#fef2f2;color:#b91c1c}
+        .strategy-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:12px 0 16px}
+        .strategy-chart{border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#fff}
+        .strategy-chart-title{font-size:12px;font-weight:600;color:#334155;margin-bottom:6px}
+        .strategy-warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;padding:10px 12px;border-radius:8px;font-size:12px;line-height:1.5}
+        .strategy-editor input[type="number"], .strategy-editor input[type="text"]{width:100%;min-width:64px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px}
+        .strategy-editor select{width:100%;min-width:72px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px}
+        .strategy-editor td{min-width:72px}
+        @media print {
+          body * { visibility: hidden !important; }
+          .strategy-print-root, .strategy-print-root * { visibility: visible !important; }
+          .strategy-print-root { position: absolute; left: 0; top: 0; width: 100%; background: #fff; }
+          .strategy-no-print { display:none !important; }
+        }
+      </style>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px 0;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc">
+        <span class="strategy-muted" style="font-weight:600;margin-right:4px">Vue :</span>
+        ${tabBtn('roadbook','Roadbook')}
+        ${tabBtn('strategie','Stratégie')}
+        <span class="strategy-muted" style="margin-left:auto">1 course = 1 objectif · 1 roadbook · stratégies calculées</span>
+      </div>
+
+      <div class="strategy-print-root">
+        <div class="card" style="margin-bottom:12px">
+          <div class="card-body">
+            <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+              <div>
+                <div class="sport-eyebrow">Course</div>
+                <h3 style="margin:4px 0 6px">${esc(rb.nom_course || 'Roadbook')}</h3>
+                <div class="strategy-muted">Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m)}</div>
+                <div class="strategy-muted">Statut: ${esc(rb.status || 'draft')} · Source: ${esc(rb.reference_source || '—')} · Objectif: ${esc(rb.objectif_chrono || '—')}</div>
+              </div>
+              <div class="strategy-no-print" style="text-align:right">
+                <div class="strategy-muted">Stratégies: ${(state.strategies||[]).length} · Checkpoints: ${state.checkpoints.length} · Segments: ${state.segments.length}</div>
+                <div style="margin-top:6px"><span class="strategy-pill">Sélectionné: ${esc(scenarioLabel(state.selectedScenario))}</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="strategy-actions strategy-no-print">
+          <button type="button" class="btn btn-primary btn-sm" data-strategy-recalc>Recalculer / comparer</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-strategy-refresh>Rafraîchir</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-strategy-print>Imprimer / Export PDF</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-save-segments-recalc>Enregistrer segments + recalculer</button>
+          <span class="strategy-muted">Le recalcul persiste la projection du scénario sélectionné. L'export PDF passe par l'impression navigateur.</span>
+        </div>
+
+        ${coherenceBlock()}
+
+        ${cmp?.calibration?.available ? `<div class="card" data-course-section="strategie" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Calibration (données mesurées / estimation)</div><div style="font-size:13px;line-height:1.7"><div><strong>Allure moyenne mesurée :</strong> ${num(cmp.calibration.suggestion?.measured_avg_pace_min_per_km,2)} min/km (${num(cmp.calibration.suggestion?.measured_runs_count,0)} activités course/trail)</div><div><strong>Suggestion base (estimation) :</strong> ${num(cmp.calibration.suggestion?.suggested_base_pace_min_per_km,2)} min/km</div><div class="strategy-muted">${esc(cmp.calibration.suggestion?.suggested_note || '')}</div><div class="strategy-muted">Calibration Garmin = estimation dérivée des activités mesurées, pas une mesure physiologique directe.</div></div></div></div>` : `<div class="card" data-course-section="strategie" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Calibration (données mesurées / estimation)</div><p class="strategy-muted" style="margin:6px 0 0">Aucune activité course/trail mesurée exploitable pour calibrer automatiquement. Les estimations restent paramétriques.</p></div></div>`}
+
+        <div class="strategy-grid">
+          <div class="strategy-kpi"><div class="label">Temps total (${esc(scenarioLabel(selected?.scenario || state.selectedScenario))})</div><div class="value">${minToHhmm(selected?.total_time_min)}</div><div class="sub">Mouvement ${minToHhmm(selected?.total_moving_time_min)} · Arrêts ${minToHhmm(selected?.total_stop_min)}</div></div>
+          <div class="strategy-kpi"><div class="label">Arrivée estimée</div><div class="value">${selected?.segments?.length ? esc(selected.segments[selected.segments.length-1].eta_hhmm_from_start || minToHhmm(selected.total_time_min)) : '-'}</div><div class="sub">${rb.date_heure_depart ? `Départ ${fmtDateTime(rb.date_heure_depart)}` : 'Date/heure de départ non définie'}</div></div>
+          <div class="strategy-kpi"><div class="label">Allure moyenne estimée</div><div class="value">${selected?.distance_km ? pace((selected.total_time_min||0) / Math.max(0.001, selected.distance_km)) : '-'}</div><div class="sub">Inclut arrêts (temps total / distance)</div></div>
+          <div class="strategy-kpi"><div class="label">Écarts vs équilibre</div><div class="value">${selected ? (selected.scenario === 'equilibre' ? 'Référence' : `${(cmp?.comparison?.delta_min_vs_equilibre?.[selected.scenario] ?? 0) > 0 ? '+' : ''}${num(cmp?.comparison?.delta_min_vs_equilibre?.[selected.scenario],0)} min`) : '-'}</div><div class="sub">Prudent + / Ambitieux - attendu en général</div></div>
+        </div>
+
+        <div class="card" data-course-section="strategie" style="margin-bottom:16px"><div class="card-body">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+            <div><div class="sport-eyebrow">Comparaison scénarios</div><h3 style="margin:4px 0 0">Prudent / Équilibre / Ambitieux</h3></div>
+            <div class="strategy-muted">Mode comparé: ${esc(cmp?.comparison?.mode || 'B_enriched_forecast')}</div>
+          </div>
+          ${scenarios.length ? `
+          <div style="overflow:auto;margin-top:10px"><table class="strategy-table">
+            <thead><tr><th>Scénario</th><th>Temps total</th><th>Mouvement</th><th>Arrêts</th><th>Écart vs équilibre</th><th>Paramètres clés</th><th class="strategy-no-print">Action</th></tr></thead>
+            <tbody>${scenarios.map((s) => { const d = cmp?.comparison?.delta_min_vs_equilibre?.[s.scenario]; const p = s.parameters || {}; const isSel = s.scenario === (cmp?.selected_scenario || state.selectedScenario); return `
+              <tr style="${isSel ? 'background:#f8fbff' : ''}">
+                <td><strong style="color:${scenarioColor(s.scenario)}">${esc(scenarioLabel(s.scenario))}</strong> ${isSel ? '<span class="strategy-pill ok">sélectionné</span>' : ''}</td>
+                <td>${minToHhmm(s.total_time_min)}</td><td>${minToHhmm(s.total_moving_time_min)}</td><td>${minToHhmm(s.total_stop_min)}</td>
+                <td>${d == null ? '-' : `${d > 0 ? '+' : ''}${num(d,0)} min`}</td>
+                <td class="strategy-muted">pace x${num(p.pace_multiplier,2)} · fatigue ${num(p.fatigue_base_pct_per_hour,2)}%/h + ${num(p.fatigue_dplus_pct_per_1000m,2)}%/1000m D+ · nuit ${num(p.night_slowdown_pct,1)}% · marche ${p.walk_enabled ? `≥${num(p.walk_grade_up_pct_threshold,0)}%` : 'off'}</td>
+                <td class="strategy-no-print"><button type="button" class="btn btn-secondary btn-sm" data-strategy-select="${esc(s.scenario)}">Sélectionner</button></td>
+              </tr>`; }).join('')}</tbody>
+          </table></div>` : '<p class="strategy-muted" style="margin:8px 0 0">Aucune comparaison calculée. Clique sur « Recalculer / comparer ».</p>'}
+        </div></div>
+
+        <div class="strategy-charts">
+          ${svgBarChart({ title: 'Comparaison temps total (min)', items: scenarios.map(s=>({label:scenarioLabel(s.scenario), value: Number(s.total_time_min||0), color: scenarioColor(s.scenario)})), valueFmt:(v)=>minToHhmm(v) })}
+          ${svgLineChart({ title: 'Progression cumulative (temps)', points: (selected?.segments||[]).map((s,i)=>({x:i+1,y:s.cum_time_min,label:s.name})), yLabel:'min', color: scenarioColor(selected?.scenario||'equilibre'), valueFmt:(v)=>minToHhmm(v) })}
+        </div>
+        <div class="strategy-charts">
+          ${svgLineChart({ title: 'D+ cumulé', points: (selected?.segments||[]).map((s,i)=>({x:i+1,y:s.cum_dplus_m,label:s.name})), yLabel:'m', color:'#7c3aed', valueFmt:(v)=>`${Math.round(v)} m` })}
+          ${svgLineChart({ title: 'Fatigue estimée (facteur)', points: (selected?.segments||[]).map((s,i)=>({x:i+1,y:s.fatigue_factor,label:s.name})), yLabel:'x', color:'#b45309', valueFmt:(v)=>num(v,3) })}
+        </div>
+
+        <div class="card" data-course-section="roadbook" style="margin-bottom:16px"><div class="card-body">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+            <div><div class="sport-eyebrow">Checkpoints (éditeur)</div><div class="strategy-muted">Modifie les valeurs puis sauvegarde la ligne. Recalcule ensuite pour mettre à jour les temps/segments.</div></div>
+            <button type="button" class="btn btn-secondary btn-sm strategy-no-print" data-cp-add-row>+ Ajouter checkpoint</button>
+          </div>
+          <div style="overflow:auto;margin-top:10px">
+          <table class="strategy-table strategy-editor">
+            <thead><tr><th>#</th><th>Nom</th><th>Km cum.</th><th>Km seg.</th><th>D+ seg.</th><th>D- seg.</th><th>Ravito</th><th>Arrêt (min)</th><th>Barrière (min)</th><th>Notes</th><th class="strategy-no-print">Actions</th></tr></thead>
+            <tbody>
+              ${state.checkpoints.map((cp, idx) => `
+                <tr data-cp-row="${cp.id}">
+                  <td>${idx+1}</td>
+                  <td><input data-cp-field="nom" type="text" value="${esc(cp.nom || '')}" style="min-width:140px" /></td>
+                  <td><input data-cp-field="km_cumule" type="number" step="0.01" value="${cp.km_cumule ?? ''}" /></td>
+                  <td><input data-cp-field="km_depuis_precedent" type="number" step="0.01" value="${cp.km_depuis_precedent ?? ''}" /></td>
+                  <td><input data-cp-field="dplus_depuis_precedent" type="number" step="1" value="${cp.dplus_depuis_precedent ?? ''}" /></td>
+                  <td><input data-cp-field="dminus_depuis_precedent" type="number" step="1" value="${cp.dminus_depuis_precedent ?? ''}" /></td>
+                  <td style="text-align:center"><input data-cp-field="has_ravitaillement" type="checkbox" ${cp.has_ravitaillement ? 'checked' : ''} /></td>
+                  <td><input data-cp-field="temps_arret_prevu_min" type="number" step="1" value="${cp.temps_arret_prevu_min ?? cp.stop_duration_min ?? ''}" /></td>
+                  <td><input data-cp-field="barrier_time_min_from_start" type="number" step="1" value="${cp.barrier_time_min_from_start ?? ''}" /></td>
+                  <td><input data-cp-field="notes" type="text" value="${esc(cp.notes || '')}" style="min-width:120px" /></td>
+                  <td class="strategy-no-print" style="white-space:nowrap">
+                    <button type="button" class="btn btn-secondary btn-sm" data-cp-save="${cp.id}">Enregistrer</button>
+                    <button type="button" class="btn btn-link btn-sm" data-cp-delete="${cp.id}" style="color:#b91c1c">Suppr.</button>
+                  </td>
+                </tr>`).join('')}
+            </tbody>
+          </table></div>
+          <p class="strategy-muted" id="cp-editor-msg" style="margin-top:8px"></p>
+        </div></div>
+
+        <div class="card" data-course-section="roadbook" style="margin-bottom:16px"><div class="card-body">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+            <div><div class="sport-eyebrow">Segments (éditeur complet)</div><div class="strategy-muted">Métadonnées éditables: nom, terrain, mode, intensité, difficulté, altitude, fatigue/nuit (notes/facteurs), notes. Les temps/allures/cumuls sont calculés par le moteur au recalcul.</div></div>
+          </div>
+          ${state.segments.length ? `
+          <div style="overflow:auto;margin-top:10px"><table class="strategy-table strategy-editor">
+            <thead><tr><th>#</th><th>Nom</th><th>Km</th><th>D+/D-</th><th>Pente D+</th><th>Allure calc.</th><th>Mode</th><th>Terrain</th><th>Difficulté</th><th>Intensité</th><th>Alt. départ</th><th>Alt. arrivée</th><th>Fatigue</th><th>Facteur nuit</th><th>Notes</th><th class="strategy-no-print">Action</th></tr></thead>
+            <tbody>
+              ${state.segments.map((s, idx) => {
+                const dist = (s.km_cumules != null && idx > 0 && state.segments[idx-1]?.km_cumules != null) ? (Number(s.km_cumules) - Number(state.segments[idx-1].km_cumules)) : null;
+                return `
+                <tr data-seg-row="${s.id}">
+                  <td>${idx+1}</td>
+                  <td><input data-seg-field="name" type="text" value="${esc(s.name || '')}" style="min-width:120px" /></td>
+                  <td>${dist != null ? km(dist) : (s.km_cumules != null ? km(s.km_cumules) : '-')}</td>
+                  <td>${m(s.dplus_cumules != null && idx>0 && state.segments[idx-1]?.dplus_cumules!=null ? (Number(s.dplus_cumules)-Number(state.segments[idx-1].dplus_cumules)) : null)} / ${m(s.dminus_cumules != null && idx>0 && state.segments[idx-1]?.dminus_cumules!=null ? (Number(s.dminus_cumules)-Number(state.segments[idx-1].dminus_cumules)) : null)}</td>
+                  <td>${pct(s.pente_moyenne_positive)}</td>
+                  <td>${pace(s.allure_estimee_min_per_km)}</td>
+                  <td><select data-seg-field="movement_mode"><option value="">auto</option><option value="run" ${s.movement_mode==='run'?'selected':''}>run</option><option value="walk" ${s.movement_mode==='walk'?'selected':''}>walk</option><option value="mixed" ${s.movement_mode==='mixed'?'selected':''}>mixed</option></select></td>
+                  <td><input data-seg-field="terrain_type" type="text" value="${esc(s.terrain_type || '')}" placeholder="route/sentier..." /></td>
+                  <td><select data-seg-field="difficulty"><option value="">—</option><option value="easy" ${s.difficulty==='easy'?'selected':''}>easy</option><option value="moderate" ${s.difficulty==='moderate'?'selected':''}>moderate</option><option value="hard" ${s.difficulty==='hard'?'selected':''}>hard</option><option value="extreme" ${s.difficulty==='extreme'?'selected':''}>extreme</option></select></td>
+                  <td><input data-seg-field="intensity" type="text" value="${esc(s.intensity || '')}" placeholder="Z1/Z2..." /></td>
+                  <td><input data-seg-field="altitude_start_m" type="number" step="1" value="${s.altitude_start_m ?? ''}" /></td>
+                  <td><input data-seg-field="altitude_end_m" type="number" step="1" value="${s.altitude_end_m ?? ''}" /></td>
+                  <td><input data-seg-field="fatigue_score" type="number" step="0.1" min="0" max="100" value="${s.fatigue_score ?? ''}" /></td>
+                  <td><input data-seg-field="night_factor_applied" type="number" step="0.01" min="0" value="${s.night_factor_applied ?? ''}" /></td>
+                  <td><input data-seg-field="notes" type="text" value="${esc(s.notes || '')}" style="min-width:120px" /></td>
+                  <td class="strategy-no-print"><button type="button" class="btn btn-secondary btn-sm" data-seg-save="${s.id}">Enregistrer</button></td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun segment persisté. Lance un recalcul pour générer les segments depuis les checkpoints.</p>'}
+          <p class="strategy-muted" id="seg-editor-msg" style="margin-top:8px">${esc(state.segmentMsg || '')}</p>
+        </div></div>
+
+        <div class="card" data-course-section="strategie" style="margin-bottom:16px"><div class="card-body">
+          <div class="sport-eyebrow">Segments calculés (détail moteur — scénario ${esc(scenarioLabel(selected?.scenario || state.selectedScenario))})</div>
+          ${(selected?.segments||[]).length ? `
+          <div style="overflow:auto;margin-top:10px"><table class="strategy-table">
+            <thead><tr><th>Segment</th><th>Km</th><th>D+/D-</th><th>Pente D+</th><th>Allure</th><th>Mode</th><th>Temps mouv.</th><th>Arrêt</th><th>Total seg.</th><th>Cumul</th><th>ETA</th><th>Barrière</th><th>Fatigue</th><th>Nuit</th></tr></thead>
+            <tbody>${selected.segments.map((s)=>`<tr>
+              <td>${esc(s.name||'—')}</td><td>${km(s.distance_km)}</td><td>${m(s.dplus_m)} / ${m(s.dminus_m)}</td><td>${pct(s.grade_up_pct)}</td><td>${pace(s.pace_min_per_km)}</td>
+              <td>${esc(s.mode||'-')}</td><td>${minToHhmm(s.adjusted_moving_time_min)}</td><td>${minToHhmm(s.stop_min)}</td><td>${minToHhmm(s.segment_total_min)}</td>
+              <td>${minToHhmm(s.cum_time_min)}</td><td>${esc(s.eta_hhmm_from_start||'-')}</td>
+              <td>${s.barrier_margin_min == null ? '-' : `<span class="strategy-pill ${s.barrier_margin_min >= 0 ? 'ok' : 'bad'}">${s.barrier_margin_min >= 0 ? '+' : ''}${Math.round(s.barrier_margin_min)} min</span>`}</td>
+              <td>${num(s.fatigue_factor,3)}x</td><td>${num(s.night_factor,2)}x</td>
+            </tr>`).join('')}</tbody>
+          </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun détail calculé. Lance un recalcul.</p>'}
+        </div></div>
+
+        <div class="card" data-course-section="roadbook" style="margin-bottom:16px"><div class="card-body">
+          <div class="sport-eyebrow">Nutrition / hydratation (par segment)</div>
+          <div class="strategy-muted" style="margin-top:4px">Édition par segment persisté. Les cibles horaires et quantités sont des estimations de travail (référence Excel / paramètres) — pas une prescription médicale/nutritionnelle validée.</div>
+          ${state.segments.length ? `
+          <div style="overflow:auto;margin-top:10px"><table class="strategy-table strategy-editor">
+            <thead><tr><th>Segment</th><th>Durée est. (min)</th><th>Eau (ml)</th><th>Glucides (g)</th><th>Sodium (mg)</th><th>Cible eau ml/h</th><th>Cible glucides g/h</th><th>Cible sodium mg/h</th><th>Produits / notes</th><th class="strategy-no-print">Action</th></tr></thead>
+            <tbody>
+              ${state.segments.map((s) => {
+                const n = (state.nutrition || []).find(x => Number(x.segment_id) === Number(s.id)) || {};
+                return `<tr data-nut-row="${s.id}" data-nut-id="${n.id || ''}">
+                  <td>${esc(s.name || `Segment ${s.id}`)}</td>
+                  <td><input data-nut-field="duree_estimee_min" type="number" step="1" value="${n.duree_estimee_min ?? (s.duree_totale_min != null ? Math.round(Number(s.duree_totale_min)) : '')}" /></td>
+                  <td><input data-nut-field="eau_ml" type="number" step="10" value="${n.eau_ml ?? ''}" /></td>
+                  <td><input data-nut-field="glucides_g" type="number" step="1" value="${n.glucides_g ?? ''}" /></td>
+                  <td><input data-nut-field="sodium_mg" type="number" step="10" value="${n.sodium_mg ?? ''}" /></td>
+                  <td><input data-nut-field="target_water_ml_per_h" type="number" step="10" value="${n.target_water_ml_per_h ?? ''}" /></td>
+                  <td><input data-nut-field="target_carbs_g_per_h" type="number" step="1" value="${n.target_carbs_g_per_h ?? ''}" /></td>
+                  <td><input data-nut-field="target_sodium_mg_per_h" type="number" step="10" value="${n.target_sodium_mg_per_h ?? ''}" /></td>
+                  <td><input data-nut-field="produits_recommandes" type="text" value="${esc(n.produits_recommandes || n.quantites_emporter || '')}" style="min-width:160px" /></td>
+                  <td class="strategy-no-print"><button type="button" class="btn btn-secondary btn-sm" data-nut-save="${s.id}">Enregistrer</button></td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>'}
+          <p class="strategy-muted" id="nut-editor-msg" style="margin-top:8px">${esc(state.nutritionMsg || '')}</p>
+          ${nutrition ? `
+          <div style="margin-top:10px;font-size:13px;line-height:1.7">
+            <div><strong>Référence globale (durée totale ${num(nutrition.hours,2)} h) :</strong></div>
+            <div>Eau : ${num(nutrition.water_ml,0)} ml (${num((nutrition.water_ml||0)/(nutrition.hours||1),0)} ml/h) · Glucides : ${num(nutrition.carbs_g,0)} g (${num((nutrition.carbs_g||0)/(nutrition.hours||1),0)} g/h) · Sodium (réf. Excel) : ${num(nutrition.sodium_g,2)} g (${num((nutrition.sodium_g||0)/(nutrition.hours||1),2)} g/h, unité classeur "gr")</div>
+            <div class="strategy-warn" style="margin-top:10px"><strong>Avertissement nutrition</strong><br>${esc(nutrition.nutrition_unit_warning || 'Référence Excel uniquement, non recommandation nutritionnelle validée.')}</div>
+          </div>` : '<p class="strategy-muted" style="margin-top:8px">Nutrition de référence calculée après recalcul.</p>'}
+        </div></div>
+
+        <div class="card strategy-print-root" data-course-section="strategie" style="margin-bottom:12px"><div class="card" data-course-section="strategie"body">
+          <div class="sport-eyebrow">Roadbook imprimable</div>
+          <h3 style="margin:4px 0 8px">${esc(rb.nom_course || 'Roadbook')}</h3>
+          <div class="strategy-muted" style="margin-bottom:8px">Départ ${fmtDateTime(rb.date_heure_depart)} · ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m)} · Scénario ${esc(scenarioLabel(selected?.scenario || state.selectedScenario))}</div>
+          ${(selected?.segments||[]).length ? `
+          <div style="overflow:auto"><table class="strategy-table">
+            <thead><tr><th>Passage</th><th>Km cum.</th><th>D+ cum.</th><th>Temps cum.</th><th>Heure passage</th><th>Arrêt</th><th>Barrière</th><th>Action / notes</th></tr></thead>
+            <tbody>${selected.segments.map((s)=>`<tr>
+              <td>${esc(s.name||'—')}</td><td>${km(s.cum_distance_km)}</td><td>${m(s.cum_dplus_m)}</td><td>${minToHhmm(s.cum_time_min)}</td><td>${esc(s.eta_hhmm_from_start||'—')}</td>
+              <td>${s.stop_min ? `${Math.round(s.stop_min)} min` : '—'}</td>
+              <td>${s.barrier_margin_min == null ? '—' : `${Math.round(s.barrier_margin_min)} min`}</td>
+              <td>${s.has_aid_station ? 'Ravito' : ''}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>` : '<p class="strategy-muted">Aucun roadbook calculé. Lance un recalcul.</p>'}
+          <p class="strategy-muted" style="margin-top:10px">Document généré par ForgeAI (estimation). Vérifier barrières horaires, météo, matériel et autonomie avant départ. Nutrition = référence/estimation, pas prescription médicale.</p>
+        </div></div>
+      </div>
+    `;
+    bind();
+  }
+
+  function bind() {
+    if (!root) return;
+    const tab = state.activeTab === 'strategie' ? 'strategie' : 'roadbook';
+    root.querySelectorAll('[data-course-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-course-tab');
+        if (next !== 'roadbook' && next !== 'strategie') return;
+        state.activeTab = next;
+        render();
+      });
+    });
+    root.querySelectorAll('[data-course-section]').forEach(el => {
+      el.style.display = (el.getAttribute('data-course-section') === tab) ? '' : 'none';
+    });
+    // le premier bloc KPI (strategy-grid) est géré par data-course-section si présent
+    root.querySelector('[data-strategy-refresh]')?.addEventListener('click', () => load(Boolean(state.comparison)));
+    root.querySelector('[data-strategy-print]')?.addEventListener('click', () => window.print());
+    root.querySelector('[data-strategy-recalc]')?.addEventListener('click', async () => {
+      if (state.busy) return;
+      state.busy = true;
+      const btn = root.querySelector('[data-strategy-recalc]');
+      if (btn) { btn.disabled = true; btn.textContent = 'Calcul…'; }
+      try {
+        state.comparison = await recalculateRoadbook(roadbook.id, { persist: true });
+        state.selectedScenario = state.comparison?.selected_scenario || state.selectedScenario;
+        state.segmentMsg = 'Recalcul terminé.';
+        await load(true);
+        if (onChanged) await onChanged();
+      } catch (e) {
+        state.error = e?.data?.detail || e?.message || 'Erreur de recalcul';
+        state.loading = false;
+        render();
+      } finally { state.busy = false; }
+    });
+
+    root.querySelectorAll('[data-strategy-select]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const scenarioType = btn.getAttribute('data-strategy-select');
+        const strat = (state.strategies || []).find(s => s.scenario_type === scenarioType);
+        if (!strat) { state.selectedScenario = scenarioType; render(); return; }
+        try {
+          btn.disabled = true;
+          await selectStrategy(roadbook.id, strat.id, scenarioType);
+          state.selectedScenario = scenarioType;
+          await load(true);
+          if (onChanged) await onChanged();
+        } catch (e) {
+          state.error = e?.data?.detail || e?.message || 'Erreur de sélection';
+          render();
+        }
+      });
+    });
+
+    const cpMsg = () => root.querySelector('[data-cp-editor-msg]');
+    const readCpRow = (row) => {
+      const get = (name) => row.querySelector(`[data-cp-field="${name}"]`);
+      const val = (name) => { const el = get(name); return el ? el.value : ''; };
+      const numOrNull = (name) => { const v = val(name); return v === '' ? null : Number(v); };
+      return {
+        nom: val('nom').trim() || 'Checkpoint',
+        km_cumule: numOrNull('km_cumule'),
+        km_depuis_precedent: numOrNull('km_depuis_precedent'),
+        dplus_depuis_precedent: numOrNull('dplus_depuis_precedent'),
+        dminus_depuis_precedent: numOrNull('dminus_depuis_precedent'),
+        has_ravitaillement: !!get('has_ravitaillement')?.checked,
+        temps_arret_prevu_min: numOrNull('temps_arret_prevu_min'),
+        stop_duration_min: numOrNull('temps_arret_prevu_min'),
+        barrier_time_min_from_start: numOrNull('barrier_time_min_from_start'),
+        notes: val('notes') || null,
+      };
+    };
+
+    root.querySelector('[data-cp-add-row]')?.addEventListener('click', async () => {
+      const btn = root.querySelector('[data-cp-add-row]');
+      if (btn) btn.disabled = true;
+      try {
+        const last = state.checkpoints[state.checkpoints.length - 1];
+        const ord = state.checkpoints.length;
+        const payload = { nom: `CP ${ord + 1}`, ord_idx: ord, km_cumule: last?.km_cumule != null ? Number(last.km_cumule) + 1 : ord, km_depuis_precedent: 1, dplus_depuis_precedent: 0, dminus_depuis_precedent: 0, has_ravitaillement: false, temps_arret_prevu_min: 0 };
+        const existing = await listCheckpoints(roadbook.id);
+        const full = [...(Array.isArray(existing)?existing:[]), payload].map((c,i)=>({
+          nom: c.nom || `CP ${i+1}`, km_cumule: c.km_cumule ?? null, km_depuis_precedent: c.km_depuis_precedent ?? null,
+          dplus_depuis_precedent: c.dplus_depuis_precedent ?? null, dminus_depuis_precedent: c.dminus_depuis_precedent ?? null,
+          has_ravitaillement: !!c.has_ravitaillement, assistance_personnelle_autorisee: !!c.assistance_personnelle_autorisee,
+          recuperer_sac_possible: !!c.recuperer_sac_possible, temps_arret_prevu_min: c.temps_arret_prevu_min ?? null,
+          stop_duration_min: c.stop_duration_min ?? c.temps_arret_prevu_min ?? null, barrier_time_min_from_start: c.barrier_time_min_from_start ?? null,
+          barrier_time_at: c.barrier_time_at ?? null, ord_idx: i, notes: c.notes ?? null,
+        }));
+        await createCheckpoint(roadbook.id, full);
+        if (cpMsg()) cpMsg().textContent = 'Checkpoint ajouté. Ajuste les valeurs puis recalcule.';
+        await load(Boolean(state.comparison));
+      } catch (e) {
+        if (cpMsg()) cpMsg().textContent = `Erreur ajout: ${e?.data?.detail || e?.message || 'inconnue'}`;
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    root.querySelectorAll('[data-cp-save]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = Number(btn.getAttribute('data-cp-save'));
+        const row = root.querySelector(`[data-cp-row="${id}"]`);
+        if (!row) return;
+        btn.disabled = true;
+        try {
+          await updateCheckpoint(roadbook.id, id, readCpRow(row));
+          if (cpMsg()) cpMsg().textContent = 'Checkpoint enregistré. Lance un recalcul pour mettre à jour les temps.';
+          await load(Boolean(state.comparison));
+        } catch (e) {
+          if (cpMsg()) cpMsg().textContent = `Erreur sauvegarde: ${e?.data?.detail || e?.message || 'inconnue'}`;
+          btn.disabled = false;
+        }
+      });
+    });
+
+    root.querySelectorAll('[data-cp-delete]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = Number(btn.getAttribute('data-cp-delete'));
+        if (!window.confirm('Supprimer ce checkpoint ?')) return;
+        btn.disabled = true;
+        try {
+          await deleteCheckpoint(roadbook.id, id);
+          if (cpMsg()) cpMsg().textContent = 'Checkpoint supprimé. Recalcule la stratégie.';
+          await load(Boolean(state.comparison));
+        } catch (e) {
+          if (cpMsg()) cpMsg().textContent = `Erreur suppression: ${e?.data?.detail || e?.message || 'inconnue'}`;
+          btn.disabled = false;
+        }
+      });
+    });
+
+    const segMsg = () => root.querySelector('[data-seg-editor-msg]');
+    const readSegRow = (row) => {
+      const get = (name) => row.querySelector(`[data-seg-field="${name}"]`);
+      const val = (name) => { const el = get(name); return el ? el.value : ''; };
+      return {
+        name: strOrNull(val('name')),
+        movement_mode: strOrNull(val('movement_mode')),
+        terrain_type: strOrNull(val('terrain_type')),
+        difficulty: strOrNull(val('difficulty')),
+        intensity: strOrNull(val('intensity')),
+        altitude_start_m: valOrNull(val('altitude_start_m')),
+        altitude_end_m: valOrNull(val('altitude_end_m')),
+        fatigue_score: valOrNull(val('fatigue_score')),
+        night_factor_applied: valOrNull(val('night_factor_applied')),
+        notes: strOrNull(val('notes')),
+      };
+    };
+
+    root.querySelectorAll('[data-seg-save]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = Number(btn.getAttribute('data-seg-save'));
+        const row = root.querySelector(`[data-seg-row="${id}"]`);
+        if (!row) return;
+        btn.disabled = true;
+        try {
+          await updateSegment(roadbook.id, id, readSegRow(row));
+          state.segmentMsg = 'Segment enregistré (métadonnées). Recalcule si nécessaire.';
+          await load(Boolean(state.comparison));
+        } catch (e) {
+          if (segMsg()) segMsg().textContent = `Erreur sauvegarde segment: ${e?.data?.detail || e?.message || 'inconnue'}`;
+          btn.disabled = false;
+        }
+      });
+    });
+
+    root.querySelector('[data-save-segments-recalc]')?.addEventListener('click', async () => {
+      const btn = root.querySelector('[data-save-segments-recalc]');
+      if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement…'; }
+      try {
+        const rows = Array.from(root.querySelectorAll('[data-seg-row]'));
+        for (const row of rows) {
+          const id = Number(row.getAttribute('data-seg-row'));
+          if (!id) continue;
+          await updateSegment(roadbook.id, id, readSegRow(row));
+        }
+        state.comparison = await recalculateRoadbook(roadbook.id, { persist: true });
+        state.selectedScenario = state.comparison?.selected_scenario || state.selectedScenario;
+        state.segmentMsg = 'Segments enregistrés et recalcul terminés.';
+        await load(true);
+        if (onChanged) await onChanged();
+      } catch (e) {
+        state.error = e?.data?.detail || e?.message || 'Erreur enregistrement/recalcul segments';
+        state.loading = false;
+        render();
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Enregistrer segments + recalculer'; }
+      }
+    });
+
+    const nutMsg = () => root.querySelector('[data-nut-editor-msg]');
+    root.querySelectorAll('[data-nut-save]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const segmentId = Number(btn.getAttribute('data-nut-save'));
+        const row = root.querySelector(`[data-nut-row="${segmentId}"]`);
+        if (!row) return;
+        btn.disabled = true;
+        const nutId = row.getAttribute('data-nut-id');
+        const get = (name) => row.querySelector(`[data-nut-field="${name}"]`)?.value ?? '';
+        const payload = {
+          segment_id: segmentId,
+          duree_estimee_min: valOrNull(get('duree_estimee_min')),
+          eau_ml: valOrNull(get('eau_ml')) != null ? Math.round(valOrNull(get('eau_ml'))) : null,
+          glucides_g: valOrNull(get('glucides_g')),
+          sodium_mg: valOrNull(get('sodium_mg')),
+          target_water_ml_per_h: valOrNull(get('target_water_ml_per_h')),
+          target_carbs_g_per_h: valOrNull(get('target_carbs_g_per_h')),
+          target_sodium_mg_per_h: valOrNull(get('target_sodium_mg_per_h')),
+          produits_recommandes: strOrNull(get('produits_recommandes')),
+        };
+        try {
+          if (nutId) await updateNutritionSegment(roadbook.id, Number(nutId), payload);
+          else await createNutritionSegment(roadbook.id, payload);
+          state.nutritionMsg = 'Nutrition segment enregistrée.';
+          await load(Boolean(state.comparison));
+        } catch (e) {
+          if (nutMsg()) nutMsg().textContent = `Erreur nutrition: ${e?.data?.detail || e?.message || 'inconnue'}`;
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  await load(false);
+}

@@ -2,8 +2,9 @@ import asyncio
 import logging
 from datetime import date
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from xml.etree.ElementTree import ParseError
 
@@ -22,6 +23,11 @@ from app.models.sport import (
 )
 from app.models.user import User
 from app.schemas.sport import (
+    RaceStrategyUpdate,
+    StrategySelectRequest,
+    StrategyRecalculateRequest,
+    StrategyCompareResponse,
+    CheckpointUpdate,
     SportActivityCreate,
     SportActivityListResponse,
     SportActivityResponse,
@@ -51,10 +57,12 @@ from app.schemas.sport import (
     CheckpointResponse,
     SegmentCreate,
     SegmentResponse,
+    SegmentUpdate,
     NutritionProductCreate,
     NutritionProductResponse,
     NutritionSegmentCreate,
     NutritionSegmentResponse,
+    NutritionSegmentUpdate,
     RaceStrategyCreate,
     RaceStrategyResponse,
 )
@@ -62,6 +70,8 @@ from app.services.garmin import GarminServiceError, SportGarminConnectService
 from app.services.notifications.config_store import generate_and_save, save_vapid, vapid_status
 from app.services.sport import SportService
 from app.services.sport_planning import SportPlanningService
+from app.services.strategy_service import StrategyService
+from app.services.strategy_engine import get_default_scenario
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +127,30 @@ async def get_sport_planning_write_service(
     db: AsyncSession = Depends(get_db),
 ) -> SportPlanningService:
     return SportPlanningService(db, current_user)
+
+async def get_strategy_service(
+    current_user: User = Depends(require_permission("sport.access")),
+    db: AsyncSession = Depends(get_db),
+) -> StrategyService:
+    athlete_res = await db.execute(select(SportAthlete).where(SportAthlete.user_id == current_user.id))
+    athlete = athlete_res.scalar_one_or_none()
+    if athlete is None:
+        athlete = SportAthlete(user_id=current_user.id)
+        db.add(athlete)
+        await db.flush()
+    return StrategyService(db, athlete)
+
+async def get_strategy_write_service(
+    current_user: User = Depends(require_permission("sport.activities.write")),
+    db: AsyncSession = Depends(get_db),
+) -> StrategyService:
+    athlete_res = await db.execute(select(SportAthlete).where(SportAthlete.user_id == current_user.id))
+    athlete = athlete_res.scalar_one_or_none()
+    if athlete is None:
+        athlete = SportAthlete(user_id=current_user.id)
+        db.add(athlete)
+        await db.flush()
+    return StrategyService(db, athlete)
 
 
 
@@ -469,10 +503,10 @@ async def create_roadbook(
     roadbook = Roadbook(
         athlete_id=athlete.id,
         goal_id=goal.id,
-        nom_course=data.nom_course or goal.name,
-        distance_totale_km=data.distance_totale_km or goal.distance_km,
-        dplus_totaux_m=data.dplus_totaux_m or goal.elevation_gain_m,
-        dminus_totaux_m=data.dminus_totaux_m or goal.elevation_loss_m,
+        nom_course=getattr(data, "nom_course", None) or getattr(data, "name", None) or goal.name,
+        distance_totale_km=data.distance_totale_km if data.distance_totale_km is not None else goal.distance_km,
+        dplus_totaux_m=data.dplus_totaux_m if data.dplus_totaux_m is not None else goal.elevation_gain_m,
+        dminus_totaux_m=data.dminus_totaux_m if data.dminus_totaux_m is not None else goal.elevation_loss_m,
         date_heure_depart=data.date_heure_depart,
         objectif_chrono=data.objectif_chrono,
         strategie_principale=data.strategie_principale,
@@ -481,7 +515,7 @@ async def create_roadbook(
     planning.db.add(roadbook)
     await planning.db.flush()
     # Recalculer segments, nutrition, stratégies si des checkpoints fournis
-    if data.checkpoints:
+    if getattr(data, 'checkpoints', None):
         from app.models.sport import Checkpoint, Segment, NutritionProduct, NutritionSegment, RaceStrategy
         # Ordre des checkpoints par km
         checkpoints_sorted = sorted(data.checkpoints, key=lambda c: c.km_cumule or 0)
@@ -521,20 +555,8 @@ async def create_roadbook(
             )
             planning.db.add(segment)
         # Stratégies par défaut
-        for strat_name in ["prudente", "ambitieuse"]:
-            strat = RaceStrategy(
-                roadbook_id=roadbook.id,
-                nom=strat_name,
-                description=f"Stratégie {strat_name}",
-            )
-            planning.db.add(strat)
-        # Nutrition segments (base vide, à affiner)
-        for seg in (await planning.db.execute(
-            select(Segment).where(Segment.roadbook_id == roadbook.id)
-        ).scalars()):
-            nut = NutritionSegment(segment_id=seg.id)
-            planning.db.add(nut)
-    await planning.db.flush()
+    # Strat?gies modernes: ne pas recr?er les anciennes strat?gies legacy ici.
+    # Le recalcul (/recalculate) r?g?n?re les 3 sc?narios prudent/?quilibr?/ambitieux.
     return roadbook
 
 
@@ -561,7 +583,17 @@ async def get_roadbook(
     if not roadbook or roadbook.athlete_id != athlete.id:
         raise HTTPException(status_code=404, detail="Roadbook non trouvé")
     # Charger les relations
-    await planning.db.refresh(roadbook, ["checkpoints", "segments", "nutrition_segments", "strategies", "goal"])
+    await planning.db.refresh(roadbook, ["checkpoints", "segments", "strategies", "goal"])
+    # nutrition_segments: no direct relationship on Roadbook (nutrition_segments table has no roadbook_id column)
+    from sqlalchemy.orm import selectinload
+    nut_res = await planning.db.execute(
+        select(NutritionSegment)
+        .join(Segment, Segment.id == NutritionSegment.segment_id)
+        .where(Segment.roadbook_id == roadbook.id)
+        .options(selectinload(NutritionSegment.segment))
+        .order_by(NutritionSegment.id)
+    )
+    roadbook.__dict__["nutrition_segments"] = list(nut_res.scalars().all())
     return roadbook
 
 
@@ -610,7 +642,7 @@ async def delete_roadbook(
 @router.post("/roadbooks/{roadbook_id}/checkpoints", response_model=list[CheckpointResponse], status_code=201)
 async def create_checkpoints(
     roadbook_id: int,
-    checkpoints: list[CheckpointCreate],
+    checkpoints: list[CheckpointCreate] | CheckpointCreate,
     planning: SportPlanningService = Depends(get_sport_planning_write_service),
 ):
     """Créer/modifier les points de passage d'un roadbook."""
@@ -618,11 +650,42 @@ async def create_checkpoints(
     roadbook = await planning.db.get(Roadbook, roadbook_id)
     if not roadbook or roadbook.athlete_id != athlete.id:
         raise HTTPException(status_code=404, detail="Roadbook non trouvé")
-    # Supprimer les checkpoints existants
-    await planning.db.execute(
-        delete(Checkpoint).where(Checkpoint.roadbook_id == roadbook_id)
-    )
-    # Recréer dans l'ordre
+    if isinstance(checkpoints, CheckpointCreate):
+        checkpoints = [checkpoints]
+        existing = (await planning.db.execute(
+            select(Checkpoint).where(Checkpoint.roadbook_id == roadbook_id)
+        )).scalars().all()
+        next_ord = max([c.ord_idx or 0 for c in existing], default=-1) + 1
+        for i, cp_data in enumerate(checkpoints):
+            cp = Checkpoint(
+                roadbook_id=roadbook.id,
+                nom=cp_data.nom,
+                km_cumule=cp_data.km_cumule,
+                km_depuis_precedent=cp_data.km_depuis_precedent,
+                dplus_depuis_precedent=cp_data.dplus_depuis_precedent,
+                dminus_depuis_precedent=cp_data.dminus_depuis_precedent,
+                has_ravitaillement=cp_data.has_ravitaillement,
+                assistance_personnelle_autorisee=cp_data.assistance_personnelle_autorisee,
+                recuperer_sac_possible=cp_data.recuperer_sac_possible,
+                temps_arret_prevu_min=cp_data.temps_arret_prevu_min,
+                stop_duration_min=cp_data.stop_duration_min,
+                barrier_time_min_from_start=cp_data.barrier_time_min_from_start,
+                notes=cp_data.notes,
+                ord_idx=cp_data.ord_idx if cp_data.ord_idx is not None else next_ord + i,
+            )
+            planning.db.add(cp)
+        await planning.db.flush()
+        all_cps = (await planning.db.execute(
+            select(Checkpoint).where(Checkpoint.roadbook_id == roadbook_id).order_by(Checkpoint.ord_idx)
+        )).scalars().all()
+        return [CheckpointResponse.model_validate(c) for c in all_cps]
+    # Supprimer les checkpoints existants (mode remplacement liste)
+    # Supprimer nutrition/segments liés d'abord pour éviter les orphelins/stale state
+    seg_ids = select(Segment.id).where(Segment.roadbook_id == roadbook_id)
+    await planning.db.execute(delete(NutritionSegment).where(NutritionSegment.segment_id.in_(seg_ids)))
+    await planning.db.execute(delete(Segment).where(Segment.roadbook_id == roadbook_id))
+    await planning.db.execute(delete(Checkpoint).where(Checkpoint.roadbook_id == roadbook_id))
+    # Recr?er dans l'ordre
     for idx, cp_data in enumerate(sorted(checkpoints, key=lambda c: c.ord_idx or 0)):
         cp = Checkpoint(
             roadbook_id=roadbook.id,
@@ -635,58 +698,30 @@ async def create_checkpoints(
             assistance_personnelle_autorisee=cp_data.assistance_personnelle_autorisee,
             recuperer_sac_possible=cp_data.recuperer_sac_possible,
             temps_arret_prevu_min=cp_data.temps_arret_prevu_min,
+            stop_duration_min=getattr(cp_data, 'stop_duration_min', None),
+            barrier_time_min_from_start=getattr(cp_data, 'barrier_time_min_from_start', None),
+            notes=getattr(cp_data, 'notes', None),
             ord_idx=idx,
         )
         planning.db.add(cp)
-    # Recréer segments
-    all_cps = await planning.db.execute(
+    await planning.db.flush()
+    # Invalider les r?sultats de strat?gie existants (les IDs sont conserv?s)
+    existing_strats = (await planning.db.execute(
+        select(RaceStrategy).where(RaceStrategy.roadbook_id == roadbook_id)
+    )).scalars().all()
+    for st in existing_strats:
+        st.computed_at = None
+        st.duree_cible_min = None
+        st.temps_arret_total_min = None
+        st.result_summary_json = (st.result_summary_json or {}) | {"stale": True, "reason": "checkpoints_replaced"}
+    roadbook.temps_cours_total_min = None
+    roadbook.temps_arret_total_min = None
+    roadbook.heure_arrivee_estimee = None
+    await planning.db.commit()
+    result = await planning.db.execute(
         select(Checkpoint).where(Checkpoint.roadbook_id == roadbook_id).order_by(Checkpoint.ord_idx)
     )
-    checkpoints_sorted = all_cps.scalars().all()
-    for i in range(len(checkpoints_sorted) - 1):
-        cp_amont = checkpoints_sorted[i]
-        cp_aval = checkpoints_sorted[i + 1]
-        segment = Segment(
-            roadbook_id=roadbook.id,
-            checkpoint_amont_id=cp_amont.id,
-            checkpoint_aval_id=cp_aval.id,
-            pente_moyenne_positive=0.0,
-            pente_moyenne_negative=0.0,
-            allure_estimee_min_per_km=0.0,
-            duree_cours_min=0.0,
-            temps_arret_min=0.0,
-            duree_totale_min=0.0,
-            km_cumules=cp_aval.km_cumule or 0.0,
-            dplus_cumules=cp_aval.dplus_depuis_precedent or 0.0,
-            dminus_cumules=cp_aval.dminus_depuis_precedent or 0.0,
-        )
-        planning.db.add(segment)
-    # Recréer nutrition segments
-    for seg in (await planning.db.execute(
-        select(Segment).where(Segment.roadbook_id == roadbook_id)
-    ).scalars()):
-        # Supprimer ancienne nutrition segment
-        await planning.db.execute(
-            delete(NutritionSegment).where(NutritionSegment.segment_id == seg.id)
-        )
-        nut = NutritionSegment(segment_id=seg.id)
-        planning.db.add(nut)
-    # Recréer stratégies par défaut
-    for strat_name in ["prudente", "ambitieuse"]:
-        existing_strat = await planning.db.execute(
-            select(RaceStrategy).where(
-                RaceStrategy.roadbook_id == roadbook_id, RaceStrategy.nom == strat_name
-            )
-        )
-        if not existing_strat.scalar():
-            strat = RaceStrategy(
-                roadbook_id=roadbook.id,
-                nom=strat_name,
-                description=f"Stratégie {strat_name}",
-            )
-            planning.db.add(strat)
-    await planning.db.flush()
-    return all_cps.scalars().all()
+    return result.scalars().all()
 
 
 @router.get("/roadbooks/{roadbook_id}/checkpoints", response_model=list[CheckpointResponse])
@@ -712,6 +747,223 @@ from typing import List, Optional
 
 # ... (schemas will be defined inline or imported)
 
+
+
+@router.patch("/roadbooks/{roadbook_id}/checkpoints/{checkpoint_id}", response_model=CheckpointResponse)
+async def update_checkpoint(
+    roadbook_id: int,
+    checkpoint_id: int,
+    data: CheckpointUpdate,
+    service: StrategyService = Depends(get_strategy_write_service),
+):
+    roadbook = await service.get_owned_roadbook(roadbook_id)
+    cp = await service.db.get(Checkpoint, checkpoint_id)
+    if not cp or cp.roadbook_id != roadbook.id:
+        raise HTTPException(status_code=404, detail="Checkpoint non trouve")
+    for k, v in data.model_dump(exclude_unset=True).items():
+        setattr(cp, k, v)
+    await service.invalidate_strategies(roadbook_id, reason="checkpoint_updated")
+    await service.db.commit()
+    await service.db.refresh(cp)
+    return cp
+
+
+@router.delete("/roadbooks/{roadbook_id}/checkpoints/{checkpoint_id}", status_code=204)
+async def delete_checkpoint(
+    roadbook_id: int,
+    checkpoint_id: int,
+    service: StrategyService = Depends(get_strategy_write_service),
+):
+    roadbook = await service.get_owned_roadbook(roadbook_id)
+    cp = await service.db.get(Checkpoint, checkpoint_id)
+    if not cp or cp.roadbook_id != roadbook.id:
+        raise HTTPException(status_code=404, detail="Checkpoint non trouve")
+    segs = (await service.db.execute(
+        select(Segment).where(
+            Segment.roadbook_id == roadbook_id,
+            ((Segment.checkpoint_amont_id == checkpoint_id) | (Segment.checkpoint_aval_id == checkpoint_id))
+        )
+    )).scalars().all()
+    for seg in segs:
+        await service.db.execute(delete(NutritionSegment).where(NutritionSegment.segment_id == seg.id))
+        await service.db.delete(seg)
+    await service.db.delete(cp)
+    await service.invalidate_strategies(roadbook_id, reason="checkpoint_deleted")
+    await service.db.commit()
+    return None
+
+
+@router.get("/roadbooks/{roadbook_id}/segments", response_model=list[SegmentResponse])
+async def list_segments(
+    roadbook_id: int,
+    service: StrategyService = Depends(get_strategy_service),
+):
+    await service.get_owned_roadbook(roadbook_id)
+    return await service.load_segments(roadbook_id)
+
+
+@router.patch("/roadbooks/{roadbook_id}/segments/{segment_id}", response_model=SegmentResponse)
+async def update_segment(
+    roadbook_id: int,
+    segment_id: int,
+    data: SegmentUpdate,
+    service: StrategyService = Depends(get_strategy_write_service),
+):
+    try:
+        return await service.update_segment(roadbook_id, segment_id, data.model_dump(exclude_unset=True))
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/roadbooks/{roadbook_id}/nutrition", response_model=list[NutritionSegmentResponse])
+async def list_nutrition_segments(
+    roadbook_id: int,
+    service: StrategyService = Depends(get_strategy_service),
+):
+    await service.get_owned_roadbook(roadbook_id)
+    return await service.load_nutrition_segments(roadbook_id)
+
+
+@router.post("/roadbooks/{roadbook_id}/nutrition", response_model=NutritionSegmentResponse, status_code=201)
+async def create_nutrition_segment(
+    roadbook_id: int,
+    data: NutritionSegmentCreate,
+    service: StrategyService = Depends(get_strategy_write_service),
+):
+    try:
+        return await service.upsert_nutrition_segment(roadbook_id, data.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.patch("/roadbooks/{roadbook_id}/nutrition/{nutrition_id}", response_model=NutritionSegmentResponse)
+async def update_nutrition_segment(
+    roadbook_id: int,
+    nutrition_id: int,
+    data: NutritionSegmentUpdate,
+    service: StrategyService = Depends(get_strategy_write_service),
+):
+    try:
+        return await service.upsert_nutrition_segment(roadbook_id, data.model_dump(exclude_unset=True), nutrition_id=nutrition_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/roadbooks/{roadbook_id}/strategies", response_model=list[RaceStrategyResponse])
+async def list_strategies(
+    roadbook_id: int,
+    service: StrategyService = Depends(get_strategy_service),
+):
+    await service.get_owned_roadbook(roadbook_id)
+    await service.ensure_default_strategies(await service.get_owned_roadbook(roadbook_id))
+    return await service.load_strategies(roadbook_id)
+
+
+@router.post("/roadbooks/{roadbook_id}/strategies", response_model=RaceStrategyResponse, status_code=201)
+async def create_strategy(
+    roadbook_id: int,
+    data: RaceStrategyCreate,
+    service: StrategyService = Depends(get_strategy_write_service),
+):
+    roadbook = await service.get_owned_roadbook(roadbook_id)
+    payload = data.model_dump()
+    stype = payload.get("scenario_type") or "custom"
+    if stype in ("prudent", "equilibre", "ambitieux"):
+        defaults = get_default_scenario(stype)
+        for k in ["pace_multiplier","fatigue_base_pct_per_hour","fatigue_dplus_pct_per_1000m","night_slowdown_pct","walk_grade_up_pct_threshold","walk_speed_kmh","stop_multiplier"]:
+            if payload.get(k) is None:
+                payload[k] = getattr(defaults, k)
+    strat = RaceStrategy(roadbook_id=roadbook.id, **{k:v for k,v in payload.items() if hasattr(RaceStrategy, k)})
+    service.db.add(strat)
+    if strat.is_selected:
+        existing = await service.load_strategies(roadbook_id)
+        for s in existing:
+            s.is_selected = False
+    await service.db.flush()
+    await service.db.refresh(strat)
+    return strat
+
+
+@router.patch("/roadbooks/{roadbook_id}/strategies/{strategy_id}", response_model=RaceStrategyResponse)
+async def update_strategy(
+    roadbook_id: int,
+    strategy_id: int,
+    data: RaceStrategyUpdate,
+    service: StrategyService = Depends(get_strategy_write_service),
+):
+    roadbook = await service.get_owned_roadbook(roadbook_id)
+    strat = await service.db.get(RaceStrategy, strategy_id)
+    if not strat or strat.roadbook_id != roadbook.id:
+        raise HTTPException(status_code=404, detail="Strategie non trouvee")
+    updates = data.model_dump(exclude_unset=True)
+    for k, v in updates.items():
+        setattr(strat, k, v)
+    if updates.get("is_selected"):
+        others = await service.load_strategies(roadbook_id)
+        for s in others:
+            if s.id != strat.id:
+                s.is_selected = False
+    await service.db.flush()
+    await service.db.refresh(strat)
+    return strat
+
+
+@router.post("/roadbooks/{roadbook_id}/strategies/{strategy_id}/select", response_model=RaceStrategyResponse)
+async def select_strategy_endpoint(
+    roadbook_id: int,
+    strategy_id: int,
+    scenario_type: str | None = None,
+    service: StrategyService = Depends(get_strategy_write_service),
+):
+    roadbook = await service.get_owned_roadbook(roadbook_id)
+    strat = (await service.db.execute(
+        select(RaceStrategy).where(RaceStrategy.id == strategy_id, RaceStrategy.roadbook_id == roadbook.id)
+    )).scalar_one_or_none()
+    target_type = scenario_type
+    if not strat:
+        # fallback: prefer explicit scenario_type, else try to resolve from existing strategies
+        if not target_type:
+            strats = await service.load_strategies(roadbook_id)
+            found = next((s for s in strats if s.is_selected), None) or (strats[0] if strats else None)
+            target_type = found.scenario_type if found else None
+    else:
+        target_type = strat.scenario_type
+    if not target_type:
+        # last resort: ensure defaults then pick requested or equilibre
+        await service.ensure_default_strategies(roadbook)
+        await service.db.commit()
+        strats = await service.load_strategies(roadbook_id)
+        found = next((s for s in strats if s.scenario_type == 'equilibre'), None) or (strats[0] if strats else None)
+        if not found:
+            raise HTTPException(status_code=404, detail="Strategie non trouvee")
+        target_type = found.scenario_type
+    selected = await service.select_scenario(roadbook_id, target_type)
+    return selected
+
+
+@router.post("/roadbooks/{roadbook_id}/recalculate", response_model=StrategyCompareResponse)
+async def recalculate_roadbook_strategy(
+    roadbook_id: int,
+    data: StrategyRecalculateRequest = Body(default_factory=StrategyRecalculateRequest),
+    service: StrategyService = Depends(get_strategy_write_service),
+):
+    try:
+        result = await service.recalculate(roadbook_id, persist=data.persist)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return result
+
+
+@router.post("/roadbooks/{roadbook_id}/strategies/compare", response_model=StrategyCompareResponse)
+async def compare_roadbook_strategies(
+    roadbook_id: int,
+    service: StrategyService = Depends(get_strategy_service),
+):
+    try:
+        result = await service.compare(roadbook_id, persist=False)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return result
 
 @router.get("/garmin", response_model=GarminConnectionResponse)
 async def get_garmin_connection(

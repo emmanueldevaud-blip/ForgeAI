@@ -134,6 +134,59 @@ export async function listCheckpoints(roadbookId) {
   return sportApi.get(`/roadbooks/${encodeURIComponent(roadbookId)}/checkpoints`);
 }
 
+export async function updateCheckpoint(roadbookId, checkpointId, data) {
+  return sportApi.patch(`/roadbooks/${encodeURIComponent(roadbookId)}/checkpoints/${encodeURIComponent(checkpointId)}`, data);
+}
+
+export async function deleteCheckpoint(roadbookId, checkpointId) {
+  return sportApi.del(`/roadbooks/${encodeURIComponent(roadbookId)}/checkpoints/${encodeURIComponent(checkpointId)}`);
+}
+
+export async function listSegments(roadbookId) {
+  return sportApi.get(`/roadbooks/${encodeURIComponent(roadbookId)}/segments`);
+}
+
+export async function updateSegment(roadbookId, segmentId, data) {
+  return sportApi.patch(`/roadbooks/${encodeURIComponent(roadbookId)}/segments/${encodeURIComponent(segmentId)}`, data);
+}
+
+export async function listNutritionSegments(roadbookId) {
+  return sportApi.get(`/roadbooks/${encodeURIComponent(roadbookId)}/nutrition`);
+}
+
+export async function createNutritionSegment(roadbookId, data) {
+  return sportApi.post(`/roadbooks/${encodeURIComponent(roadbookId)}/nutrition`, data);
+}
+
+export async function updateNutritionSegment(roadbookId, nutritionId, data) {
+  return sportApi.patch(`/roadbooks/${encodeURIComponent(roadbookId)}/nutrition/${encodeURIComponent(nutritionId)}`, data);
+}
+
+export async function listStrategies(roadbookId) {
+  return sportApi.get(`/roadbooks/${encodeURIComponent(roadbookId)}/strategies`);
+}
+
+export async function createStrategy(roadbookId, data) {
+  return sportApi.post(`/roadbooks/${encodeURIComponent(roadbookId)}/strategies`, data);
+}
+
+export async function updateStrategy(roadbookId, strategyId, data) {
+  return sportApi.patch(`/roadbooks/${encodeURIComponent(roadbookId)}/strategies/${encodeURIComponent(strategyId)}`, data);
+}
+
+export async function selectStrategy(roadbookId, strategyId, scenarioType = null) {
+  const qs = scenarioType ? `?scenario_type=${encodeURIComponent(scenarioType)}` : '';
+  return sportApi.post(`/roadbooks/${encodeURIComponent(roadbookId)}/strategies/${encodeURIComponent(strategyId)}/select${qs}`, {});
+}
+
+export async function recalculateRoadbook(roadbookId, data = {}) {
+  return sportApi.post(`/roadbooks/${encodeURIComponent(roadbookId)}/recalculate`, data);
+}
+
+export async function compareRoadbookStrategies(roadbookId) {
+  return sportApi.post(`/roadbooks/${encodeURIComponent(roadbookId)}/strategies/compare`, {});
+}
+
 export async function getInstagramAuthUrl() {
   return sportApi.get('/publications/meta/auth');
 }

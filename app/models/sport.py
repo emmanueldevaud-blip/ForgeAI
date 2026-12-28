@@ -264,6 +264,14 @@ class Checkpoint(Base):
     temps_arret_prevu_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Order within roadbook
     ord_idx: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Champs additifs Strategie (Lot B1)
+    barrier_time_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # UTC
+    barrier_time_min_from_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    target_passage_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # UTC
+    estimated_passage_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # UTC
+    cum_time_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    stop_duration_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     roadbook: Mapped["Roadbook"] = relationship("Roadbook", back_populates="checkpoints")
 
@@ -271,7 +279,10 @@ class Checkpoint(Base):
 class Segment(Base):
     """Segment calculé entre deux checkpoints consécutifs.
 
-    Les cumuls (km, D+, D-) sont recalculés à chaque modification."""
+    Les cumuls (km, D+, D-) sont recalculés à chaque modification.
+    Source de vérité distance/D+/D-: checkpoints (depuis_precedent/km_cumule).
+    Le segment porte les valeurs calculées et les métadonnées d'effort.
+    """
     __tablename__ = "segments"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
@@ -291,14 +302,28 @@ class Segment(Base):
     duree_cours_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     temps_arret_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     duree_totale_min: Mapped[float | None] = mapped_column(Float, nullable=True)
-    heure_passage_estimee: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    heure_passage_estimee: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # UTC
     km_cumules: Mapped[float | None] = mapped_column(Float, nullable=True)
     dplus_cumules: Mapped[float | None] = mapped_column(Float, nullable=True)
     dminus_cumules: Mapped[float | None] = mapped_column(Float, nullable=True)
     # Flags
     actif: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Champs additifs Strategie (Lot B1)
+    name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    ord_idx: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    altitude_start_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    altitude_end_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    terrain_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    difficulty: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    movement_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)  # run|walk|mixed
+    intensity: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    fatigue_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    night_factor_applied: Mapped[float | None] = mapped_column(Float, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     roadbook: Mapped["Roadbook"] = relationship("Roadbook", back_populates="segments")
+    checkpoint_amont: Mapped["Checkpoint"] = relationship("Checkpoint", foreign_keys=[checkpoint_amont_id])
+    checkpoint_aval: Mapped["Checkpoint"] = relationship("Checkpoint", foreign_keys=[checkpoint_aval_id])
     nutrition_segments: Mapped[list["NutritionSegment"]] = relationship("NutritionSegment", back_populates="segment", cascade="all, delete-orphan")
 
 
@@ -319,6 +344,9 @@ class NutritionProduct(Base):
     volume_ml: Mapped[float | None] = mapped_column(Float, nullable=True)
     type_produit: Mapped[str | None] = mapped_column(String(50), nullable=True)  # boisson, solide, capsule, etc.
     remarques: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Champs additifs Strategie (Lot B1)
+    unit_label: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    is_reference_excel: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
 
     athlete: Mapped[SportAthlete] = relationship("SportAthlete", back_populates="nutrition_products")
 
@@ -331,29 +359,45 @@ class NutritionSegment(Base):
     segment_id: Mapped[int] = mapped_column(
         ForeignKey("segments.id", ondelete="CASCADE"), nullable=False
     )
-    roadbook_id: Mapped[int] = mapped_column(
-        ForeignKey("roadbooks.id", ondelete="CASCADE"), nullable=False
-    )
     duree_estimee_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     eau_ml: Mapped[int | None] = mapped_column(Integer, nullable=True)
     glucides_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     sodium_mg: Mapped[float | None] = mapped_column(Float, nullable=True)
     produits_recommandes: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON string de noms
     quantites_emporter: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON string
+    # Champs additifs Strategie (Lot B1)
+    checkpoint_id: Mapped[int | None] = mapped_column(
+        ForeignKey("checkpoints.id", ondelete="SET NULL"), nullable=True
+    )
+    target_carbs_g_per_h: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_water_ml_per_h: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_sodium_mg_per_h: Mapped[float | None] = mapped_column(Float, nullable=True)
+    actual_plan_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    alerts_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    is_excel_reference: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    nutrition_unit_warning: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Relations
     segment: Mapped["Segment"] = relationship("Segment", back_populates="nutrition_segments")
-    roadbook: Mapped["Roadbook"] = relationship("Roadbook", back_populates="nutrition_segments")
+    checkpoint: Mapped["Checkpoint | None"] = relationship("Checkpoint")
+
+    @property
+    def roadbook_id(self) -> int | None:
+        """Derived from segment (nutrition_segments table has no roadbook_id column)."""
+        seg = self.__dict__.get("segment")
+        if seg is not None:
+            return getattr(seg, "roadbook_id", None)
+        return None
 
 
 class RaceStrategy(Base):
-    "Deux stratégies de course comparables : prudente et ambitieuse."
+    """Stratégie/scénario de course (prudent/equilibre/ambitieux/custom)."""
     __tablename__ = "race_strategies"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     roadbook_id: Mapped[int] = mapped_column(
         ForeignKey("roadbooks.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    nom: Mapped[str] = mapped_column(String(100), nullable=False)  # "prudente", "ambitieuse"
+    nom: Mapped[str] = mapped_column(String(100), nullable=False)  # "prudente", "ambitieuse", etc.
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Paramètres propres à la stratégie
     allure_cible_min_per_km: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -361,6 +405,21 @@ class RaceStrategy(Base):
     duree_cible_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     # Flags
     actif: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Champs additifs Strategie (Lot B1)
+    # 'custom' par defaut pour ne pas requalifier les anciennes strategies sans certitude.
+    scenario_type: Mapped[str] = mapped_column(String(20), nullable=False, default="custom", server_default="custom")
+    is_selected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    pace_multiplier: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fatigue_base_pct_per_hour: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fatigue_dplus_pct_per_1000m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    night_slowdown_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    walk_grade_up_pct_threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
+    walk_speed_kmh: Mapped[float | None] = mapped_column(Float, nullable=True)
+    stop_multiplier: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_finish_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    parameters_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    result_summary_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    computed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # UTC
 
     roadbook: Mapped["Roadbook"] = relationship("Roadbook", back_populates="strategies")
 
@@ -389,17 +448,26 @@ class Roadbook(Base):
     heure_arrivee_estimee: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     temps_cours_total_min: Mapped[float | None] = mapped_column(Float, nullable=True)
     temps_arret_total_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Champs additifs Strategie (Lot B1, additifs/nullable)
+    altitude_min_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    altitude_max_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    time_limit_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    arrival_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # UTC
+    start_location: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    finish_location: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", server_default="draft")
+    reference_source: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    calculation_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Relations
     athlete: Mapped[SportAthlete] = relationship("SportAthlete", back_populates="roadbooks")
-    goal: Mapped[SportGoal | None] = relationship("SportGoal", back_populates="roadbook")
+    goal: Mapped[SportGoal | None] = relationship("SportGoal", back_populates="roadbooks")
     checkpoints: Mapped[list["Checkpoint"]] = relationship(
         "Checkpoint", order_by="Checkpoint.ord_idx", back_populates="roadbook"
     )
     segments: Mapped[list["Segment"]] = relationship(
-        "Segment", order_by="Segment.checkpoint_amont_id", back_populates="roadbook"
-    )
-    nutrition_segments: Mapped[list["NutritionSegment"]] = relationship(
-        "NutritionSegment", back_populates="roadbook"
+        "Segment",
+        order_by="Segment.ord_idx, Segment.checkpoint_amont_id, Segment.id",
+        back_populates="roadbook",
     )
     strategies: Mapped[list["RaceStrategy"]] = relationship(
         "RaceStrategy", back_populates="roadbook"
@@ -409,7 +477,18 @@ class Roadbook(Base):
 
 
 # Add reverse references on SportGoal
-SportGoal.roadbook = relationship("Roadbook", back_populates="goal", uselist=False)
+# 1->N: un objectif/course peut avoir plusieurs strategies/roadbooks.
+SportGoal.roadbooks = relationship("Roadbook", back_populates="goal")
+
+
+def _sport_goal_roadbook_compat(self):
+    """Compat lecture: ancien acces singulier. Retourne le premier roadbook lie."""
+    roadbooks = getattr(self, "roadbooks", None) or []
+    return roadbooks[0] if roadbooks else None
+
+
+# Compat attribut historique (lecture seule). Ne pas utiliser pour ecriture.
+SportGoal.roadbook = property(_sport_goal_roadbook_compat)
 
 
 class SportGarminConnection(Base):

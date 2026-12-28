@@ -499,6 +499,7 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
         }));
         await createCheckpoint(roadbook.id, full);
         if (cpMsg()) cpMsg().textContent = 'Checkpoint ajouté. Ajuste les valeurs puis recalcule.';
+        state.focusLastCheckpoint = true;
         await load(Boolean(state.comparison));
       } catch (e) {
         if (cpMsg()) cpMsg().textContent = `Erreur ajout: ${e?.data?.detail || e?.message || 'inconnue'}`;
@@ -629,6 +630,69 @@ export async function openStrategyPanel({ roadbook, goals = [], season = null, o
         }
       });
     });
+    // Checkpoints: realtime km_cumule <-> km_depuis_precedent + focus after add
+    const cpRows = () => Array.from(root.querySelectorAll('[data-cp-row]'));
+    const cpNum = (row, name) => {
+      const el = row?.querySelector(`[data-cp-field="${name}"]`);
+      if (!el || el.value === '') return null;
+      const n = Number(el.value);
+      return Number.isFinite(n) ? n : null;
+    };
+    const cpSet = (row, name, value) => {
+      const el = row?.querySelector(`[data-cp-field="${name}"]`);
+      if (!el) return;
+      if (value == null || !Number.isFinite(value)) { el.value = ''; return; }
+      const rounded = Math.round(value * 100) / 100;
+      el.value = String(rounded);
+    };
+    const prevCumule = (row) => {
+      const rows = cpRows();
+      const idx = rows.indexOf(row);
+      if (idx <= 0) return 0;
+      const p = cpNum(rows[idx - 1], 'km_cumule');
+      return p == null ? 0 : p;
+    };
+    cpRows().forEach((row) => {
+      const cumEl = row.querySelector('[data-cp-field="km_cumule"]');
+      const segEl = row.querySelector('[data-cp-field="km_depuis_precedent"]');
+      if (cumEl) cumEl.addEventListener('input', () => {
+        const cum = cpNum(row, 'km_cumule');
+        if (cum == null) return;
+        cpSet(row, 'km_depuis_precedent', cum - prevCumule(row));
+        const rows = cpRows();
+        const idx = rows.indexOf(row);
+        const next = rows[idx + 1];
+        if (next) {
+          const nextCum = cpNum(next, 'km_cumule');
+          if (nextCum != null) cpSet(next, 'km_depuis_precedent', nextCum - cum);
+        }
+      });
+      if (segEl) segEl.addEventListener('input', () => {
+        const seg = cpNum(row, 'km_depuis_precedent');
+        if (seg == null) return;
+        const cum = prevCumule(row) + seg;
+        cpSet(row, 'km_cumule', cum);
+        const rows = cpRows();
+        const idx = rows.indexOf(row);
+        const next = rows[idx + 1];
+        if (next) {
+          const nextCum = cpNum(next, 'km_cumule');
+          if (nextCum != null) cpSet(next, 'km_depuis_precedent', nextCum - cum);
+        }
+      });
+    });
+
+    if (state.focusLastCheckpoint) {
+      state.focusLastCheckpoint = false;
+      const rows = cpRows();
+      const last = rows[rows.length - 1];
+      const target = last?.querySelector('[data-cp-field="nom"]') || last?.querySelector('[data-cp-field="km_depuis_precedent"]') || last?.querySelector('input');
+      if (target) {
+        target.focus();
+        target.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+        if (target.select) try { target.select(); } catch (_) {}
+      }
+    }
   }
 
   await load(false);

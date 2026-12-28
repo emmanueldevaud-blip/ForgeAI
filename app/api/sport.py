@@ -557,6 +557,8 @@ async def create_roadbook(
         # Stratégies par défaut
     # Strat?gies modernes: ne pas recr?er les anciennes strat?gies legacy ici.
     # Le recalcul (/recalculate) r?g?n?re les 3 sc?narios prudent/?quilibr?/ambitieux.
+    await planning.db.flush()
+    await planning.db.refresh(roadbook)
     return roadbook
 
 

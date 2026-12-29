@@ -682,7 +682,7 @@ export class SportGoalsPage {
       const msgEl = form.querySelector('[data-roadbook-modal-message]');
       const submitBtn = modal.element.querySelector('[data-roadbook-submit]');
       if (msgEl) msgEl.textContent = '';
-      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Enregistrement…'; }
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Enregistrement...'; }
       try {
         if (roadbook) {
           await updateRoadbookApi(roadbook.id, payload);
@@ -693,7 +693,7 @@ export class SportGoalsPage {
         }
         modal.close();
       } catch (error) {
-        if (msgEl) msgEl.textContent = error.data?.detail || error.message || 'Erreur lors de l’enregistrement.';
+        if (msgEl) msgEl.textContent = error.data?.detail || error.message || "Erreur lors de l'enregistrement.";
         if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = roadbook ? 'Enregistrer' : 'Créer le roadbook'; }
         this.saving = false;
         return;
@@ -908,7 +908,7 @@ export class SportGoalsPage {
         }
         modal.close();
       } catch (error) {
-        if (msgEl) msgEl.textContent = error.data?.detail || error.message || 'Erreur lors de lÔÇÖenregistrement.';
+        if (msgEl) msgEl.textContent = error.data?.detail || error.message || "Erreur lors de l'enregistrement.";
         if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = goal ? 'Enregistrer' : 'Créer lÔÇÖobjectif'; }
         this.saving = false;
         return;

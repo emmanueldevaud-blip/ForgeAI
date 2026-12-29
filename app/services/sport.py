@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
+from app.services.elevation import fetch_elevations
 from app.models.sport import (SportActivity, SportActivityAnalysis, SportAgentExecution, SportAnalysis, SportAthlete,
                                SportAthleteObservation, SportGarminConnection, SportGoal, SportHealthDaily,
                                SportRecommendation, SportTrackPoint, SportTrainingCycle, SportTrainingPlan, Roadbook, RaceStrategy, Segment)

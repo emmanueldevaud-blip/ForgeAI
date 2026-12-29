@@ -304,8 +304,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
         <div class="card" data-course-section="roadbook" style="margin-bottom:16px"><div class="card-body">
           <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-            <div><div class="sport-eyebrow">Checkpoints (éditeur)</div><div class="strategy-muted">Modifie les valeurs : l'enregistrement et le recalcul se font automatiquement. Glisse-dépose les lignes (☰) pour réordonner.</div></div>
-            <button type="button" class="btn btn-secondary btn-sm strategy-no-print" data-cp-add-row>+ Ajouter checkpoint</button>
+                 <div><div class="sport-eyebrow">Checkpoints (éditeur)</div></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <button type="button" class="btn btn-primary btn-sm strategy-no-print" data-cp-save-all>Enregistrer</button>
+              <button type="button" class="btn btn-secondary btn-sm strategy-no-print" data-cp-add-row>+ Ajouter checkpoint</button>
+            </div>
           </div>
           <div style="overflow:auto;margin-top:10px">
           <table class="strategy-table strategy-editor">
@@ -326,7 +329,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   <td><input data-cp-field="notes" type="text" value="${esc(cp.notes || '')}" style="min-width:120px" /></td>
                   <td class="strategy-no-print" style="white-space:nowrap">
                     <span class="strategy-muted" data-cp-status="${cp.id}" style="font-size:11px;margin-right:6px"></span>
-                    <button type="button" class="btn btn-link btn-sm" data-cp-insert="${cp.id}" title="Insérer un checkpoint après">+ Insérer</button>
                     <button type="button" class="btn btn-link btn-sm" data-cp-delete="${cp.id}" style="color:#b91c1c">Suppr.</button>
                   </td>
                 </tr>`).join('')}
@@ -414,7 +416,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           <div style="margin-top:10px;font-size:13px;line-height:1.7">
             <div><strong>Référence globale (durée totale ${num(nutrition.hours,2)} h) :</strong></div>
             <div>Eau : ${num(nutrition.water_ml,0)} ml (${num((nutrition.water_ml||0)/(nutrition.hours||1),0)} ml/h) · Glucides : ${num(nutrition.carbs_g,0)} g (${num((nutrition.carbs_g||0)/(nutrition.hours||1),0)} g/h) · Sodium (réf. Excel) : ${num(nutrition.sodium_g,2)} g (${num((nutrition.sodium_g||0)/(nutrition.hours||1),2)} g/h, unité classeur "gr")</div>
-            <div class="strategy-warn" style="margin-top:10px"><strong>Avertissement nutrition</strong><br>${esc(nutrition.nutrition_unit_warning || 'Référence Excel uniquement, non recommandation nutritionnelle validée.')}</div>
           </div>` : '<p class="strategy-muted" style="margin-top:8px">Nutrition de référence calculée après recalcul.</p>'}
         </div></div>
 
@@ -653,78 +654,58 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       }
     });
 
-    root.querySelectorAll('[data-cp-insert]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const id = Number(btn.getAttribute('data-cp-insert'));
-        if (!id) return;
-        btn.disabled = true;
-        try {
-          const existing = (await listCheckpoints(roadbook.id)) || [];
-          const list = Array.isArray(existing) ? [...existing] : [];
-          const idx = list.findIndex(c => Number(c.id) === id);
-          const insertAt = idx >= 0 ? idx + 1 : list.length;
-          const prev = list[insertAt - 1] || null;
-          const next = list[insertAt] || null;
-          const prevKm = prev?.km_cumule != null ? Number(prev.km_cumule) : 0;
-          const nextKm = next?.km_cumule != null ? Number(next.km_cumule) : (prevKm + 1);
-          const midKm = (prev && next) ? ((prevKm + nextKm) / 2) : (prevKm + 1);
-          const kmCum = Math.round(midKm * 100) / 100;
-          const kmPrev = Math.max(0, Math.round((kmCum - prevKm) * 100) / 100);
-          const payload = { nom: `CP ${insertAt + 1}`, ord_idx: insertAt, km_cumule: kmCum, km_depuis_precedent: kmPrev, dplus_depuis_precedent: 0, dminus_depuis_precedent: 0, has_ravitaillement: false, temps_arret_prevu_min: 0 };
-          list.splice(insertAt, 0, payload);
-          // adjust next checkpoint's km_depuis_precedent to keep consistency
-          const nextRow = list[insertAt + 1];
-          if (nextRow && nextRow.km_cumule != null) {
-            nextRow.km_depuis_precedent = Math.max(0, Math.round((Number(nextRow.km_cumule) - kmCum) * 100) / 100);
-          }
-          const full = list.map((c,i)=>({
-            nom: c.nom || `CP ${i+1}`, km_cumule: c.km_cumule ?? null, km_depuis_precedent: c.km_depuis_precedent ?? null,
-            dplus_depuis_precedent: c.dplus_depuis_precedent ?? null, dminus_depuis_precedent: c.dminus_depuis_precedent ?? null,
-            has_ravitaillement: !!c.has_ravitaillement, assistance_personnelle_autorisee: !!c.assistance_personnelle_autorisee,
-            recuperer_sac_possible: !!c.recuperer_sac_possible, temps_arret_prevu_min: c.temps_arret_prevu_min ?? null,
-            stop_duration_min: c.stop_duration_min ?? c.temps_arret_prevu_min ?? null, barrier_time_min_from_start: c.barrier_time_min_from_start ?? null,
-            barrier_time_at: c.barrier_time_at ?? null, ord_idx: i, notes: c.notes ?? null,
-          }));
-          await createCheckpoint(roadbook.id, full);
-          if (cpMsg()) cpMsg().textContent = 'Checkpoint inséré.';
-          await load(Boolean(state.comparison));
-          scheduleRecalc(800);
-        } catch (e) {
-          if (cpMsg()) cpMsg().textContent = `Erreur insertion: ${e?.data?.detail || e?.message || 'inconnue'}`;
-          btn.disabled = false;
-        }
-      });
-    });
-
-    // Auto-save checkpoints on change (no save button / no full reload)
-    const cpTimers = new Map();
-    const saveCheckpointRow = async (id, row) => {
-      const status = root.querySelector(`[data-cp-status="${id}"]`);
-      if (status) status.textContent = 'Enregistrement…';
+    // Save all checkpoints (manual save, no auto-save on field change)
+    root.querySelector('[data-cp-save-all]')?.addEventListener('click', async () => {
+      const btn = root.querySelector('[data-cp-save-all]');
+      if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement...'; }
       try {
-        await updateCheckpoint(roadbook.id, id, readCpRow(row));
-        if (status) status.textContent = 'Enregistré';
-        if (cpMsg()) cpMsg().textContent = 'Checkpoint enregistré.';
-        scheduleRecalc(1200);
-      } catch (e) {
-        if (status) status.textContent = 'Erreur';
-        if (cpMsg()) cpMsg().textContent = `Erreur sauvegarde: ${e?.data?.detail || e?.message || 'inconnue'}`;
-      }
-    };
-    const scheduleCheckpointSave = (id, row, delay = 400) => {
-      const prev = cpTimers.get(id);
-      if (prev) clearTimeout(prev);
-      cpTimers.set(id, setTimeout(() => { cpTimers.delete(id); saveCheckpointRow(id, row); }, delay));
-    };
-    root.querySelectorAll('[data-cp-row]').forEach((row) => {
-      const id = Number(row.getAttribute('data-cp-row'));
-      if (!id) return;
-      row.querySelectorAll('[data-cp-field]').forEach((input) => {
-        input.addEventListener('change', () => {
-          if (cpMsg()) cpMsg().textContent = '';
-          scheduleCheckpointSave(id, row, 0);
+        const rows = Array.from(cpTbody?.querySelectorAll('tr[data-cp-row]') || []);
+        const full = rows.map((row, i) => {
+          const id = Number(row.getAttribute('data-cp-row'));
+          const base = (state.checkpoints || []).find(c => Number(c.id) === id) || {};
+          const fromRow = readCpRow(row);
+          return {
+            nom: fromRow.nom || base.nom || `CP ${i + 1}`,
+            km_cumule: fromRow.km_cumule ?? base.km_cumule ?? null,
+            km_depuis_precedent: fromRow.km_depuis_precedent ?? base.km_depuis_precedent ?? null,
+            dplus_depuis_precedent: fromRow.dplus_depuis_precedent ?? base.dplus_depuis_precedent ?? null,
+            dminus_depuis_precedent: fromRow.dminus_depuis_precedent ?? base.dminus_depuis_precedent ?? null,
+            has_ravitaillement: !!fromRow.has_ravitaillement,
+            assistance_personnelle_autorisee: !!base.assistance_personnelle_autorisee,
+            recuperer_sac_possible: !!base.recuperer_sac_possible,
+            temps_arret_prevu_min: fromRow.temps_arret_prevu_min ?? null,
+            stop_duration_min: fromRow.stop_duration_min ?? fromRow.temps_arret_prevu_min ?? null,
+            barrier_time_min_from_start: fromRow.barrier_time_min_from_start ?? null,
+            barrier_time_at: base.barrier_time_at ?? null,
+            ord_idx: i,
+            notes: fromRow.notes ?? base.notes ?? null,
+          };
         });
-      });
+        // Recompute km_cumule from km_depuis_precedent in current visual order.
+        let cum = 0;
+        for (let i = 0; i < full.length; i++) {
+          const segRaw = full[i].km_depuis_precedent;
+          const seg = (segRaw === null || segRaw === undefined || segRaw === '') ? null : Number(segRaw);
+          if (seg !== null && Number.isFinite(seg)) {
+            cum = (i === 0) ? seg : (cum + seg);
+            full[i].km_cumule = Math.round(cum * 100) / 100;
+            full[i].km_depuis_precedent = Math.round(seg * 100) / 100;
+          } else if (full[i].km_cumule != null && full[i].km_cumule !== '' && Number.isFinite(Number(full[i].km_cumule))) {
+            const prevCum = i === 0 ? 0 : cum;
+            cum = Number(full[i].km_cumule);
+            full[i].km_depuis_precedent = Math.max(0, Math.round((cum - prevCum) * 100) / 100);
+            full[i].km_cumule = Math.round(cum * 100) / 100;
+          }
+        }
+        await createCheckpoint(roadbook.id, full);
+        try { state.comparison = await recalculateRoadbook(roadbook.id, { persist: true }); } catch (_) {}
+        await load(true, true);
+        const msg = root.querySelector('[data-cp-editor-msg]') || cpMsg();
+        if (msg) msg.textContent = 'Checkpoints enregistres.';
+      } catch (e) {
+        if (cpMsg()) cpMsg().textContent = `Erreur sauvegarde: ${e?.data?.detail || e?.message || 'inconnue'}`;
+        if (btn) { btn.disabled = false; btn.textContent = 'Enregistrer'; }
+      }
     });
 
     root.querySelectorAll('[data-cp-delete]').forEach(btn => {
@@ -862,7 +843,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           const ids = rowIdsInOrder();
           const before = (state.checkpoints || []).map(c => Number(c.id));
           const changed = ids.length === before.length && ids.some((v, i) => v !== before[i]);
-          if (changed) await persistCheckpointOrder(ids);
+          if (changed && cpMsg()) cpMsg().textContent = 'Ordre modifie (non enregistre). Clique sur Enregistrer.';
         };
         handle.addEventListener('pointerup', endDrag);
         handle.addEventListener('pointercancel', (e) => {

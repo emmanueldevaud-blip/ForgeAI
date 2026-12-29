@@ -1,6 +1,6 @@
-import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi } from '../services/sportApi.js?v=28';
+import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi, listStrategies, updateStrategy } from '../services/sportApi.js?v=28';
 import { openModal } from '../components/Modal.js';
-import { openStrategyPanel } from './SportStrategyPanel.js?v=13';
+import { openStrategyPanel } from './SportStrategyPanel.js?v=14';
 
 const GOAL_TYPES = [
   { value: 'race', label: 'Course trail/ultra', unit: 'km' },
@@ -701,6 +701,9 @@ export class SportGoalsPage {
       this.saving = false;
       await this.initialize();
       this._renderContent();
+      if (savedGoal?.id && payload.start_lat != null && payload.start_lon != null) {
+        try { await this._autoNightFromGoalLatLon(savedGoal.id, payload.start_lat, payload.start_lon); } catch (e) { console.warn('Auto night calc failed:', e); }
+      }
     });
   }
 
@@ -730,6 +733,53 @@ export class SportGoalsPage {
     return `<strong>${this._esc(roadbook.nom_course || '—')}</strong><br>Checkpoints: ${roadbook.checkpoints ? roadbook.checkpoints.length : 0} · Segments: ${roadbook.segments ? roadbook.segments.length : 0} · Stratégies: ${roadbook.strategies ? roadbook.strategies.length : 0} · Cible: ${this._esc(target)}`;
   }
 
+
+  _calcSunTimes(date, lat, lon) {
+    const toRad = (d) => d * Math.PI / 180;
+    const toDeg = (r) => r * 180 / Math.PI;
+    const dayOfYear = Math.floor((Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86400000);
+    const gamma = 2 * Math.PI / 365 * (dayOfYear - 1 + ((date.getUTCHours() + date.getUTCMinutes()/60) / 24));
+    const eqTime = 229.18 * (0.000075 + 0.001868*Math.cos(gamma) - 0.032077*Math.sin(gamma) - 0.014615*Math.cos(2*gamma) - 0.040849*Math.sin(2*gamma));
+    const decl = 0.006918 - 0.399912*Math.cos(gamma) + 0.070257*Math.sin(gamma) - 0.006758*Math.cos(2*gamma) + 0.000907*Math.sin(2*gamma) - 0.002697*Math.cos(3*gamma) + 0.00148*Math.sin(3*gamma);
+    const ha = Math.acos(Math.cos(toRad(90.833)) / (Math.cos(toRad(lat)) * Math.cos(decl)) - Math.tan(toRad(lat)) * Math.tan(decl));
+    if (!Number.isFinite(ha)) return null;
+    const haDeg = toDeg(ha);
+    const sunriseMin = 720 - 4 * (lon + haDeg) - eqTime;
+    const sunsetMin = 720 - 4 * (lon - haDeg) - eqTime;
+    const mk = (mins) => { const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 0, 0, 0)); d.setUTCMinutes(Math.round(mins)); return d; };
+    return { sunrise: mk(sunriseMin), sunset: mk(sunsetMin) };
+  }
+
+  async _autoNightFromGoalLatLon(goalId, lat, lon) {
+    const goal = (this.goals || []).find(g => Number(g.id) === Number(goalId));
+    if (!goal) return;
+    const roadbooks = Array.isArray(goal.roadbooks) ? goal.roadbooks : [];
+    for (const rb of roadbooks) {
+      if (!rb?.id || !rb.date_heure_depart) continue;
+      const dep = new Date(rb.date_heure_depart);
+      if (Number.isNaN(dep.getTime())) continue;
+      const sun = this._calcSunTimes(dep, Number(lat), Number(lon));
+      if (!sun) continue;
+      const nightStartHour = sun.sunset.getUTCHours();
+      const nightEndHour = sun.sunrise.getUTCHours();
+      let strategies = [];
+      try { strategies = await listStrategies(rb.id); } catch (_) { continue; }
+      for (const strat of (strategies || [])) {
+        if (!['equilibre','ambitieux'].includes(strat.scenario_type)) continue;
+        try {
+          await updateStrategy(rb.id, strat.id, {
+            parameters_json: {
+              ...(strat.parameters_json && typeof strat.parameters_json === 'object' ? strat.parameters_json : {}),
+              night_start_hour: nightStartHour,
+              night_end_hour: nightEndHour,
+              night_window: [nightStartHour, nightEndHour],
+              night_enabled: true,
+            }
+          });
+        } catch (e) { console.warn('Auto night update failed', rb.id, strat.id, e); }
+      }
+    }
+  }
   _goalFormHtml(goal = null) {
     const g = goal || {};
     const meta = g.metadata_json || {};
@@ -794,16 +844,15 @@ export class SportGoalsPage {
       const submitBtn = modal.element.querySelector('[data-goal-submit]');
       if (msgEl) msgEl.textContent = '';
       if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'EnregistrementÔÇª'; }
+      let savedGoal = goal || null;
       try {
         if (goal) {
-          await updateSportGoal(goal.id, payload);
-          this.message = `Objectif mis à jour (saison ${payload.season_year}). Le plan a été réévalué si nécessaire.`;
+          savedGoal = await updateSportGoal(goal.id, payload);
+          this.message = `Objectif mis à jour (saison ${payload.season_year}).`;
         } else {
-          await createSportGoal(payload);
-          this.message = `Objectif créé pour la saison ${payload.season_year}. Si un plan actif existe, il sera réévalué.`;
+          savedGoal = await createSportGoal(payload);
+          this.message = `Objectif créé pour la saison ${payload.season_year}.`;
         }
-        // suit la saison de l'objectif : créer/éditer pour une autre saison
-        // bascule la page sur cette saison pour afficher l'objectif
         if (Number(payload.season_year) && Number(payload.season_year) !== this.year) {
           this.year = Number(payload.season_year);
         }

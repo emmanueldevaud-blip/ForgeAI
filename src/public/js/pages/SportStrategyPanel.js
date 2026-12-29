@@ -531,21 +531,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   </div>
                 </div>
 
-                                <div class="card" style="border:1px solid #e2e8f0;box-shadow:none;margin-bottom:12px">
-                  <div class="card-body">
-                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
-                      <div>
-                        <div style="font-weight:700;color:inherit">Calcul nuit (depuis l'objectif)</div>
-                        <div class="strategy-muted">Utilise la date de départ du roadbook et la latitude/longitude de l'objectif.</div>
-                      </div>
-                      <button type="button" class="btn btn-secondary btn-sm" data-calc-night>Calculer heures de nuit</button>
-                    </div>
-                    <div class="strategy-muted" style="margin-bottom:6px">Lat/Lon objectif : <strong>${esc(goal?.start_lat ?? '—')}</strong> / <strong>${esc(goal?.start_lon ?? '—')}</strong> <span style="opacity:.8">(à modifier dans l’objectif)</span></div>
-                    <div class="strategy-muted" id="night-calc-msg">${esc(state.nightCalcMsg || '')}</div>
-                  </div>
-                </div>
-
-                <div style="font-weight:700;color:#0f172a;margin:6px 0 8px">Stratégies</div>
+                                <div style="font-weight:700;color:#0f172a;margin:6px 0 8px">Stratégies</div>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;">
                   ${stratCard('equilibre','Équilibré')}
                   ${stratCard('ambitieux','Ambitieux')}
@@ -869,36 +855,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       };
       return { sunrise: mk(sunriseMin), sunset: mk(sunsetMin) };
     };
-
-    root.querySelector('[data-calc-night]')?.addEventListener('click', async () => {
-      const msg = root.querySelector('#night-calc-msg');
-      const lat = goal?.start_lat == null || goal?.start_lat === '' ? null : Number(goal.start_lat);
-      const lon = goal?.start_lon == null || goal?.start_lon === '' ? null : Number(goal.start_lon);
-      if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) {
-        if (msg) msg.textContent = 'Latitude/longitude manquantes sur l’objectif (à renseigner dans l’objectif).';
-        return;
-      }
-      const dep = state.roadbook?.date_heure_depart ? new Date(state.roadbook.date_heure_depart) : null;
-      if (!dep || Number.isNaN(dep.getTime())) {
-        if (msg) msg.textContent = 'Date/heure de départ du roadbook manquante.';
-        return;
-      }
-      const sun = calcSunTimes(dep, lat, lon);
-      if (!sun) { if (msg) msg.textContent = 'Calcul impossible pour ces coordonnées/date.'; return; }
-      const nightStartHour = sun.sunset.getUTCHours();
-      const nightEndHour = sun.sunrise.getUTCHours();
-      for (const scenario of ['equilibre','ambitieux']) {
-        const setVal = (key, val) => {
-          const input = root.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
-          if (input) input.value = String(val);
-        };
-        setVal('night_start_hour', nightStartHour);
-        setVal('night_end_hour', nightEndHour);
-      }
-      if (msg) msg.textContent = `Nuit calculée (UTC): début ${String(nightStartHour).padStart(2,'0')}h, fin ${String(nightEndHour).padStart(2,'0')}h (coucher/lever soleil).`;
-      state.nightCalcMsg = msg ? msg.textContent : '';
-      scheduleParamsSave(0);
-    });
 
     // Auto-save params (no button). Save on change, debounced.
     let paramsTimer = null;

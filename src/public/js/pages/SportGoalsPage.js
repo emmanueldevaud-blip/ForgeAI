@@ -850,7 +850,7 @@ export class SportGoalsPage {
             <label><span>Latitude arrivée</span><input class="form-control" name="end_lat" type="number" step="0.0001" min="-90" max="90" value="${g.end_lat ?? ''}"></label>
             <label><span>Longitude arrivée</span><input class="form-control" name="end_lon" type="number" step="0.0001" min="-180" max="180" value="${g.end_lon ?? ''}"></label>
           </div>
-          <div class="strategy-muted" style="margin-top:4px">Altitude départ/arrivée calculée automatiquement au save (selon lat/lon).</div>
+
         </div>
 
         <div class="form-actions">

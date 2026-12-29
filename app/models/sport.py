@@ -382,17 +382,14 @@ class NutritionSegment(Base):
     alerts_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     is_excel_reference: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     nutrition_unit_warning: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Legacy/DB column present on some deployments; keep mapped to avoid INSERT errors.
+    roadbook_id: Mapped[int | None] = mapped_column(
+        ForeignKey("roadbooks.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+
     # Relations
     segment: Mapped["Segment"] = relationship("Segment", back_populates="nutrition_segments")
     checkpoint: Mapped["Checkpoint | None"] = relationship("Checkpoint")
-
-    @property
-    def roadbook_id(self) -> int | None:
-        """Derived from segment (nutrition_segments table has no roadbook_id column)."""
-        seg = self.__dict__.get("segment")
-        if seg is not None:
-            return getattr(seg, "roadbook_id", None)
-        return None
 
 
 class RaceStrategy(Base):

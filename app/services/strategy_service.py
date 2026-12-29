@@ -426,10 +426,12 @@ class StrategyService:
             for seg in segs_for_nut:
                 nut = nut_by_seg.get(int(seg.id))
                 if nut is None:
-                    nut = NutritionSegment(segment_id=seg.id)
+                    nut = NutritionSegment(segment_id=seg.id, roadbook_id=roadbook.id)
                     self.db.add(nut)
                     nut_rows.append(nut)
                     nut_by_seg[int(seg.id)] = nut
+                elif getattr(nut, 'roadbook_id', None) is None:
+                    nut.roadbook_id = roadbook.id
                 # Apply global targets when provided; otherwise keep per-row targets.
                 if water_ml_per_h is not None:
                     nut.target_water_ml_per_h = water_ml_per_h
@@ -728,7 +730,7 @@ class StrategyService:
             seg = await self.db.get(Segment, int(seg_id))
             if not seg or seg.roadbook_id != roadbook.id:
                 raise ValueError("Segment introuvable")
-            target = NutritionSegment(segment_id=seg.id)
+            target = NutritionSegment(segment_id=seg.id, roadbook_id=roadbook.id)
             self.db.add(target)
             await self.db.flush()
 

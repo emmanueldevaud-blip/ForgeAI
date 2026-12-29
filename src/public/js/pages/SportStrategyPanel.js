@@ -43,9 +43,7 @@ function hhmmToMin(v) {
   const s = String(v).trim();
   if (!s) return null;
   const m = s.match(/^(\d{1,3}):([0-5]\d)$/);
-  if (m) return Number(m[1]) * 60 + Number(m[2]);
-  const n = Number(String(s).replace(',', '.'));
-  return Number.isFinite(n) ? n : null;
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 function barrierClockToMinFromStart(clockValue, departureIso, dayOffset = 0) {
   // clockValue = "HH:MM" wall-clock barrier time; convert to minutes from start.
@@ -179,21 +177,40 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
   modal.className = 'modal show strategy-modal';
   modal.innerHTML = `
     <div class="modal-overlay" data-close="1"></div>
-    <div class="modal-content strategy-modal-content" style="max-width:1380px;width:min(98vw,1380px);max-height:92vh;overflow:auto">
+    <div class="modal-content strategy-modal-content" role="dialog" aria-modal="true" aria-labelledby="strategy-panel-title" tabindex="-1" style="max-width:1380px;width:min(98vw,1380px);max-height:92vh;overflow:auto">
       <div class="modal-header">
         <div>
           <div class="sport-eyebrow">Fiche course</div>
-          <h2 class="modal-title" style="margin-bottom:4px">${esc(roadbook.nom_course || 'Course')}</h2>
+          <h2 class="modal-title" id="strategy-panel-title" style="margin-bottom:4px">${esc(roadbook.nom_course || 'Course')}</h2>
           
         </div>
         <button type="button" class="modal-close" data-close="1" aria-label="Fermer">&times;</button>
       </div>
       <div class="modal-body" id="strategy-panel-root"><p class="strategy-muted">Chargement…</p></div>
     </div>`;
+  const previousFocus = document.activeElement;
+  let modalClosed = false;
+  const closeModal = () => {
+    if (modalClosed) return;
+    modalClosed = true;
+    if (state._recalcTimer) clearTimeout(state._recalcTimer);
+    modal.remove();
+    if (previousFocus?.isConnected && typeof previousFocus.focus === 'function') previousFocus.focus();
+  };
   document.body.appendChild(modal);
-  modal.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', () => modal.remove()));
-  modal.addEventListener('keydown', (e) => { if (e.key === 'Escape') modal.remove(); });
+  modal.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', closeModal));
+  modal.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
+    if (e.key !== 'Tab') return;
+    const focusable = Array.from(modal.querySelectorAll('button:not([disabled]):not([tabindex="-1"]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+      .filter(el => !el.closest('[hidden], [aria-hidden="true"]'));
+    if (!focusable.length) { e.preventDefault(); modal.querySelector('[role="dialog"]')?.focus(); return; }
+    const first = focusable[0]; const last = focusable[focusable.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+  });
   const root = modal.querySelector('#strategy-panel-root');
+  modal.querySelector('[role="dialog"]')?.focus();
 
   async function load(compare = false, silent = false) {
     if (!silent) { state.loading = true; state.error = null; render(); }
@@ -243,14 +260,14 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
   function render() {
     if (!root) return;
     if (state.loading) { root.innerHTML = '<p class="strategy-muted">Chargement de la fiche course…</p>'; return; }
-    if (state.error) { root.innerHTML = `<div class="alert alert-danger" style="margin-bottom:12px">${esc(state.error)}</div>`; }
+    const errorHtml = state.error ? `<div class="alert alert-danger" role="alert" style="margin-bottom:12px">${esc(state.error)}</div>` : '';
     const cmp = state.comparison;
     const scenarios = cmp?.comparison?.scenarios || [];
     const selected = getSelectedResult();
     const rb = state.roadbook;
     const nutrition = cmp?.nutrition_reference;
     const tab = (state.activeTab === 'strategie' || state.activeTab === 'nutrition' || state.activeTab === 'params') ? state.activeTab : 'roadbook';
-    const tabBtn = (key, label) => `<button type="button" class="tab-button ${tab===key?'tab-button--active':''}" data-course-tab="${key}" role="tab" aria-selected="${tab===key?'true':'false'}">${label}</button>`;
+    const tabBtn = (key, label) => `<button type="button" id="course-tab-${key}" class="tab-button ${tab===key?'tab-button--active':''}" data-course-tab="${key}" role="tab" aria-controls="course-panel-${key}" aria-selected="${tab===key?'true':'false'}" tabindex="${tab===key?'0':'-1'}">${label}</button>`;
 
     root.innerHTML = `
       <style>
@@ -310,7 +327,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         }
       </style>
 
-            <div class="buildings-tabs" style="margin:0 0 14px 0;border-radius:10px 10px 0 0;">
+      ${errorHtml}
+
+            <div class="buildings-tabs" role="tablist" aria-label="Sections de la fiche course" aria-orientation="horizontal" style="margin:0 0 14px 0;border-radius:10px 10px 0 0;">
         ${tabBtn('roadbook','Roadbook')}
         ${tabBtn('strategie','Stratégie de course')}
         ${tabBtn('nutrition','Stratégie nutritionnelle')}
@@ -391,24 +410,24 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             <tbody id="cp-tbody">
               ${state.checkpoints.map((cp, idx) => `
                 <tr data-cp-row="${cp.id}" data-cp-id="${cp.id}">
-                  <td class="strategy-no-print" style="width:34px;text-align:center"><span class="cp-drag-handle" data-cp-drag="${cp.id}" title="Glisser pour réordonner" style="cursor:grab;user-select:none;display:inline-block;padding:2px 6px;font-size:16px;line-height:1;color:#64748b;touch-action:none">☰</span></td>
+                  <td class="strategy-no-print" style="width:56px;text-align:center"><span class="cp-drag-handle" data-cp-drag="${cp.id}" aria-hidden="true" title="Glisser pour réordonner" style="cursor:grab;user-select:none;display:inline-block;padding:2px 4px;font-size:16px;line-height:1;color:#64748b;touch-action:none">☰</span><button type="button" class="btn btn-link btn-sm" data-cp-move-up aria-label="Monter checkpoint ${idx+1}">&#8593;</button><button type="button" class="btn btn-link btn-sm" data-cp-move-down aria-label="Descendre checkpoint ${idx+1}">&#8595;</button></td>
                   <td class="cp-idx">${idx+1}</td>
-                  <td><input data-cp-field="nom" type="text" value="${esc(cp.nom || '')}" style="min-width:140px" /></td>
-                  <td><input data-cp-field="km_cumule" type="number" step="0.01" value="${cp.km_cumule ?? ''}" /></td>
-                  <td><input data-cp-field="km_depuis_precedent" type="number" step="0.01" value="${cp.km_depuis_precedent ?? ''}" /></td>
-                  <td><input data-cp-field="dplus_depuis_precedent" type="number" step="1" value="${cp.dplus_depuis_precedent ?? ''}" /></td>
-                  <td><input data-cp-field="dminus_depuis_precedent" type="number" step="1" value="${cp.dminus_depuis_precedent ?? ''}" /></td>
-                  <td style="text-align:center"><input data-cp-field="has_ravitaillement" type="checkbox" ${cp.has_ravitaillement ? 'checked' : ''} /></td>
-                  <td><input data-cp-field="temps_arret_prevu_min" type="number" step="1" value="${cp.temps_arret_prevu_min ?? cp.stop_duration_min ?? ''}" /></td>
-                  <td><div style="display:flex;gap:4px;align-items:center"><input data-cp-field="barrier_time_min_from_start" type="time" value="${barrierInputValue(cp.barrier_time_min_from_start, state.roadbook.date_heure_depart)}" style="min-width:110px" /><select data-cp-field="barrier_day_offset" style="width:72px" title="Jour de barrière"><option value="0" ${barrierDayOffset(cp.barrier_time_min_from_start, state.roadbook.date_heure_depart)===0?'selected':''}>J</option><option value="1" ${barrierDayOffset(cp.barrier_time_min_from_start, state.roadbook.date_heure_depart)===1?'selected':''}>J+1</option><option value="2" ${barrierDayOffset(cp.barrier_time_min_from_start, state.roadbook.date_heure_depart)===2?'selected':''}>J+2</option></select></div></td>
+                  <td><input data-cp-field="nom" aria-label="Nom du checkpoint ${idx+1}" type="text" value="${esc(cp.nom || '')}" style="min-width:140px" /></td>
+                  <td><input data-cp-field="km_cumule" aria-label="Km cumules au checkpoint ${idx+1}" type="number" step="0.01" value="${cp.km_cumule ?? ''}" /></td>
+                  <td><input data-cp-field="km_depuis_precedent" aria-label="Km depuis checkpoint precedent ${idx+1}" type="number" step="0.01" value="${cp.km_depuis_precedent ?? ''}" /></td>
+                  <td><input data-cp-field="dplus_depuis_precedent" aria-label="D+ depuis checkpoint precedent ${idx+1}" type="number" step="1" value="${cp.dplus_depuis_precedent ?? ''}" /></td>
+                  <td><input data-cp-field="dminus_depuis_precedent" aria-label="D- depuis checkpoint precedent ${idx+1}" type="number" step="1" value="${cp.dminus_depuis_precedent ?? ''}" /></td>
+                  <td style="text-align:center"><input data-cp-field="has_ravitaillement" aria-label="Ravitaillement au checkpoint ${idx+1}" type="checkbox" ${cp.has_ravitaillement ? 'checked' : ''} /></td>
+                  <td><input data-cp-field="temps_arret_prevu_min" aria-label="Temps arret checkpoint en minutes ${idx+1}" type="number" step="1" value="${cp.temps_arret_prevu_min ?? cp.stop_duration_min ?? ''}" /></td>
+                  <td><div style="display:flex;gap:4px;align-items:center"><input data-cp-field="barrier_time_min_from_start" aria-label="Heure de barriere du checkpoint ${idx+1}, format HH:MM" aria-describedby="cp-editor-msg" type="time" value="${barrierInputValue(cp.barrier_time_min_from_start, state.roadbook.date_heure_depart)}" style="min-width:110px" /><select data-cp-field="barrier_day_offset" aria-label="Jour de barriere du checkpoint ${idx+1}" style="width:72px" title="Jour de barrière"><option value="0" ${barrierDayOffset(cp.barrier_time_min_from_start, state.roadbook.date_heure_depart)===0?'selected':''}>J</option><option value="1" ${barrierDayOffset(cp.barrier_time_min_from_start, state.roadbook.date_heure_depart)===1?'selected':''}>J+1</option><option value="2" ${barrierDayOffset(cp.barrier_time_min_from_start, state.roadbook.date_heure_depart)===2?'selected':''}>J+2</option></select></div></td>
                   <td class="strategy-no-print" style="white-space:nowrap">
                     <span class="strategy-muted" data-cp-status="${cp.id}" style="font-size:11px;margin-right:6px"></span>
-                    <button type="button" class="btn btn-link btn-sm" data-cp-delete="${cp.id}" style="color:#b91c1c">Suppr.</button>
+                    <button type="button" class="btn btn-link btn-sm" data-cp-delete="${cp.id}" aria-label="Supprimer checkpoint ${idx+1}" style="color:#b91c1c">Suppr.</button>
                   </td>
                 </tr>`).join('')}
             </tbody>
           </table></div>
-          <p class="strategy-muted" id="cp-editor-msg" style="margin-top:8px"></p>
+          <p class="strategy-muted" id="cp-editor-msg" data-cp-editor-msg role="status" aria-live="polite" style="margin-top:8px"></p>
         </div></div>
 
         <div class="card" data-course-section="roadbook" style="margin-bottom:16px"><div class="card-body">
@@ -424,20 +443,20 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 return `
                 <tr data-seg-row="${s.id}">
                   <td>${idx+1}</td>
-                  <td><input data-seg-field="name" type="text" value="${esc(s.name || '')}" style="min-width:120px" /></td>
+                  <td><input data-seg-field="name" aria-label="Nom du segment ${idx+1}" type="text" value="${esc(s.name || '')}" style="min-width:120px" /></td>
                   <td>${dist != null ? km(dist) : (s.km_cumules != null ? km(s.km_cumules) : '-')}</td>
                   <td>${m(s.dplus_cumules != null && idx>0 && state.segments[idx-1]?.dplus_cumules!=null ? (Number(s.dplus_cumules)-Number(state.segments[idx-1].dplus_cumules)) : null)} / ${m(s.dminus_cumules != null && idx>0 && state.segments[idx-1]?.dminus_cumules!=null ? (Number(s.dminus_cumules)-Number(state.segments[idx-1].dminus_cumules)) : null)}</td>
                   <td>${pct(s.pente_moyenne_positive)}</td>
                   <td>${pace(s.allure_estimee_min_per_km)}</td>
-                  <td><select data-seg-field="movement_mode"><option value="">auto</option><option value="run" ${s.movement_mode==='run'?'selected':''}>run</option><option value="walk" ${s.movement_mode==='walk'?'selected':''}>walk</option><option value="mixed" ${s.movement_mode==='mixed'?'selected':''}>mixed</option></select></td>
-                  <td><input data-seg-field="terrain_type" type="text" value="${esc(s.terrain_type || '')}" placeholder="route/sentier..." /></td>
-                  <td><select data-seg-field="difficulty"><option value="">—</option><option value="easy" ${s.difficulty==='easy'?'selected':''}>easy</option><option value="moderate" ${s.difficulty==='moderate'?'selected':''}>moderate</option><option value="hard" ${s.difficulty==='hard'?'selected':''}>hard</option><option value="extreme" ${s.difficulty==='extreme'?'selected':''}>extreme</option></select></td>
-                  <td><input data-seg-field="intensity" type="text" value="${esc(s.intensity || '')}" placeholder="Z1/Z2..." /></td>
-                  <td><input data-seg-field="altitude_start_m" type="number" step="1" value="${s.altitude_start_m ?? ''}" /></td>
-                  <td><input data-seg-field="altitude_end_m" type="number" step="1" value="${s.altitude_end_m ?? ''}" /></td>
-                  <td><input data-seg-field="fatigue_score" type="number" step="0.1" min="0" max="100" value="${s.fatigue_score ?? ''}" /></td>
-                  <td><input data-seg-field="night_factor_applied" type="number" step="0.01" min="0" value="${s.night_factor_applied ?? ''}" /></td>
-                  <td><input data-seg-field="notes" type="text" value="${esc(s.notes || '')}" style="min-width:120px" /></td>
+                  <td><select data-seg-field="movement_mode" aria-label="Mode de deplacement du segment ${idx+1}"><option value="">auto</option><option value="run" ${s.movement_mode==='run'?'selected':''}>run</option><option value="walk" ${s.movement_mode==='walk'?'selected':''}>walk</option><option value="mixed" ${s.movement_mode==='mixed'?'selected':''}>mixed</option></select></td>
+                  <td><input data-seg-field="terrain_type" aria-label="Terrain du segment ${idx+1}" type="text" value="${esc(s.terrain_type || '')}" placeholder="route/sentier..." /></td>
+                  <td><select data-seg-field="difficulty" aria-label="Difficulte du segment ${idx+1}"><option value="">—</option><option value="easy" ${s.difficulty==='easy'?'selected':''}>easy</option><option value="moderate" ${s.difficulty==='moderate'?'selected':''}>moderate</option><option value="hard" ${s.difficulty==='hard'?'selected':''}>hard</option><option value="extreme" ${s.difficulty==='extreme'?'selected':''}>extreme</option></select></td>
+                  <td><input data-seg-field="intensity" aria-label="Intensite du segment ${idx+1}" type="text" value="${esc(s.intensity || '')}" placeholder="Z1/Z2..." /></td>
+                  <td><input data-seg-field="altitude_start_m" aria-label="Altitude depart du segment en metres ${idx+1}" type="number" step="1" value="${s.altitude_start_m ?? ''}" /></td>
+                  <td><input data-seg-field="altitude_end_m" aria-label="Altitude arrivee du segment en metres ${idx+1}" type="number" step="1" value="${s.altitude_end_m ?? ''}" /></td>
+                  <td><input data-seg-field="fatigue_score" aria-label="Fatigue du segment ${idx+1}" type="number" step="0.1" min="0" max="100" value="${s.fatigue_score ?? ''}" /></td>
+                  <td><input data-seg-field="night_factor_applied" aria-label="Facteur de nuit du segment ${idx+1}" type="number" step="0.01" min="0" value="${s.night_factor_applied ?? ''}" /></td>
+                  <td><input data-seg-field="notes" aria-label="Notes du segment ${idx+1}" type="text" value="${esc(s.notes || '')}" style="min-width:120px" /></td>
                   <td class="strategy-no-print"><span class="strategy-muted" data-seg-status="${s.id}"></span></td>
                 </tr>`;
               }).join('')}
@@ -471,14 +490,14 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 const n = (state.nutrition || []).find(x => Number(x.segment_id) === Number(s.id)) || {};
                 return `<tr data-nut-row="${s.id}" data-nut-id="${n.id || ''}">
                   <td>${esc(s.name || `Segment ${s.id}`)}</td>
-                  <td><input data-nut-field="duree_estimee_min" type="number" step="1" value="${n.duree_estimee_min ?? (s.duree_totale_min != null ? Math.round(Number(s.duree_totale_min)) : '')}" /></td>
-                  <td><input data-nut-field="eau_ml" type="number" step="10" value="${n.eau_ml ?? ''}" /></td>
-                  <td><input data-nut-field="glucides_g" type="number" step="1" value="${n.glucides_g ?? ''}" /></td>
-                  <td><input data-nut-field="sodium_mg" type="number" step="10" value="${n.sodium_mg ?? ''}" /></td>
-                  <td><input data-nut-field="target_water_ml_per_h" type="number" step="10" value="${n.target_water_ml_per_h ?? ''}" /></td>
-                  <td><input data-nut-field="target_carbs_g_per_h" type="number" step="1" value="${n.target_carbs_g_per_h ?? ''}" /></td>
-                  <td><input data-nut-field="target_sodium_mg_per_h" type="number" step="10" value="${n.target_sodium_mg_per_h ?? ''}" /></td>
-                  <td><input data-nut-field="produits_recommandes" type="text" value="${esc(n.produits_recommandes || n.quantites_emporter || '')}" style="min-width:160px" /></td>
+                  <td><input data-nut-field="duree_estimee_min" aria-label="Duree estimee segment en minutes ${s.id}" type="number" step="1" value="${n.duree_estimee_min ?? (s.duree_totale_min != null ? Math.round(Number(s.duree_totale_min)) : '')}" /></td>
+                  <td><input data-nut-field="eau_ml" aria-label="Eau prevue segment en millilitres ${s.id}" type="number" step="10" value="${n.eau_ml ?? ''}" /></td>
+                  <td><input data-nut-field="glucides_g" aria-label="Glucides prevus segment en grammes ${s.id}" type="number" step="1" value="${n.glucides_g ?? ''}" /></td>
+                  <td><input data-nut-field="sodium_mg" aria-label="Sodium prevu segment en milligrammes ${s.id}" type="number" step="10" value="${n.sodium_mg ?? ''}" /></td>
+                  <td><input data-nut-field="target_water_ml_per_h" aria-label="Eau visee par heure en millilitres ${s.id}" type="number" step="10" value="${n.target_water_ml_per_h ?? ''}" /></td>
+                  <td><input data-nut-field="target_carbs_g_per_h" aria-label="Glucides vises par heure en grammes ${s.id}" type="number" step="1" value="${n.target_carbs_g_per_h ?? ''}" /></td>
+                  <td><input data-nut-field="target_sodium_mg_per_h" aria-label="Sodium vise par heure en milligrammes ${s.id}" type="number" step="10" value="${n.target_sodium_mg_per_h ?? ''}" /></td>
+                  <td><input data-nut-field="produits_recommandes" aria-label="Produits recommandes pour le segment ${s.id}" type="text" value="${esc(n.produits_recommandes || n.quantites_emporter || '')}" style="min-width:160px" /></td>
                   <td class="strategy-no-print"><button type="button" class="btn btn-secondary btn-sm" data-nut-save="${s.id}">Enregistrer</button></td>
                 </tr>`;
               }).join('')}
@@ -547,9 +566,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 <div class="param-row" style="display:grid;grid-template-columns:minmax(0,1.4fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9">
                   <div style="font-size:12px;color:inherit;opacity:.9;min-width:0">${esc(row.label)}</div>
                   <div class="param-row-controls" style="display:inline-flex;align-items:center;gap:6px;justify-self:end;max-width:100%;min-width:0;flex-wrap:nowrap">
-                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="-${row.step}" style="min-width:32px;padding:4px 6px;flex:0 0 auto">−</button>
-                    <input type="number" step="${row.step}" min="${row.min}" max="${row.max}" value="${esc(String(numVal(val)))}" data-param-input="${esc(scope)}" data-param-key="${esc(row.key)}" style="width:72px;min-width:0;max-width:100%;padding:6px 4px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:right;flex:1 1 72px" />
-                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" data-param-delta="${row.step}" style="min-width:32px;padding:4px 6px;flex:0 0 auto">+</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" aria-label="${esc(row.label)} ${esc(scope)}" data-param-delta="-${row.step}" style="min-width:32px;padding:4px 6px;flex:0 0 auto">−</button>
+                    <input type="number" step="${row.step}" min="${row.min}" max="${row.max}" value="${esc(String(numVal(val)))}" data-param-input="${esc(scope)}" data-param-key="${esc(row.key)}" aria-label="${esc(row.label)} ${esc(scope)}" style="width:72px;min-width:0;max-width:100%;padding:6px 4px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:right;flex:1 1 72px" />
+                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" aria-label="${esc(row.label)} ${esc(scope)}" data-param-delta="${row.step}" style="min-width:32px;padding:4px 6px;flex:0 0 auto">+</button>
                   </div>
                 </div>`;
 
@@ -630,14 +649,14 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                           };
                           return products.map(p => `
                             <div style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#fff">
-                              <input type="checkbox" data-nut-product-id="${esc(p.id)}" ${selectedIds.has(Number(p.id)) ? 'checked' : ''} style="margin-top:3px">
+                              <input type="checkbox" data-nut-product-id="${esc(p.id)}" aria-label="Utiliser ${esc(p.nom || ('Produit #' + p.id))} dans les estimations" ${selectedIds.has(Number(p.id)) ? 'checked' : ''} style="margin-top:3px">
                               <div style="flex:1;min-width:0">
                                 <div style="font-weight:600;color:#0f172a">${esc(p.nom || ('Produit #' + p.id))}</div>
                                 ${fmtProd(p)}
                               </div>
                               <div style="display:flex;gap:4px;flex-wrap:wrap">
-                                <button type="button" class="btn btn-secondary btn-sm" data-nut-product-edit="${esc(p.id)}">✎</button>
-                                <button type="button" class="btn btn-danger btn-sm" data-nut-product-delete="${esc(p.id)}">×</button>
+                                <button type="button" class="btn btn-secondary btn-sm" data-nut-product-edit="${esc(p.id)}" aria-label="Modifier ${esc(p.nom || ('Produit #' + p.id))}">✎</button>
+                                <button type="button" class="btn btn-danger btn-sm" data-nut-product-delete="${esc(p.id)}" aria-label="Supprimer ${esc(p.nom || ('Produit #' + p.id))}">×</button>
                               </div>
                             </div>`).join('');
                         })()}
@@ -677,6 +696,24 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         </div>
       </div>
     `;
+    const sectionGroups = new Map();
+    root.querySelectorAll('[data-course-section]').forEach((section) => {
+      const key = section.getAttribute('data-course-section');
+      if (!sectionGroups.has(key)) sectionGroups.set(key, []);
+      sectionGroups.get(key).push(section);
+    });
+    const printRoot = root.querySelector('.strategy-print-root');
+    for (const key of ['roadbook', 'strategie', 'nutrition', 'params']) {
+      const sections = sectionGroups.get(key) || [];
+      if (!sections.length || !printRoot) continue;
+      const panel = document.createElement('div');
+      panel.id = `course-panel-${key}`;
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', `course-tab-${key}`);
+      panel.setAttribute('tabindex', '0');
+      sections.forEach(section => panel.appendChild(section));
+      printRoot.appendChild(panel);
+    }
     bind();
   }
 
@@ -690,9 +727,26 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         state.activeTab = next;
         render();
       });
+      btn.addEventListener('keydown', (event) => {
+        const tabs = Array.from(root.querySelectorAll('[data-course-tab]'));
+        const index = tabs.indexOf(btn);
+        let nextIndex = index;
+        if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+        else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        const next = tabs[nextIndex];
+        state.activeTab = next.getAttribute('data-course-tab');
+        render();
+        root.querySelector(`#course-tab-${state.activeTab}`)?.focus();
+      });
     });
-    root.querySelectorAll('[data-course-section]').forEach(el => {
-      el.style.display = (el.getAttribute('data-course-section') === tab) ? '' : 'none';
+    root.querySelectorAll('[role="tabpanel"]').forEach(el => {
+      const active = el.id === `course-panel-${tab}`;
+      el.hidden = !active;
+      el.setAttribute('aria-hidden', String(!active));
     });
     const isParams = tab === 'params';
     root.querySelectorAll('[data-course-main]').forEach(el => { el.style.display = isParams ? 'none' : ''; });
@@ -749,6 +803,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     });
 
     const cpMsg = () => root.querySelector('[data-cp-editor-msg]');
+    const cpRows = () => Array.from(root.querySelectorAll('[data-cp-row]'));
     const readCpRow = (row) => {
       const get = (name) => row.querySelector(`[data-cp-field="${name}"]`);
       const val = (name) => { const el = get(name); return el ? el.value : ''; };
@@ -765,6 +820,20 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         barrier_time_min_from_start: (() => { const el = get('barrier_time_min_from_start'); const off = get('barrier_day_offset'); return el ? barrierClockToMinFromStart(el.value, state.roadbook.date_heure_depart, off ? off.value : 0) : null; })(),
         notes: val('notes') || null,
       };
+    };
+    const validateBarrierInputs = (rows) => {
+      const invalid = rows.map(row => row.querySelector('[data-cp-field="barrier_time_min_from_start"]'))
+        .filter(input => input && input.value.trim() && hhmmToMin(input.value) === null);
+      rows.forEach(row => {
+        const input = row.querySelector('[data-cp-field="barrier_time_min_from_start"]');
+        if (input) input.setAttribute('aria-invalid', String(invalid.includes(input)));
+      });
+      if (invalid.length) {
+        if (cpMsg()) cpMsg().textContent = 'Barrière invalide : saisis une durée au format HH:MM (ex. 24:30). Aucun checkpoint n’a été enregistré.';
+        invalid[0].focus();
+        return false;
+      }
+      return true;
     };
 
     root.querySelector('[data-cp-add-row]')?.addEventListener('click', async () => {
@@ -797,9 +866,10 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     // Save all checkpoints (manual save, no auto-save on field change)
     root.querySelector('[data-cp-save-all]')?.addEventListener('click', async () => {
       const btn = root.querySelector('[data-cp-save-all]');
+      const rows = Array.from(cpTbody?.querySelectorAll('tr[data-cp-row]') || []);
+      if (!validateBarrierInputs(rows)) return;
       if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement...'; }
       try {
-        const rows = Array.from(cpTbody?.querySelectorAll('tr[data-cp-row]') || []);
         const full = rows.map((row, i) => {
           const id = Number(row.getAttribute('data-cp-row'));
           const base = (state.checkpoints || []).find(c => Number(c.id) === id) || {};
@@ -877,6 +947,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       };
       const rowIdsInOrder = () => Array.from(cpTbody.querySelectorAll('tr[data-cp-row]')).map(tr => Number(tr.getAttribute('data-cp-row'))).filter(Boolean);
       const persistCheckpointOrder = async (orderedIds) => {
+        if (!validateBarrierInputs(cpRows())) return;
         if (cpMsg()) cpMsg().textContent = "Enregistrement de l'ordre...";
         try {
           const rowsById = new Map();
@@ -930,6 +1001,30 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           await load(Boolean(state.comparison), true);
         }
       };
+
+      const updateKeyboardOrderControls = () => {
+        cpRows().forEach((row, index, rows) => {
+          const up = row.querySelector('[data-cp-move-up]');
+          const down = row.querySelector('[data-cp-move-down]');
+          if (up) { up.disabled = index === 0; up.setAttribute('aria-label', `Monter checkpoint ${index + 1}`); }
+          if (down) { down.disabled = index === rows.length - 1; down.setAttribute('aria-label', `Descendre checkpoint ${index + 1}`); }
+          const idxCell = row.querySelector('.cp-idx');
+          if (idxCell) idxCell.textContent = String(index + 1);
+        });
+      };
+      root.querySelectorAll('[data-cp-move-up], [data-cp-move-down]').forEach(button => {
+        button.addEventListener('click', () => {
+          const row = button.closest('tr[data-cp-row]');
+          if (!row) return;
+          const target = button.hasAttribute('data-cp-move-up') ? row.previousElementSibling : row.nextElementSibling;
+          if (!target) return;
+          if (button.hasAttribute('data-cp-move-up')) cpTbody.insertBefore(row, target);
+          else cpTbody.insertBefore(target, row);
+          updateKeyboardOrderControls();
+          if (cpMsg()) cpMsg().textContent = 'Ordre modifié (non enregistré). Clique sur Enregistrer.';
+        });
+      });
+      updateKeyboardOrderControls();
 
       cpTbody.querySelectorAll('[data-cp-drag]').forEach((handle) => {
         handle.addEventListener('pointerdown', (e) => {
@@ -1298,7 +1393,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     });
 
     // Checkpoints: realtime km_cumule <-> km_depuis_precedent + focus after add
-    const cpRows = () => Array.from(root.querySelectorAll('[data-cp-row]'));
     const cpNum = (row, name) => {
       const el = row?.querySelector(`[data-cp-field="${name}"]`);
       if (!el || el.value === '') return null;

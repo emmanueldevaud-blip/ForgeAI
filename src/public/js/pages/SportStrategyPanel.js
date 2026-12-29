@@ -406,11 +406,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           </div>
           <div style="overflow:auto;margin-top:10px">
           <table class="strategy-table strategy-editor">
-            <thead><tr><th class="strategy-no-print" style="width:34px"></th><th>#</th><th>Nom</th><th>Km cum.</th><th>Km seg.</th><th>D+ seg.</th><th>D- seg.</th><th>Ravito</th><th>Arrêt (min)</th><th>Barrière (hh:mm)</th><th class="strategy-no-print">Actions</th></tr></thead>
+            <thead><tr><th class="strategy-no-print" style="width:72px"></th><th>#</th><th>Nom</th><th>Km cum.</th><th>Km seg.</th><th>D+ seg.</th><th>D- seg.</th><th>Ravito</th><th>Arrêt (min)</th><th>Barrière (hh:mm)</th><th class="strategy-no-print">Actions</th></tr></thead>
             <tbody id="cp-tbody">
               ${state.checkpoints.map((cp, idx) => `
                 <tr data-cp-row="${cp.id}" data-cp-id="${cp.id}">
-                  <td class="strategy-no-print" style="width:56px;text-align:center"><span class="cp-drag-handle" data-cp-drag="${cp.id}" aria-hidden="true" title="Glisser pour réordonner" style="cursor:grab;user-select:none;display:inline-block;padding:2px 4px;font-size:16px;line-height:1;color:#64748b;touch-action:none">☰</span><button type="button" class="btn btn-link btn-sm" data-cp-move-up aria-label="Monter checkpoint ${idx+1}">&#8593;</button><button type="button" class="btn btn-link btn-sm" data-cp-move-down aria-label="Descendre checkpoint ${idx+1}">&#8595;</button></td>
+                  <td class="strategy-no-print" style="width:72px;text-align:center;white-space:nowrap"><button type="button" class="btn btn-link btn-sm" data-cp-move-up aria-label="Monter checkpoint ${idx+1}">&#8593;</button><button type="button" class="btn btn-link btn-sm" data-cp-move-down aria-label="Descendre checkpoint ${idx+1}">&#8595;</button></td>
                   <td class="cp-idx">${idx+1}</td>
                   <td><input data-cp-field="nom" aria-label="Nom du checkpoint ${idx+1}" type="text" value="${esc(cp.nom || '')}" style="min-width:140px" /></td>
                   <td><input data-cp-field="km_cumule" aria-label="Km cumules au checkpoint ${idx+1}" type="number" step="0.01" value="${cp.km_cumule ?? ''}" /></td>

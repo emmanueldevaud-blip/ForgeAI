@@ -303,16 +303,17 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
         <div class="card" data-course-section="roadbook" style="margin-bottom:16px"><div class="card-body">
           <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-            <div><div class="sport-eyebrow">Checkpoints (éditeur)</div><div class="strategy-muted">Modifie les valeurs : l’enregistrement et le recalcul se font automatiquement.</div></div>
+            <div><div class="sport-eyebrow">Checkpoints (éditeur)</div><div class="strategy-muted">Modifie les valeurs : l'enregistrement et le recalcul se font automatiquement. Glisse-dépose les lignes (☰) pour réordonner.</div></div>
             <button type="button" class="btn btn-secondary btn-sm strategy-no-print" data-cp-add-row>+ Ajouter checkpoint</button>
           </div>
           <div style="overflow:auto;margin-top:10px">
           <table class="strategy-table strategy-editor">
-            <thead><tr><th>#</th><th>Nom</th><th>Km cum.</th><th>Km seg.</th><th>D+ seg.</th><th>D- seg.</th><th>Ravito</th><th>Arrêt (min)</th><th>Barrière (min)</th><th>Notes</th><th class="strategy-no-print">Actions</th></tr></thead>
-            <tbody>
+            <thead><tr><th class="strategy-no-print" style="width:34px"></th><th>#</th><th>Nom</th><th>Km cum.</th><th>Km seg.</th><th>D+ seg.</th><th>D- seg.</th><th>Ravito</th><th>Arrêt (min)</th><th>Barrière (min)</th><th>Notes</th><th class="strategy-no-print">Actions</th></tr></thead>
+            <tbody id="cp-tbody">
               ${state.checkpoints.map((cp, idx) => `
-                <tr data-cp-row="${cp.id}">
-                  <td>${idx+1}</td>
+                <tr data-cp-row="${cp.id}" data-cp-id="${cp.id}">
+                  <td class="strategy-no-print" style="width:34px;text-align:center"><span class="cp-drag-handle" data-cp-drag="${cp.id}" title="Glisser pour réordonner" style="cursor:grab;user-select:none;display:inline-block;padding:2px 6px;font-size:16px;line-height:1;color:#64748b;touch-action:none">☰</span></td>
+                  <td class="cp-idx">${idx+1}</td>
                   <td><input data-cp-field="nom" type="text" value="${esc(cp.nom || '')}" style="min-width:140px" /></td>
                   <td><input data-cp-field="km_cumule" type="number" step="0.01" value="${cp.km_cumule ?? ''}" /></td>
                   <td><input data-cp-field="km_depuis_precedent" type="number" step="0.01" value="${cp.km_depuis_precedent ?? ''}" /></td>
@@ -742,6 +743,122 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       });
     });
 
+
+    // Drag-and-drop reorder for checkpoint rows (pointer events, works mouse + touch)
+    const cpTbody = root.querySelector('#cp-tbody');
+    if (cpTbody) {
+      let dragRow = null;
+      let dragStartY = 0;
+      let dragMoved = false;
+      const clearDragStyles = () => {
+        cpTbody.querySelectorAll('tr[data-cp-row]').forEach(tr => { tr.style.opacity = ''; tr.style.borderTop = ''; tr.style.borderBottom = ''; });
+      };
+      const rowIdsInOrder = () => Array.from(cpTbody.querySelectorAll('tr[data-cp-row]')).map(tr => Number(tr.getAttribute('data-cp-row'))).filter(Boolean);
+      const persistCheckpointOrder = async (orderedIds) => {
+        if (cpMsg()) cpMsg().textContent = "Enregistrement de l'ordre...";
+        try {
+          const rowsById = new Map();
+          cpTbody.querySelectorAll('tr[data-cp-row]').forEach(r => rowsById.set(Number(r.getAttribute('data-cp-row')), r));
+          const full = orderedIds.map((id, i) => {
+            const row = rowsById.get(id);
+            const base = (state.checkpoints || []).find(c => Number(c.id) === Number(id)) || {};
+            const fromRow = row ? readCpRow(row) : {};
+            return {
+              nom: fromRow.nom || base.nom || CP ,
+              km_cumule: fromRow.km_cumule ?? base.km_cumule ?? null,
+              km_depuis_precedent: fromRow.km_depuis_precedent ?? base.km_depuis_precedent ?? null,
+              dplus_depuis_precedent: fromRow.dplus_depuis_precedent ?? base.dplus_depuis_precedent ?? null,
+              dminus_depuis_precedent: fromRow.dminus_depuis_precedent ?? base.dminus_depuis_precedent ?? null,
+              has_ravitaillement: !!fromRow.has_ravitaillement,
+              assistance_personnelle_autorisee: !!base.assistance_personnelle_autorisee,
+              recuperer_sac_possible: !!base.recuperer_sac_possible,
+              temps_arret_prevu_min: fromRow.temps_arret_prevu_min ?? null,
+              stop_duration_min: fromRow.stop_duration_min ?? fromRow.temps_arret_prevu_min ?? null,
+              barrier_time_min_from_start: fromRow.barrier_time_min_from_start ?? null,
+              barrier_time_at: base.barrier_time_at ?? null,
+              ord_idx: i,
+              notes: fromRow.notes ?? base.notes ?? null,
+            };
+          });
+          // Recompute km_depuis_precedent from km_cumule in the new visual order.
+          for (let i = 0; i < full.length; i++) {
+            const prevKm = i === 0 ? 0 : (Number(full[i - 1].km_cumule) || 0);
+            if (full[i].km_cumule != null && full[i].km_cumule !== '') {
+              full[i].km_depuis_precedent = Math.max(0, Math.round((Number(full[i].km_cumule) - prevKm) * 100) / 100);
+            }
+          }
+          await createCheckpoint(roadbook.id, full);
+          if (cpMsg()) cpMsg().textContent = 'Ordre des checkpoints mis a jour.';
+          await load(Boolean(state.comparison));
+          scheduleRecalc(800);
+        } catch (e) {
+          if (cpMsg()) cpMsg().textContent = `Erreur reordonnancement: ${e?.data?.detail || e?.message || 'inconnue'}`;
+          await load(Boolean(state.comparison));
+        }
+      };
+
+      cpTbody.querySelectorAll('[data-cp-drag]').forEach((handle) => {
+        handle.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          const row = handle.closest('tr[data-cp-row]');
+          if (!row) return;
+          dragRow = row;
+          dragStartY = e.clientY;
+          dragMoved = false;
+          row.style.opacity = '0.5';
+          try { handle.setPointerCapture(e.pointerId); } catch {}
+          e.preventDefault();
+        });
+        handle.addEventListener('pointermove', (e) => {
+          if (!dragRow) return;
+          const dy = Math.abs(e.clientY - dragStartY);
+          if (dy > 6) dragMoved = true;
+          if (!dragMoved) return;
+          const rows = Array.from(cpTbody.querySelectorAll('tr[data-cp-row]')).filter(r => r !== dragRow);
+          clearDragStyles();
+          dragRow.style.opacity = '0.5';
+          let placed = false;
+          for (const r of rows) {
+            const rect = r.getBoundingClientRect();
+            const mid = rect.top + rect.height / 2;
+            if (e.clientY < mid) {
+              r.style.borderTop = '2px solid #2563eb';
+              cpTbody.insertBefore(dragRow, r);
+              placed = true;
+              break;
+            }
+          }
+          if (!placed && rows.length) {
+            const last = rows[rows.length - 1];
+            last.style.borderBottom = '2px solid #2563eb';
+            cpTbody.appendChild(dragRow);
+          }
+          Array.from(cpTbody.querySelectorAll('tr[data-cp-row]')).forEach((tr, i) => {
+            const idxCell = tr.querySelector('.cp-idx');
+            if (idxCell) idxCell.textContent = String(i + 1);
+          });
+        });
+        const endDrag = async (e) => {
+          if (!dragRow) return;
+          const row = dragRow;
+          dragRow = null;
+          clearDragStyles();
+          row.style.opacity = '';
+          try { handle.releasePointerCapture(e.pointerId); } catch {}
+          if (!dragMoved) return;
+          const ids = rowIdsInOrder();
+          const before = (state.checkpoints || []).map(c => Number(c.id));
+          const changed = ids.length === before.length && ids.some((v, i) => v !== before[i]);
+          if (changed) await persistCheckpointOrder(ids);
+        };
+        handle.addEventListener('pointerup', endDrag);
+        handle.addEventListener('pointercancel', (e) => {
+          dragRow = null;
+          clearDragStyles();
+          try { handle.releasePointerCapture(e.pointerId); } catch {}
+        });
+      });
+    }
     const segMsg = () => root.querySelector('[data-seg-editor-msg]');
     const readSegRow = (row) => {
       const get = (name) => row.querySelector(`[data-seg-field="${name}"]`);

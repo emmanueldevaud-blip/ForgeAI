@@ -59,7 +59,8 @@ function fmtDateTime(v) {
   if (!v) return '-';
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return String(v);
-  return d.toLocaleString('fr-FR', { timeZone: 'UTC', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) + ' UTC';
+  // Wall-clock display (stored as race-local value)
+  return d.toLocaleString('fr-FR', { timeZone: 'UTC', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
 }
 function fmtDate(v) {
   if (!v) return '-';

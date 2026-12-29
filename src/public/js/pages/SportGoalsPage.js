@@ -788,10 +788,16 @@ export class SportGoalsPage {
     const depRaw = linkedRoadbook?.date_heure_depart || '';
     let depVal = '';
     if (depRaw) {
-      const d = new Date(depRaw);
-      if (!Number.isNaN(d.getTime())) {
-        const pad = (n) => String(n).padStart(2,'0');
-        depVal = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      // Wall-clock: keep stored hour as-is (no browser timezone conversion).
+      const m = String(depRaw).match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+      if (m) {
+        depVal = `${m[1]}T${m[2]}`;
+      } else {
+        const d = new Date(depRaw);
+        if (!Number.isNaN(d.getTime())) {
+          const pad = (n) => String(n).padStart(2,'0');
+          depVal = `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+        }
       }
     } else if (dateVal) {
       // Fallback: keep existing target date visible/editable in the single datetime field.
@@ -901,7 +907,9 @@ export class SportGoalsPage {
         const linkedRoadbook = (this.roadbooks || []).find(r => Number(r.goal_id) === Number((savedGoal || goal || {}).id));
         if (linkedRoadbook) {
           try {
-            await updateRoadbookApi(linkedRoadbook.id, { date_heure_depart: depVal ? new Date(depVal).toISOString() : null });
+            // Send wall-clock time without browser timezone conversion.
+            const depIso = depVal ? (depVal.length === 16 ? `${depVal}:00` : depVal) : null;
+            await updateRoadbookApi(linkedRoadbook.id, { date_heure_depart: depIso });
           } catch (e) {
             console.warn('Mise a jour heure depart roadbook echouee', e);
           }

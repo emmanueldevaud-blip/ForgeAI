@@ -37,23 +37,34 @@ export class SportGoalsPage {
     this.error = null;
     this.message = null;
     this.saving = false;
+    this.loading = false;
+    this._loaded = false;
   }
 
   async initialize() {
     this.error = null;
+    this.loading = true;
     try {
-      const [goals, season, roadbooks] = await Promise.all([
+      // Load goals + season first (main content), roadbooks in background.
+      const [goals, season] = await Promise.all([
         listSportGoals(),
         getSportSeason(this.year),
-        listRoadbooks(),
       ]);
       this.goals = Array.isArray(goals) ? goals : [];
       this.season = season || null;
-      this.roadbooks = Array.isArray(roadbooks) ? roadbooks : [];
+      this._loaded = true;
+      this.loading = false;
+      if (this.element) this._renderContent();
+      // Roadbooks can arrive after first paint.
+      listRoadbooks().then((roadbooks) => {
+        this.roadbooks = Array.isArray(roadbooks) ? roadbooks : [];
+        if (this.element) this._renderContent();
+      }).catch((e) => console.warn('Roadbooks load failed:', e));
     } catch (error) {
       console.error('Erreur chargement objectifs/roadbooks:', error);
       this.error = error;
       this.goals = []; this.season = null; this.roadbooks = [];
+      this.loading = false;
     }
   }
 
@@ -66,6 +77,17 @@ export class SportGoalsPage {
 
   _renderContent() {
     if (!this.element) return;
+    if (this.loading && !this._loaded) {
+      this.element.innerHTML = `
+        <div class="page-header sport-dashboard-header">
+          <div class="page-header-left">
+            <span class="sport-kicker">FORGEAI SPORT · MES COURSES</span>
+            <h1>Mes courses</h1>
+          </div>
+        </div>
+        <div class="card sport-card"><div class="card-body"><p class="strategy-muted" style="margin:0">Chargement des courses…</p></div></div>`;
+      return;
+    }
     const season = this.season || {};
     const seasonGoals = Array.isArray(season.goals) ? season.goals : [];
     const allGoals = Array.isArray(this.goals) ? this.goals : [];

@@ -43,7 +43,7 @@ import { createSportDashboardPage } from './pages/SportDashboardPage.js?v=5';
 import { createSportActivitiesPage } from './pages/SportActivitiesPage.js?v=4';
 import { createSportGarminPage } from './pages/SportGarminPage.js?v=5';
 import { createSportHealthPage } from './pages/SportHealthPage.js?v=2';
-import { createSportGoalsPage } from './pages/SportGoalsPage.js?v=20';
+import { createSportGoalsPage } from './pages/SportGoalsPage.js?v=21';
 import { createSportTrainingPlanPage } from './pages/SportTrainingPlanPage.js?v=1';
 import { createAgendaPage } from './pages/AgendaPage.js?v=78';
 import { createAgendaSettingsPage } from './pages/AgendaSettingsPage.js?v=5';
@@ -784,7 +784,6 @@ async function ensureSportGoalsPage() {
   if (!sportGoalsPage) {
     sportGoalsPage = createSportGoalsPage(router);
   }
-  await sportGoalsPage.initialize();
   return sportGoalsPage;
 }
 
@@ -1097,6 +1096,13 @@ async function showSportGoalsPage(route) {
   try {
     const page = await ensureSportGoalsPage();
     appShell.showContent(page.render());
+    void page.initialize().then(() => {
+      if (router.getCurrentRoute()?.path !== '/sport/goals') return;
+      page._renderContent();
+    }).catch((error) => {
+      console.error('Erreur chargement Objectifs Sport:', error);
+      if (router.getCurrentRoute()?.path === '/sport/goals') page._renderContent();
+    });
   } catch (error) {
     console.error('Erreur affichage Objectifs Sport:', error);
     appShell.showError(error);

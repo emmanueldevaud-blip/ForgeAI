@@ -780,11 +780,20 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               notes: fromRow.notes ?? base.notes ?? null,
             };
           });
-          // Recompute km_depuis_precedent from km_cumule in the new visual order.
+          // Recompute km_cumule from km_depuis_precedent in the new visual order (preserve segment distances).
+          let cum = 0;
           for (let i = 0; i < full.length; i++) {
-            const prevKm = i === 0 ? 0 : (Number(full[i - 1].km_cumule) || 0);
-            if (full[i].km_cumule != null && full[i].km_cumule !== '') {
-              full[i].km_depuis_precedent = Math.max(0, Math.round((Number(full[i].km_cumule) - prevKm) * 100) / 100);
+            const segRaw = full[i].km_depuis_precedent;
+            const seg = (segRaw === null || segRaw === undefined || segRaw === '') ? null : Number(segRaw);
+            if (seg !== null && Number.isFinite(seg)) {
+              cum = (i === 0) ? seg : (cum + seg);
+              full[i].km_cumule = Math.round(cum * 100) / 100;
+              full[i].km_depuis_precedent = Math.round(seg * 100) / 100;
+            } else if (full[i].km_cumule != null && full[i].km_cumule !== '' && Number.isFinite(Number(full[i].km_cumule))) {
+              const prevCum = i === 0 ? 0 : cum;
+              cum = Number(full[i].km_cumule);
+              full[i].km_depuis_precedent = Math.max(0, Math.round((cum - prevCum) * 100) / 100);
+              full[i].km_cumule = Math.round(cum * 100) / 100;
             }
           }
           await createCheckpoint(roadbook.id, full);

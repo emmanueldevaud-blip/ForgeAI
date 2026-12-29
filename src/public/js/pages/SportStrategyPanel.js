@@ -120,8 +120,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
   modal.addEventListener('keydown', (e) => { if (e.key === 'Escape') modal.remove(); });
   const root = modal.querySelector('#strategy-panel-root');
 
-  async function load(compare = false) {
-    state.loading = true; state.error = null; render();
+  async function load(compare = false, silent = false) {
+    if (!silent) { state.loading = true; state.error = null; render(); }
+    else { state.error = null; }
     try {
       const [cps, segs, strs, nutrs, cmp] = await Promise.all([
         listCheckpoints(roadbook.id),
@@ -572,7 +573,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         state.comparison = await recalculateRoadbook(roadbook.id, { persist: true });
         state.selectedScenario = state.comparison?.selected_scenario || state.selectedScenario;
         state.segmentMsg = 'Recalcul automatique terminé.';
-        await load(true);
+        await load(true, true);
         if (onChanged) await onChanged();
       } catch (e) {
         state.error = e?.data?.detail || e?.message || 'Erreur de recalcul';
@@ -597,7 +598,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           btn.disabled = true;
           await selectStrategy(roadbook.id, strat.id, scenarioType);
           state.selectedScenario = scenarioType;
-          await load(true);
+          await load(true, true);
           if (onChanged) await onChanged();
         } catch (e) {
           state.error = e?.data?.detail || e?.message || 'Erreur de sélection';
@@ -797,12 +798,15 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             }
           }
           await createCheckpoint(roadbook.id, full);
+          // Single silent refresh + recalc (avoid multiple reload flashes)
+          try {
+            state.comparison = await recalculateRoadbook(roadbook.id, { persist: true });
+          } catch (_) { /* recalc error shown on next load */ }
+          await load(true, true);
           if (cpMsg()) cpMsg().textContent = 'Ordre des checkpoints mis a jour.';
-          await load(Boolean(state.comparison));
-          scheduleRecalc(800);
         } catch (e) {
           if (cpMsg()) cpMsg().textContent = `Erreur reordonnancement: ${e?.data?.detail || e?.message || 'inconnue'}`;
-          await load(Boolean(state.comparison));
+          await load(Boolean(state.comparison), true);
         }
       };
 

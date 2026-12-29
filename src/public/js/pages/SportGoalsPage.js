@@ -802,11 +802,11 @@ export class SportGoalsPage {
     const priority = g.priority || '';
     return `
       <form id="goal-modal-form" data-goal-modal-form">
+        <input type="hidden" name="goal_type" value="${esc(g.goal_type || 'race')}">
         <div style="margin-bottom:14px">
           <div class="sport-eyebrow" style="margin-bottom:8px">Informations générales</div>
           <div class="form-row">
-            <label><span>Nom</span><input class="form-control" name="name" maxlength="200" required value="${esc(g.name || '')}"></label>
-            <label><span>Type</span><select class="form-control" name="goal_type">${GOAL_TYPES.map(type => `<option value="${type.value}" ${sel(g.goal_type || 'race', type.value)}>${type.label}</option>`).join('')}</select></label>
+            <label><span>Saison</span><select class="form-control" name="season_year">${this._seasonList().map(y => `<option value="${y}" ${Number((goal && goal.season_year) || this.year) === y ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
             <label><span>Priorité</span><select class="form-control" name="priority">
               <option value="A" ${sel(priority, 'A')}>A (objectif principal)</option>
               <option value="B" ${sel(priority, 'B')}>B</option>
@@ -820,7 +820,7 @@ export class SportGoalsPage {
         <div style="margin-bottom:14px">
           <div class="sport-eyebrow" style="margin-bottom:8px">Course</div>
           <div class="form-row">
-            <label><span>Saison</span><select class="form-control" name="season_year">${this._seasonList().map(y => `<option value="${y}" ${Number((goal && goal.season_year) || this.year) === y ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+            <label><span>Nom</span><input class="form-control" name="name" maxlength="200" required value="${esc(g.name || '')}"></label>
             <label><span>Date et heure de départ</span><input class="form-control" name="roadbook_departure" type="datetime-local" value="${esc(depVal)}"></label>
             <label><span>Type course</span><select class="form-control" name="race_type">
               <option value="ultra" ${sel(g.race_type || 'ultra', 'ultra')}>Ultra-trail</option>

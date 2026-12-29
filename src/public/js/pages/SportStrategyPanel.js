@@ -57,9 +57,12 @@ function barrierInputValue(v) {
 }
 function fmtDateTime(v) {
   if (!v) return '-';
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return String(v);
-  // Wall-clock display (stored as race-local value)
+  const s = String(v);
+  // Wall-clock display: show stored value as-is (no timezone conversion).
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`;
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return s;
   return d.toLocaleString('fr-FR', { timeZone: 'UTC', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
 }
 function fmtDate(v) {

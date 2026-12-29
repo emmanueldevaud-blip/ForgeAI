@@ -109,7 +109,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         <div>
           <div class="sport-eyebrow">Fiche course</div>
           <h2 class="modal-title" style="margin-bottom:4px">${esc(roadbook.nom_course || 'Course')}</h2>
-          <p class="strategy-muted" style="margin:0">Roadbook (données de référence) · Stratégie (scénarios calculés). La stratégie utilise le roadbook associé.</p>
+          
         </div>
         <button type="button" class="modal-close" data-close="1" aria-label="Fermer">&times;</button>
       </div>
@@ -173,7 +173,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const rb = state.roadbook;
     const nutrition = cmp?.nutrition_reference;
     const tab = (state.activeTab === 'strategie' || state.activeTab === 'params') ? state.activeTab : 'roadbook';
-    const tabBtn = (key, label) => `<button type="button" class="btn ${tab===key?'btn-primary':'btn-secondary'} btn-sm" data-course-tab="${key}" style="min-width:150px">${label}</button>`;
+    const tabBtn = (key, label) => `<button type="button" class="tab-button ${tab===key?'tab-button--active':''}" data-course-tab="${key}" role="tab" aria-selected="${tab===key?'true':'false'}">${label}</button>`;
 
     root.innerHTML = `
       <style>
@@ -233,12 +233,10 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         }
       </style>
 
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px 0;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc">
-        <span class="strategy-muted" style="font-weight:600;margin-right:4px">Vue :</span>
+            <div class="buildings-tabs" style="margin:0 0 14px 0;border-radius:10px 10px 0 0;">
         ${tabBtn('roadbook','Roadbook')}
         ${tabBtn('strategie','Stratégie')}
         ${tabBtn('params','Paramètres')}
-        <span class="strategy-muted" style="margin-left:auto">1 course = 1 objectif · 1 roadbook · stratégies calculées</span>
       </div>
 
       <div class="strategy-print-root">

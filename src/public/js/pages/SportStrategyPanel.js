@@ -432,7 +432,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
         <div class="card" data-course-section="roadbook" style="margin-bottom:16px"><div class="card-body">
           <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-            <div><div class="sport-eyebrow">Segments (éditeur complet)</div><div class="strategy-muted">Métadonnées éditables: nom, terrain, mode, intensité, difficulté, altitude, fatigue/nuit (notes/facteurs), notes. Les temps/allures/cumuls sont calculés par le moteur au recalcul.</div></div>
+            <div><div class="sport-eyebrow">Segments (éditeur complet)</div></div>
           </div>
           ${state.segments.length ? `
           <div style="overflow:auto;margin-top:10px"><table class="strategy-table strategy-editor">

@@ -1,6 +1,6 @@
 import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi, listStrategies, updateStrategy, recalculateRoadbook } from '../services/sportApi.js?v=28';
 import { openModal } from '../components/Modal.js';
-import { openStrategyPanel } from './SportStrategyPanel.js?v=21';
+import { openStrategyPanel } from './SportStrategyPanel.js?v=22';
 
 const GOAL_TYPES = [
   { value: 'race', label: 'Course trail/ultra', unit: 'km' },
@@ -236,7 +236,6 @@ export class SportGoalsPage {
             <button type="button" class="btn btn-primary btn-sm" data-course-open="${g.id}">Ouvrir la course</button>
             <button type="button" class="btn btn-secondary btn-sm" data-goal-edit="${g.id}">Modifier</button>
             <button type="button" class="btn btn-secondary btn-sm" data-goal-delete="${g.id}" style="color:#b91c1c">Supprimer</button>
-            ${hasRoadbook ? `<button type="button" class="btn btn-secondary btn-sm" data-roadbook-edit="${rb.id}">Infos roadbook</button>` : ''}
           </div>
           ${!hasRoadbook ? `<div class="strategy-muted" style="margin-top:8px;font-size:12px">Aucun roadbook lié. "Ouvrir la course" proposera d'en créer un.</div>` : ''}
         </div>

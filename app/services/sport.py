@@ -12,6 +12,7 @@ from fastapi import UploadFile
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.orm import load_only, selectinload
 
 from app.services.elevation import fetch_elevations
@@ -1274,7 +1275,7 @@ class SportService:
         roadbooks = await self._apply_goal_elevation_and_sync_roadbook(goal)
         await self.db.commit()
         await self.db.refresh(goal)
-        goal.roadbooks = roadbooks
+        set_committed_value(goal, 'roadbooks', roadbooks)
         return goal
 
     async def update_goal(self, goal_id: int, data: SportGoalUpdate) -> SportGoal | None:
@@ -1288,7 +1289,7 @@ class SportService:
         roadbooks = await self._apply_goal_elevation_and_sync_roadbook(goal)
         await self.db.commit()
         await self.db.refresh(goal)
-        goal.roadbooks = roadbooks
+        set_committed_value(goal, 'roadbooks', roadbooks)
         return goal
 
     async def list_nutrition_products(self) -> list[NutritionProduct]:

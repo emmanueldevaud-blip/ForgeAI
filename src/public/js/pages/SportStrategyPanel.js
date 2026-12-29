@@ -55,6 +55,13 @@ function barrierInputValue(v) {
   const h = Math.floor(total / 60); const mm = total % 60;
   return `${String(h).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
 }
+function fmtEtaClock(v) {
+  if (!v) return null;
+  const s = String(v);
+  const m = s.match(/[T ](\d{2}:\d{2})/);
+  if (m) return m[1];
+  return null;
+}
 function fmtDateTime(v) {
   if (!v) return '-';
   const s = String(v);
@@ -405,7 +412,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             <tbody>${selected.segments.map((s)=>`<tr>
               <td>${esc(s.name||'—')}</td><td>${km(s.distance_km)}</td><td>${m(s.dplus_m)} / ${m(s.dminus_m)}</td><td>${pct(s.grade_up_pct)}</td><td>${pace(s.pace_min_per_km)}</td>
               <td>${esc(s.mode||'-')}</td><td>${minToHhmm(s.adjusted_moving_time_min)}</td><td>${minToHhmm(s.stop_min)}</td><td>${minToHhmm(s.segment_total_min)}</td>
-              <td>${minToHhmm(s.cum_time_min)}</td><td>${esc(s.eta_hhmm_from_start||'-')}</td>
+              <td>${minToHhmm(s.cum_time_min)}</td><td>${esc(fmtEtaClock(s.eta) || s.eta_hhmm_from_start || '-')}</td>
               <td>${s.barrier_margin_min == null ? '-' : `<span class="strategy-pill ${s.barrier_margin_min >= 0 ? 'ok' : 'bad'}">${s.barrier_margin_min >= 0 ? '+' : ''}${Math.round(s.barrier_margin_min)} min</span>`}</td>
               <td>${num(s.fatigue_factor,3)}x</td><td>${num(s.night_factor,2)}x</td>
             </tr>`).join('')}</tbody>

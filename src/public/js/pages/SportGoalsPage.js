@@ -229,7 +229,6 @@ export class SportGoalsPage {
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
             ${badge(hasRoadbook,'Roadbook')}
             ${badge(hasStrategy,'Stratégie')}
-            ${rb?.selected_strategy_name ? `<span style="font-size:11px;color:#475569;align-self:center">(${this._esc(rb.selected_strategy_name)})</span>` : ''}
           </div>
           ${note ? `<div class="strategy-muted" style="margin-bottom:10px">${note}</div>` : ''}
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -741,13 +740,13 @@ export class SportGoalsPage {
     return `
       <form id="goal-modal-form" data-goal-modal-form>
         <div class="form-row">
-          <label><span>Nom</span><input class="form-control" name="name" maxlength="200" placeholder="UTPMA 2027" required value="${esc(g.name || '')}"></label>
+          <label><span>Nom</span><input class="form-control" name="name" maxlength="200" required value="${esc(g.name || '')}"></label>
           <label><span>Type</span><select class="form-control" name="goal_type">${GOAL_TYPES.map(type => `<option value="${type.value}" ${sel(g.goal_type || 'race', type.value)}>${type.label}</option>`).join('')}</select></label>
-          <label><span>Priorit├®</span><select class="form-control" name="priority">
+          <label><span>Priorité</span><select class="form-control" name="priority">
             <option value="A" ${sel(priority, 'A')}>A (objectif principal)</option>
             <option value="B" ${sel(priority, 'B')}>B</option>
             <option value="C" ${sel(priority, 'C')}>C</option>
-            <option value="" ${priority ? '' : 'selected'}>Non d├®finie</option>
+            <option value="" ${priority ? '' : 'selected'}>Non définie</option>
           </select></label>
         </div>
         <div class="form-row">
@@ -761,21 +760,20 @@ export class SportGoalsPage {
           </select></label>
           <label><span>Objectif</span><select class="form-control" name="objective_kind">
             <option value="performance" ${sel(g.objective_kind || 'performance', 'performance')}>Performance</option>
-            <option value="preparation" ${sel(g.objective_kind, 'preparation')}>Pr├®paration</option>
+            <option value="preparation" ${sel(g.objective_kind, 'preparation')}>Préparation</option>
             <option value="finish" ${sel(g.objective_kind, 'finish')}>Finir / gestion</option>
           </select></label>
         </div>
         <div class="form-row">
-          <label><span>Distance (km)</span><input class="form-control" name="distance_km" type="number" min="0" step="0.1" placeholder="105" value="${g.distance_km ?? ''}"></label>
-          <label><span>D+ (m)</span><input class="form-control" name="elevation_gain_m" type="number" min="0" step="10" placeholder="5000" value="${g.elevation_gain_m ?? ''}"></label>
-          <label><span>D- (m)</span><input class="form-control" name="elevation_loss_m" type="number" min="0" step="10" placeholder="5000" value="${g.elevation_loss_m ?? ''}"></label>
-          <label><span>Latitude départ</span><input class="form-control" name="start_lat" type="number" step="0.0001" min="-90" max="90" placeholder="45.9237" value="${g.start_lat ?? ''}"></label>
-          <label><span>Longitude départ</span><input class="form-control" name="start_lon" type="number" step="0.0001" min="-180" max="180" placeholder="6.8694" value="${g.start_lon ?? ''}"></label>
+          <label><span>Distance (km)</span><input class="form-control" name="distance_km" type="number" min="0" step="0.1" value="${g.distance_km ?? ''}"></label>
+          <label><span>D+ (m)</span><input class="form-control" name="elevation_gain_m" type="number" min="0" step="10" value="${g.elevation_gain_m ?? ''}"></label>
+          <label><span>D- (m)</span><input class="form-control" name="elevation_loss_m" type="number" min="0" step="10" value="${g.elevation_loss_m ?? ''}"></label>
+          <label><span>Latitude départ</span><input class="form-control" name="start_lat" type="number" step="0.0001" min="-90" max="90" value="${g.start_lat ?? ''}"></label>
+          <label><span>Longitude départ</span><input class="form-control" name="start_lon" type="number" step="0.0001" min="-180" max="180" value="${g.start_lon ?? ''}"></label>
         </div>
         <div class="form-row">
-          <label><span>Temps cible (hh:mm, optionnel)</span><input class="form-control" name="target_time" type="text" placeholder="18:30" value="${g.target_duration_seconds ? esc(this._timeInput(g.target_duration_seconds)) : ''}"></label>
-          <label><span>Strat├®gie course / notes</span><input class="form-control" name="race_strategy" maxlength="300" placeholder="D├®part prudent, marche active en mont├®es, ravitos r├®guliers" value="${esc(meta.race_strategy || '')}"></label>
-          <label><span>Statut</span><select class="form-control" name="status">${(() => { const cur = g.status || 'active'; const opts = [...STATUSES]; if (cur && !opts.includes(cur)) opts.push(cur); return opts.map(s => `<option value="${s}" ${sel(cur, s)}>${STATUS_LABELS[s] || s}</option>`).join(''); })()}</select></label>
+          <label><span>Temps cible (hh:mm, optionnel)</span><input class="form-control" name="target_time" type="text" value="${g.target_duration_seconds ? esc(this._timeInput(g.target_duration_seconds)) : ''}"></label>
+                    <label><span>Statut</span><select class="form-control" name="status">${(() => { const cur = g.status || 'active'; const opts = [...STATUSES]; if (cur && !opts.includes(cur)) opts.push(cur); return opts.map(s => `<option value="${s}" ${sel(cur, s)}>${STATUS_LABELS[s] || s}</option>`).join(''); })()}</select></label>
         </div>
         <div class="form-actions">
           <span data-goal-modal-message role="status" style="font-size:13px;color:#b91c1c;"></span>
@@ -799,12 +797,12 @@ export class SportGoalsPage {
       try {
         if (goal) {
           await updateSportGoal(goal.id, payload);
-          this.message = `Objectif mis ├á jour (saison ${payload.season_year}). Le plan a ├®t├® r├®├®valu├® si n├®cessaire.`;
+          this.message = `Objectif mis à jour (saison ${payload.season_year}). Le plan a été réévalué si nécessaire.`;
         } else {
           await createSportGoal(payload);
-          this.message = `Objectif cr├®├® pour la saison ${payload.season_year}. Si un plan actif existe, il sera r├®├®valu├®.`;
+          this.message = `Objectif créé pour la saison ${payload.season_year}. Si un plan actif existe, il sera réévalué.`;
         }
-        // suit la saison de l'objectif : cr├®er/├®diter pour une autre saison
+        // suit la saison de l'objectif : créer/éditer pour une autre saison
         // bascule la page sur cette saison pour afficher l'objectif
         if (Number(payload.season_year) && Number(payload.season_year) !== this.year) {
           this.year = Number(payload.season_year);
@@ -812,7 +810,7 @@ export class SportGoalsPage {
         modal.close();
       } catch (error) {
         if (msgEl) msgEl.textContent = error.data?.detail || error.message || 'Erreur lors de lÔÇÖenregistrement.';
-        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = goal ? 'Enregistrer' : 'Cr├®er lÔÇÖobjectif'; }
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = goal ? 'Enregistrer' : 'Créer lÔÇÖobjectif'; }
         this.saving = false;
         return;
       }
@@ -842,7 +840,7 @@ export class SportGoalsPage {
       status: data.status || 'active',
       start_lat: data.start_lat !== '' && data.start_lat != null ? Number(data.start_lat) : null,
       start_lon: data.start_lon !== '' && data.start_lon != null ? Number(data.start_lon) : null,
-      metadata_json: { ...(goal ? (goal.metadata_json || {}) : {}), race_strategy: (data.race_strategy || '').trim() },
+      metadata_json: { ...(goal ? (goal.metadata_json || {}) : {}) },
     };
   }
 
@@ -853,8 +851,8 @@ export class SportGoalsPage {
   }
 
   _seasonList() {
-    // Saisons propos├®es : ann├®e courante +2, saison de la page, et toutes les
-    // saisons port├®es par des objectifs existants (GET /goals renvoie tout).
+    // Saisons proposées : année courante +2, saison de la page, et toutes les
+    // saisons portées par des objectifs existants (GET /goals renvoie tout).
     const nowYear = new Date().getFullYear();
     const set = new Set([nowYear, nowYear + 1, nowYear + 2, this.year]);
     for (const g of (Array.isArray(this.goals) ? this.goals : [])) {
@@ -878,21 +876,20 @@ export class SportGoalsPage {
 
   _goalCard(goal) {
     const recent = goal.recent_28d || {};
-    const badge = goal.priority ? `Priorit├® ${goal.priority}` : 'Priorit├® n/d';
+    const badge = goal.priority ? `Priorité ${goal.priority}` : 'Priorité n/d';
     const target = [goal.distance_km ? `${goal.distance_km} km` : null, goal.elevation_gain_m ? `D+ ${goal.elevation_gain_m} m` : null].filter(Boolean).join(' ┬À ') || (goal.target_value != null ? `${goal.target_value} ${goal.unit || ''}` : 'ÔÇö');
     const time = goal.target_duration_seconds ? this._fmtDuration(goal.target_duration_seconds) : null;
     const progress = goal.progress_status || 'on_track';
-    const progressLabel = {on_track:'En trajectoire', at_risk:'├Ç risque', late:'En retard', approaching:'Approche objectif'}[progress] || progress;
+    const progressLabel = {on_track:'En trajectoire', at_risk:'À risque', late:'En retard', approaching:'Approche objectif'}[progress] || progress;
     return `
       <article class="card sport-card">
         <div class="card-header"><div><span class="sport-eyebrow">${this._esc(badge)} ┬À ${this._esc(goal.race_type || goal.goal_type || 'objectif')}</span><h2>${this._esc(goal.name)}</h2></div></div>
         <div class="card-body">
-          <div class="sport-goal-row"><span>Date / ├®ch├®ance</span><strong>${goal.target_date ? this._date(goal.target_date) : 'ÔÇö'} ${goal.days_remaining != null ? `(${goal.days_remaining} j)` : ''}</strong></div>
+          <div class="sport-goal-row"><span>Date / échéance</span><strong>${goal.target_date ? this._date(goal.target_date) : 'ÔÇö'} ${goal.days_remaining != null ? `(${goal.days_remaining} j)` : ''}</strong></div>
           <div class="sport-goal-row"><span>Cible</span><strong>${this._esc(target)}${time ? ` ┬À ${time}` : ''}</strong></div>
           <div class="sport-goal-row"><span>Type d'objectif</span><strong>${this._esc(goal.objective_kind || 'ÔÇö')}</strong></div>
-          <div class="sport-goal-row"><span>R├®alis├® 28 jours</span><strong>${recent.distance_km ?? 0} km ┬À D+ ${recent.dplus_m ?? 0} m ┬À ${recent.duration_hours ?? 0} h</strong></div>
+          <div class="sport-goal-row"><span>Réalisé 28 jours</span><strong>${recent.distance_km ?? 0} km ┬À D+ ${recent.dplus_m ?? 0} m ┬À ${recent.duration_hours ?? 0} h</strong></div>
           <div class="sport-goal-row"><span>Statut progression</span><strong>${this._esc(progressLabel)}</strong></div>
-          <div class="sport-goal-row"><span>Strat├®gie / notes</span><strong>${this._esc((goal.metadata_json || {}).race_strategy || 'ÔÇö')}</strong></div>
           ${(goal.reasons || []).length ? `<div style="margin-top:8px;font-size:13px;color:#475569;">${goal.reasons.map(r => `<div>┬À ${this._esc(r)}</div>`).join('')}</div>` : ''}
           ${this._goalRoadbooksHtml(goal)}
           <div style="margin-top:10px;">

@@ -46,7 +46,7 @@ export class SportHealthPage {
 
   render() {
     this.element = document.createElement('div');
-    this.element.className = 'page-content';
+    this.element.className = 'page-content sport-page';
     this._renderContent();
     return this.element;
   }

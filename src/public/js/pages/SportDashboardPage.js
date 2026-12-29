@@ -44,7 +44,7 @@ export class SportDashboardPage {
 
   render() {
     this.element = document.createElement('div');
-    this.element.className = 'page-content sport-dashboard';
+    this.element.className = 'page-content sport-page sport-dashboard';
     this._renderContent();
     return this.element;
   }

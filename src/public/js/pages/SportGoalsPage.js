@@ -70,7 +70,7 @@ export class SportGoalsPage {
 
   render() {
     this.element = document.createElement('div');
-    this.element.className = 'page-content sport-goals';
+    this.element.className = 'page-content sport-page sport-goals';
     this._renderContent();
     return this.element;
   }
@@ -649,7 +649,6 @@ export class SportGoalsPage {
         </div>
         <div class="form-row">
           <label><span>D- totaux (m)</span><input class="form-control" name="dminus_totaux_m" type="number" min="0" step="1" placeholder="500" value="${esc(r.dminus_totaux_m != null ? String(r.dminus_totaux_m) : '')}"></label>
-          <label><span>Objectif chrono</span><input class="form-control" name="objectif_chrono" placeholder="4h30" value="${esc(targetHtml)}"></label>
         </div>
         <div class="form-row">
           <label><span>Stratégie principale</span><input class="form-control" name="strategie_principale" placeholder="prudente" value="${esc(r.strategie_principale || '')}"></label>
@@ -808,11 +807,7 @@ export class SportGoalsPage {
             <option value="road" ${sel(g.race_type, 'road')}>Route</option>
             <option value="other" ${sel(g.race_type, 'other')}>Autre</option>
           </select></label>
-          <label><span>Objectif</span><select class="form-control" name="objective_kind">
-            <option value="performance" ${sel(g.objective_kind || 'performance', 'performance')}>Performance</option>
-            <option value="preparation" ${sel(g.objective_kind, 'preparation')}>Préparation</option>
-            <option value="finish" ${sel(g.objective_kind, 'finish')}>Finir / gestion</option>
-          </select></label>
+
         </div>
         <div class="form-row">
           <label><span>Distance (km)</span><input class="form-control" name="distance_km" type="number" min="0" step="0.1" value="${g.distance_km ?? ''}"></label>
@@ -936,7 +931,6 @@ export class SportGoalsPage {
         <div class="card-body">
           <div class="sport-goal-row"><span>Date / échéance</span><strong>${goal.target_date ? this._date(goal.target_date) : 'ÔÇö'} ${goal.days_remaining != null ? `(${goal.days_remaining} j)` : ''}</strong></div>
           <div class="sport-goal-row"><span>Cible</span><strong>${this._esc(target)}${time ? ` ┬À ${time}` : ''}</strong></div>
-          <div class="sport-goal-row"><span>Type d'objectif</span><strong>${this._esc(goal.objective_kind || 'ÔÇö')}</strong></div>
           <div class="sport-goal-row"><span>Réalisé 28 jours</span><strong>${recent.distance_km ?? 0} km ┬À D+ ${recent.dplus_m ?? 0} m ┬À ${recent.duration_hours ?? 0} h</strong></div>
           <div class="sport-goal-row"><span>Statut progression</span><strong>${this._esc(progressLabel)}</strong></div>
           ${(goal.reasons || []).length ? `<div style="margin-top:8px;font-size:13px;color:#475569;">${goal.reasons.map(r => `<div>┬À ${this._esc(r)}</div>`).join('')}</div>` : ''}
@@ -975,7 +969,7 @@ export class SportGoalsPage {
         const strat = rb.selected_strategy_name ? ` · stratégie: ${this._esc(rb.selected_strategy_name)}` : (rb.strategies_count ? ` · ${rb.strategies_count} scénario(s)` : '');
         return `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0;">
           <div style="font-size:13px;"><strong>${this._esc(rb.nom_course || ('Roadbook #' + rb.id))}</strong></div>
-          <div style="font-size:12px;color:#475569;">${[when, rb.distance_totale_km != null ? `${rb.distance_totale_km} km` : null, rb.dplus_totaux_m != null ? `D+ ${rb.dplus_totaux_m} m` : null, rb.objectif_chrono ? `objectif ${this._esc(rb.objectif_chrono)}` : null].filter(Boolean).join(' · ')}${strat}${src}</div>
+          <div style="font-size:12px;color:#475569;">${[when, rb.distance_totale_km != null ? `${rb.distance_totale_km} km` : null, rb.dplus_totaux_m != null ? `D+ ${rb.dplus_totaux_m} m` : null].filter(Boolean).join(' · ')}${strat}${src}</div>
           <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" data-roadbook-strategy="${rb.id}">Ouvrir stratégie</button>
           </div>

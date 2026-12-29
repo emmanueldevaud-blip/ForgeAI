@@ -41,7 +41,7 @@ export class SportTrainingPlanPage {
 
   render() {
     this.element = document.createElement('div');
-    this.element.className = 'page-content sport-plan-page';
+    this.element.className = 'page-content sport-page sport-plan-page';
     this._render();
     return this.element;
   }

@@ -5371,7 +5371,11 @@
 }
 
 /* Sport dashboard */
-.sport-dashboard { max-width: 1440px; }
+.sport-page { width: 100%; margin: 0 auto; box-sizing: border-box; }
+@media (min-width: 900px) {
+  .sport-page { max-width: 1680px; padding-inline: 8px; }
+}
+.sport-dashboard { max-width: 1680px; }
 .sport-dashboard-header { align-items: flex-end; margin-bottom: var(--spacing-6); }
 .sport-kicker, .sport-eyebrow { display: block; color: var(--color-primary); font-size: 0.68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .sport-kicker { margin-bottom: var(--spacing-2); }
@@ -5391,7 +5395,7 @@
 .sport-trend-strip > div { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); padding: var(--spacing-3) var(--spacing-4); background: var(--color-bg-secondary); font-size: var(--font-size-sm); }
 .sport-trend-strip strong { font-size: var(--font-size-lg); }
 .sport-dashboard-grid { display: grid; gap: var(--spacing-4); margin-bottom: var(--spacing-4); }
-.sport-goals { max-width: 1720px; margin: 0 auto; width: 100%; }
+.sport-goals { max-width: 1680px; margin: 0 auto; width: 100%; }
 .sport-goals .sport-dashboard-grid { gap: 12px; margin-bottom: 12px; }
 .sport-goals .sport-card { margin-bottom: 12px !important; }
 @media (min-width: 1200px) {

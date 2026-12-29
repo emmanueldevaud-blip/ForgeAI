@@ -97,7 +97,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     checkpoints: [], segments: [], nutrition: [], strategies: [],
     comparison: null, loading: true, error: null, busy: false,
     selectedScenario: null, segmentMsg: null, nutritionMsg: null,
-    activeTab: initialTab === 'strategie' ? 'strategie' : 'roadbook',
+    activeTab: (initialTab === 'strategie' || initialTab === 'nutrition' || initialTab === 'params') ? initialTab : 'roadbook',
   };
 
   const modal = document.createElement('div');
@@ -172,7 +172,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const selected = getSelectedResult();
     const rb = state.roadbook;
     const nutrition = cmp?.nutrition_reference;
-    const tab = (state.activeTab === 'strategie' || state.activeTab === 'params') ? state.activeTab : 'roadbook';
+    const tab = (state.activeTab === 'strategie' || state.activeTab === 'nutrition' || state.activeTab === 'params') ? state.activeTab : 'roadbook';
     const tabBtn = (key, label) => `<button type="button" class="tab-button ${tab===key?'tab-button--active':''}" data-course-tab="${key}" role="tab" aria-selected="${tab===key?'true':'false'}">${label}</button>`;
 
     root.innerHTML = `
@@ -235,7 +235,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
             <div class="buildings-tabs" style="margin:0 0 14px 0;border-radius:10px 10px 0 0;">
         ${tabBtn('roadbook','Roadbook')}
-        ${tabBtn('strategie','Stratégie')}
+        ${tabBtn('strategie','Stratégie de course')}
+        ${tabBtn('nutrition','Stratégie nutritionnelle')}
         ${tabBtn('params','Paramètres')}
       </div>
 
@@ -274,7 +275,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         <div class="card" data-course-section="strategie" style="margin-bottom:16px"><div class="card-body">
           <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
             <div><div class="sport-eyebrow">Comparaison scénarios</div><h3 style="margin:4px 0 0">Équilibré / Ambitieux</h3></div>
-            <div class="strategy-muted">Mode comparé: ${esc(cmp?.comparison?.mode || 'B_enriched_forecast')}</div>
           </div>
           ${scenarios.length ? `
           <div style="overflow:auto;margin-top:10px"><table class="strategy-table">
@@ -384,7 +384,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun détail calculé pour le moment.</p>'}
         </div></div>
 
-        <div class="card" data-course-section="roadbook" style="margin-bottom:16px"><div class="card-body">
+        <div class="card" data-course-section="nutrition" style="margin-bottom:16px"><div class="card-body">
           <div class="sport-eyebrow">Nutrition / hydratation (par segment)</div>
           <div class="strategy-muted" style="margin-top:4px">Édition par segment persisté. Les cibles horaires et quantités sont des estimations de travail (référence Excel / paramètres) — pas une prescription médicale/nutritionnelle validée.</div>
           ${state.segments.length ? `
@@ -416,7 +416,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           </div>` : '<p class="strategy-muted" style="margin-top:8px">Nutrition de référence calculée après recalcul.</p>'}
         </div></div>
 
-        <div class="card strategy-print-root" data-course-section="strategie" style="margin-bottom:12px"><div class="card" data-course-section="strategie"body">
+        <div class="card strategy-print-root" data-course-section="strategie" style="margin-bottom:12px"><div class="card-body">
           <div class="sport-eyebrow">Roadbook imprimable</div>
           <h3 style="margin:4px 0 8px">${esc(rb.nom_course || 'Roadbook')}</h3>
           <div class="strategy-muted" style="margin-bottom:8px">Départ ${fmtDateTime(rb.date_heure_depart)} · ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m)} · Scénario ${esc(scenarioLabel(selected?.scenario || state.selectedScenario))}</div>
@@ -527,6 +527,20 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   </div>
                 </div>
 
+                <div class="card" style="border:1px solid #e2e8f0;box-shadow:none;margin-bottom:12px">
+                  <div class="card-body">
+                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+                      <div>
+                        <div style="font-weight:700;color:inherit">Nutrition (cibles par heure)</div>
+                        <div class="strategy-muted">Consommations par heure visées (appliquées aux stratégies)</div>
+                      </div>
+                    </div>
+                    <div data-param-card="__common_nutrition__">
+                      ${nutritionRows.map(row => field('__common__', row, (eq.p ? (eq.p[row.key] ?? null) : null))).join('')}
+                    </div>
+                  </div>
+                </div>
+
                                 <div style="font-weight:700;color:#0f172a;margin:6px 0 8px">Stratégies</div>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;">
                   ${stratCard('equilibre','Équilibré')}
@@ -545,11 +559,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
   function bind() {
     if (!root) return;
-    const tab = (state.activeTab === 'strategie' || state.activeTab === 'params') ? state.activeTab : 'roadbook';
+    const tab = (state.activeTab === 'strategie' || state.activeTab === 'nutrition' || state.activeTab === 'params') ? state.activeTab : 'roadbook';
     root.querySelectorAll('[data-course-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-course-tab');
-        if (!['roadbook','strategie','params'].includes(next)) return;
+        if (!['roadbook','strategie','nutrition','params'].includes(next)) return;
         state.activeTab = next;
         render();
       });
@@ -1021,6 +1035,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           le9: getCommon('coeff_le9'),
           gt9: getCommon('coeff_gt9'),
         };
+        const commonNutrition = {
+          target_water_ml_per_h: getCommon('target_water_ml_per_h'),
+          target_carbs_g_per_h: getCommon('target_carbs_g_per_h'),
+          target_sodium_mg_per_h: getCommon('target_sodium_mg_per_h'),
+        };
         for (const scenario of ['equilibre','ambitieux']) {
           const strat = getScenario(scenario);
           if (!strat) throw new Error(`Stratégie ${scenario} introuvable. Lance d'abord un recalcul.`);
@@ -1054,6 +1073,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               walk_grade_up_pct_threshold: getVal('walk_grade_up_pct_threshold'),
               walk_speed_kmh: getVal('walk_speed_kmh'),
               stop_multiplier: getVal('stop_multiplier'),
+              ...commonNutrition,
             },
           };
           await updateStrategy(roadbook.id, strat.id, payload);

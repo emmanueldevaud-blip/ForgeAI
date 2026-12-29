@@ -40,7 +40,7 @@ export class SportGarminPage {
       ? 'Clés VAPID configurées. Après toute génération ou modification, réabonnez les notifications depuis votre téléphone.'
       : 'Aucune clé configurée : les notifications push sont désactivées sur le serveur.';
     this.element = document.createElement('div');
-    this.element.className = 'page-content';
+    this.element.className = 'page-content sport-page';
     this.element.innerHTML = `
       <div class="page-header"><div><h1>Garmin Connect</h1><p class="page-subtitle">Synchronisation en lecture seule avec votre compte Garmin.</p></div></div>
       <div class="card">

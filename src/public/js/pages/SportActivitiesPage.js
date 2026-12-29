@@ -14,7 +14,7 @@ export class SportActivitiesPage {
 
   render() {
     this.element = document.createElement('div');
-    this.element.className = 'page-content';
+    this.element.className = 'page-content sport-page';
     this.element.innerHTML = `
       <div class="page-header"><div><h1>Activités sportives</h1><p class="page-subtitle">Historique normalisé des activités importées.</p></div></div>
       <div class="card"><div class="card-body"><div class="table-container"><table class="data-table"><thead><tr><th>Date</th><th>Sport</th><th>Distance</th><th>Durée</th><th>D+</th><th>Actions</th></tr></thead><tbody>

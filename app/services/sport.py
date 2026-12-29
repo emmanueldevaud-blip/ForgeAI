@@ -1219,7 +1219,7 @@ class SportService:
                 setattr(rb, "strategies_count", len(strategies))
         return goals
 
-    async def _apply_goal_elevation_and_sync_roadbook(self, goal: SportGoal) -> None:
+    async def _apply_goal_elevation_and_sync_roadbook(self, goal: SportGoal) -> list[Roadbook]:
         # Compute start/end elevation from lat/lon and sync coords/elevation to linked roadbook.
         points: list[tuple[float, float]] = []
         idx_start = idx_end = None
@@ -1264,15 +1264,17 @@ class SportService:
                 elif goal.start_elevation_m is not None and goal.end_lat is None and goal.end_lon is None:
                     # loop/course ends at start
                     segs[-1].altitude_end_m = goal.start_elevation_m
+        return roadbooks
 
     async def create_goal(self, data: SportGoalCreate) -> SportGoal:
         athlete = await self.get_or_create_athlete()
         goal = SportGoal(athlete_id=athlete.id, **data.model_dump())
         self.db.add(goal)
         await self.db.flush()
-        await self._apply_goal_elevation_and_sync_roadbook(goal)
+        roadbooks = await self._apply_goal_elevation_and_sync_roadbook(goal)
         await self.db.commit()
         await self.db.refresh(goal)
+        goal.roadbooks = roadbooks
         return goal
 
     async def update_goal(self, goal_id: int, data: SportGoalUpdate) -> SportGoal | None:
@@ -1283,9 +1285,10 @@ class SportService:
         for key, value in data.model_dump(exclude_unset=True).items():
             setattr(goal, key, value)
         await self.db.flush()
-        await self._apply_goal_elevation_and_sync_roadbook(goal)
+        roadbooks = await self._apply_goal_elevation_and_sync_roadbook(goal)
         await self.db.commit()
         await self.db.refresh(goal)
+        goal.roadbooks = roadbooks
         return goal
 
     async def delete_goal(self, goal_id: int) -> dict[str, Any] | None:

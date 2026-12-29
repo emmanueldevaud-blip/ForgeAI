@@ -109,10 +109,11 @@ export class SportGoalsPage {
     const recent28 = season.recent_28d || {};
     const risks = season.risks || [];
 
-    const done = goals.filter(g => ['done', 'completed'].includes(String(g.status || '').toLowerCase()));
-    const active = goals.filter(g => ['active', 'in_progress'].includes(String(g.status || '').toLowerCase()));
-    const future = goals.filter(g => !['done', 'completed', 'active', 'in_progress', 'cancelled'].includes(String(g.status || '').toLowerCase()));
-    const cancelled = goals.filter(g => String(g.status || '').toLowerCase() === 'cancelled');
+    const st = (g) => String(g.status || '').toLowerCase();
+    const done = goals.filter(g => ['done', 'completed', 'achieved'].includes(st(g)));
+    const active = goals.filter(g => ['active', 'in_progress', 'planned'].includes(st(g)));
+    const cancelled = goals.filter(g => ['cancelled', 'missed'].includes(st(g)));
+    const future = goals.filter(g => !['done', 'completed', 'achieved', 'active', 'in_progress', 'planned', 'cancelled', 'missed'].includes(st(g)));
     const section = (eyebrow, title, subtitle, items, emptyText) => `
       <div class="card sport-card" style="margin-bottom:16px;">
         <div class="card-header"><div><span class="sport-eyebrow">${eyebrow}</span><h2>${title}</h2>${subtitle ? `<p class="strategy-muted" style="margin:6px 0 0">${subtitle}</p>` : ''}</div></div>
@@ -207,7 +208,7 @@ export class SportGoalsPage {
     const hasRoadbook = !!rb;
     const hasStrategy = !!(rb && ((rb.strategies_count || 0) > 0 || rb.selected_strategy_name));
     const status = String(g.status || 'planned').toLowerCase();
-    const statusLabel = ({done:'Terminée', completed:'Terminée', active:'Active', in_progress:'En cours', planned:'Planifiée', cancelled:'Annulée'})[status] || g.status || 'Planifiée';
+    const statusLabel = ({done:'Terminée', completed:'Terminée', achieved:'Atteinte', active:'Active', in_progress:'En cours', planned:'Planifiée', cancelled:'Annulée', missed:'Annulée'})[status] || g.status || 'Planifiée';
     const priority = g.priority ? `Priorité ${this._esc(g.priority)}` : 'Priorité —';
     const date = g.target_date ? this._esc(String(g.target_date).slice(0,10)) : 'Date non définie';
     const dist = g.distance_km != null ? `${Number(g.distance_km).toLocaleString('fr-FR')} km` : 'Distance —';
@@ -787,39 +788,49 @@ export class SportGoalsPage {
     const sel = (actual, expected) => (actual === expected ? 'selected' : '');
     const priority = g.priority || '';
     return `
-      <form id="goal-modal-form" data-goal-modal-form>
-        <div class="form-row">
-          <label><span>Nom</span><input class="form-control" name="name" maxlength="200" required value="${esc(g.name || '')}"></label>
-          <label><span>Type</span><select class="form-control" name="goal_type">${GOAL_TYPES.map(type => `<option value="${type.value}" ${sel(g.goal_type || 'race', type.value)}>${type.label}</option>`).join('')}</select></label>
-          <label><span>Priorité</span><select class="form-control" name="priority">
-            <option value="A" ${sel(priority, 'A')}>A (objectif principal)</option>
-            <option value="B" ${sel(priority, 'B')}>B</option>
-            <option value="C" ${sel(priority, 'C')}>C</option>
-            <option value="" ${priority ? '' : 'selected'}>Non définie</option>
-          </select></label>
+      <form id="goal-modal-form" data-goal-modal-form">
+        <div style="margin-bottom:14px">
+          <div class="sport-eyebrow" style="margin-bottom:8px">Informations générales</div>
+          <div class="form-row">
+            <label><span>Nom</span><input class="form-control" name="name" maxlength="200" required value="${esc(g.name || '')}"></label>
+            <label><span>Type</span><select class="form-control" name="goal_type">${GOAL_TYPES.map(type => `<option value="${type.value}" ${sel(g.goal_type || 'race', type.value)}>${type.label}</option>`).join('')}</select></label>
+            <label><span>Priorité</span><select class="form-control" name="priority">
+              <option value="A" ${sel(priority, 'A')}>A (objectif principal)</option>
+              <option value="B" ${sel(priority, 'B')}>B</option>
+              <option value="C" ${sel(priority, 'C')}>C</option>
+              <option value="" ${priority ? '' : 'selected'}>Non définie</option>
+            </select></label>
+            <label><span>Statut</span><select class="form-control" name="status">${(() => { const cur = g.status || 'active'; const opts = [...STATUSES]; if (cur && !opts.includes(cur)) opts.push(cur); return opts.map(s => `<option value="${s}" ${sel(cur, s)}>${STATUS_LABELS[s] || s}</option>`).join(''); })()}</select></label>
+          </div>
         </div>
-        <div class="form-row">
-          <label><span>Saison</span><select class="form-control" name="season_year">${this._seasonList().map(y => `<option value="${y}" ${Number((goal && goal.season_year) || this.year) === y ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
-          <label><span>Date cible / course</span><input class="form-control" name="target_date" type="date" value="${esc(dateVal)}"></label>
-          <label><span>Type course</span><select class="form-control" name="race_type">
-            <option value="ultra" ${sel(g.race_type || 'ultra', 'ultra')}>Ultra-trail</option>
-            <option value="trail" ${sel(g.race_type, 'trail')}>Trail</option>
-            <option value="road" ${sel(g.race_type, 'road')}>Route</option>
-            <option value="other" ${sel(g.race_type, 'other')}>Autre</option>
-          </select></label>
 
+        <div style="margin-bottom:14px">
+          <div class="sport-eyebrow" style="margin-bottom:8px">Course</div>
+          <div class="form-row">
+            <label><span>Saison</span><select class="form-control" name="season_year">${this._seasonList().map(y => `<option value="${y}" ${Number((goal && goal.season_year) || this.year) === y ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+            <label><span>Date cible / course</span><input class="form-control" name="target_date" type="date" value="${esc(dateVal)}"></label>
+            <label><span>Type course</span><select class="form-control" name="race_type">
+              <option value="ultra" ${sel(g.race_type || 'ultra', 'ultra')}>Ultra-trail</option>
+              <option value="trail" ${sel(g.race_type, 'trail')}>Trail</option>
+              <option value="road" ${sel(g.race_type, 'road')}>Route</option>
+              <option value="other" ${sel(g.race_type, 'other')}>Autre</option>
+            </select></label>
+          </div>
+          <div class="form-row">
+            <label><span>Distance (km)</span><input class="form-control" name="distance_km" type="number" min="0" step="0.1" value="${g.distance_km ?? ''}"></label>
+            <label><span>D+ (m)</span><input class="form-control" name="elevation_gain_m" type="number" min="0" step="10" value="${g.elevation_gain_m ?? ''}"></label>
+            <label><span>D- (m)</span><input class="form-control" name="elevation_loss_m" type="number" min="0" step="10" value="${g.elevation_loss_m ?? ''}"></label>
+          </div>
         </div>
-        <div class="form-row">
-          <label><span>Distance (km)</span><input class="form-control" name="distance_km" type="number" min="0" step="0.1" value="${g.distance_km ?? ''}"></label>
-          <label><span>D+ (m)</span><input class="form-control" name="elevation_gain_m" type="number" min="0" step="10" value="${g.elevation_gain_m ?? ''}"></label>
-          <label><span>D- (m)</span><input class="form-control" name="elevation_loss_m" type="number" min="0" step="10" value="${g.elevation_loss_m ?? ''}"></label>
-          <label><span>Latitude départ</span><input class="form-control" name="start_lat" type="number" step="0.0001" min="-90" max="90" value="${g.start_lat ?? ''}"></label>
-          <label><span>Longitude départ</span><input class="form-control" name="start_lon" type="number" step="0.0001" min="-180" max="180" value="${g.start_lon ?? ''}"></label>
+
+        <div style="margin-bottom:4px">
+          <div class="sport-eyebrow" style="margin-bottom:8px">Départ</div>
+          <div class="form-row">
+            <label><span>Latitude départ</span><input class="form-control" name="start_lat" type="number" step="0.0001" min="-90" max="90" value="${g.start_lat ?? ''}"></label>
+            <label><span>Longitude départ</span><input class="form-control" name="start_lon" type="number" step="0.0001" min="-180" max="180" value="${g.start_lon ?? ''}"></label>
+          </div>
         </div>
-        <div class="form-row">
-          <label><span>Temps cible (hh:mm, optionnel)</span><input class="form-control" name="target_time" type="text" value="${g.target_duration_seconds ? esc(this._timeInput(g.target_duration_seconds)) : ''}"></label>
-                    <label><span>Statut</span><select class="form-control" name="status">${(() => { const cur = g.status || 'active'; const opts = [...STATUSES]; if (cur && !opts.includes(cur)) opts.push(cur); return opts.map(s => `<option value="${s}" ${sel(cur, s)}>${STATUS_LABELS[s] || s}</option>`).join(''); })()}</select></label>
-        </div>
+
         <div class="form-actions">
           <span data-goal-modal-message role="status" style="font-size:13px;color:#b91c1c;"></span>
         </div>

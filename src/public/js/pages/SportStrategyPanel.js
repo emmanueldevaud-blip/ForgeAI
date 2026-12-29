@@ -468,6 +468,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 { key:'coeff_le9', label:'Pente 5–9% (min/km)', step:0.05, min:1, max:40 },
                 { key:'coeff_gt9', label:'Pente > 9% (min/km)', step:0.1, min:1, max:60 },
               ];
+              const nutritionRows = [
+                { key:'target_water_ml_per_h', label:'Eau visée (ml/h)', step:50, min:0, max:2000 },
+                { key:'target_carbs_g_per_h', label:'Glucides visés (g/h)', step:5, min:0, max:200 },
+                { key:'target_sodium_mg_per_h', label:'Sodium visé (mg/h)', step:50, min:0, max:3000 },
+              ];
               const stratRows = [
                 { key:'pace_multiplier', label:'Multiplicateur allure (scénario)', step:0.01, min:0.5, max:2.0 },
                 { key:'fatigue_base_pct_per_hour', label:'Fatigue base (%/h)', step:0.1, min:0, max:20 },

@@ -17,7 +17,7 @@ from sqlalchemy.orm import load_only, selectinload
 from app.services.elevation import fetch_elevations
 from app.models.sport import (SportActivity, SportActivityAnalysis, SportAgentExecution, SportAnalysis, SportAthlete,
                                SportAthleteObservation, SportGarminConnection, SportGoal, SportHealthDaily,
-                               SportRecommendation, SportTrackPoint, SportTrainingCycle, SportTrainingPlan, Roadbook, RaceStrategy, Segment)
+                               SportRecommendation, SportTrackPoint, SportTrainingCycle, SportTrainingPlan, Roadbook, RaceStrategy, Segment, NutritionProduct)
 from app.models.user import User
 from app.schemas.sport import (SportActivityCreate, SportGoalCreate, SportGoalUpdate, SportNormalizedActivity,
                                 SportHeartRateConfig, SportObservationCreate)
@@ -1290,6 +1290,41 @@ class SportService:
         await self.db.refresh(goal)
         goal.roadbooks = roadbooks
         return goal
+
+    async def list_nutrition_products(self) -> list[NutritionProduct]:
+        athlete = await self.get_or_create_athlete()
+        res = await self.db.execute(
+            select(NutritionProduct).where(NutritionProduct.athlete_id == athlete.id).order_by(NutritionProduct.type_produit.asc(), NutritionProduct.nom.asc())
+        )
+        return list(res.scalars().all())
+
+    async def create_nutrition_product(self, data) -> NutritionProduct:
+        athlete = await self.get_or_create_athlete()
+        obj = NutritionProduct(athlete_id=athlete.id, **data.model_dump())
+        self.db.add(obj)
+        await self.db.commit()
+        await self.db.refresh(obj)
+        return obj
+
+    async def update_nutrition_product(self, product_id: int, data) -> NutritionProduct | None:
+        athlete = await self.get_or_create_athlete()
+        obj = await self.db.get(NutritionProduct, product_id)
+        if not obj or obj.athlete_id != athlete.id:
+            return None
+        for k, v in data.model_dump(exclude_unset=True).items():
+            setattr(obj, k, v)
+        await self.db.commit()
+        await self.db.refresh(obj)
+        return obj
+
+    async def delete_nutrition_product(self, product_id: int) -> bool:
+        athlete = await self.get_or_create_athlete()
+        obj = await self.db.get(NutritionProduct, product_id)
+        if not obj or obj.athlete_id != athlete.id:
+            return False
+        await self.db.delete(obj)
+        await self.db.commit()
+        return True
 
     async def delete_goal(self, goal_id: int) -> dict[str, Any] | None:
         """Supprime un objectif appartenant à l'athlète courant.

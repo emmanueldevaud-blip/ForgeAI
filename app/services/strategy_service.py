@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.sport import (
     Checkpoint,
-    NutritionSegment,
+    NutritionSegment, NutritionProduct,
     RaceStrategy,
     Roadbook,
     Segment,
@@ -411,6 +411,80 @@ class StrategyService:
             sodium_mg_per_h = _pnum(strat_params.get("target_sodium_mg_per_h"))
             sodium_g_per_h = (sodium_mg_per_h / 1000.0) if sodium_mg_per_h is not None else None
 
+            # Selected foods (MVP): used to auto-suggest products/quantities per segment.
+            selected_product_ids = strat_params.get("selected_nutrition_product_ids") or []
+            selected_products = []
+            if isinstance(selected_product_ids, list) and selected_product_ids:
+                ids = []
+                for x in selected_product_ids:
+                    try:
+                        ids.append(int(x))
+                    except Exception:
+                        continue
+                if ids:
+                    res_prod = await self.db.execute(select(NutritionProduct).where(NutritionProduct.athlete_id == self.athlete.id, NutritionProduct.id.in_(ids)))
+                    by_id = {p.id: p for p in res_prod.scalars().all()}
+                    selected_products = [by_id[i] for i in ids if i in by_id]
+
+            def _suggest_products(eau_ml, glucides_g, sodium_mg, products):
+                # Simple deterministic estimation: cover water with drinks, carbs with solids/gels, sodium with remaining.
+                remaining_water = float(eau_ml or 0)
+                remaining_carbs = float(glucides_g or 0)
+                remaining_sodium = float(sodium_mg or 0)
+                lines = []
+                totals = {"water_ml": 0.0, "carbs_g": 0.0, "sodium_mg": 0.0}
+                def add(p, qty, reason):
+                    if qty <= 0: return
+                    q = round(qty, 2)
+                    if abs(q - round(q)) < 0.05: q = int(round(q))
+                    lines.append({"product_id": p.id, "name": p.nom, "qty": q, "unit": p.unit_label or "portion", "reason": reason})
+                    totals["water_ml"] += float(p.volume_ml or 0) * float(qty)
+                    totals["carbs_g"] += float(p.glucides_g or 0) * float(qty)
+                    totals["sodium_mg"] += float(p.sodium_mg or 0) * float(qty)
+                # 1) drinks for water
+                drinks = [p for p in products if (p.volume_ml or 0) > 0]
+                for p in drinks:
+                    if remaining_water <= 0: break
+                    per = float(p.volume_ml or 0)
+                    qty = remaining_water / per if per > 0 else 0
+                    # cap to reasonable integer-ish portions
+                    qty = max(0.0, qty)
+                    add(p, qty, "eau")
+                    remaining_water -= per * qty
+                    remaining_carbs -= float(p.glucides_g or 0) * qty
+                    remaining_sodium -= float(p.sodium_mg or 0) * qty
+                # 2) carbs from solids/gels (or any product with carbs)
+                carb_products = [p for p in products if (p.glucides_g or 0) > 0 and (p.volume_ml or 0) <= 0]
+                if not carb_products:
+                    carb_products = [p for p in products if (p.glucides_g or 0) > 0]
+                for p in carb_products:
+                    if remaining_carbs <= 0: break
+                    per = float(p.glucides_g or 0)
+                    qty = remaining_carbs / per if per > 0 else 0
+                    add(p, qty, "glucides")
+                    remaining_carbs -= per * qty
+                    remaining_water -= float(p.volume_ml or 0) * qty
+                    remaining_sodium -= float(p.sodium_mg or 0) * qty
+                # 3) sodium if still missing
+                sodium_products = [p for p in products if (p.sodium_mg or 0) > 0 and (p.volume_ml or 0) <= 0 and (p.glucides_g or 0) <= 0]
+                for p in sodium_products:
+                    if remaining_sodium <= 0: break
+                    per = float(p.sodium_mg or 0)
+                    qty = remaining_sodium / per if per > 0 else 0
+                    add(p, qty, "sodium")
+                    remaining_sodium -= per * qty
+                # format
+                names = []
+                qty_lines = []
+                for l in lines:
+                    names.append(l["name"])
+                    qty_lines.append(f"{l['name']}: {l['qty']} {l['unit']}")
+                return {
+                    "produits_recommandes": ", ".join(dict.fromkeys(names)) if names else None,
+                    "quantites_emporter": " | ".join(qty_lines) if qty_lines else None,
+                    "actual_plan_json": {"source": "auto_nutrition", "product_ids": [p.id for p in products], "items": lines, "totals": {k: round(v,1) for k,v in totals.items()}},
+                }
+
             # Sync nutrition segments: create missing rows and recalculate quantities from duration + targets.
             segs_for_nut = (await self.db.execute(
                 select(Segment).where(Segment.roadbook_id == roadbook.id).order_by(Segment.ord_idx.asc(), Segment.id.asc())
@@ -463,6 +537,17 @@ class StrategyService:
                 # Keep duration in sync when missing.
                 if nut.duree_estimee_min is None and seg.duree_totale_min is not None:
                     nut.duree_estimee_min = round(float(seg.duree_totale_min), 1)
+
+                # Auto-suggest products/quantities from selected foods (MVP). Do not overwrite manual entries.
+                if selected_products:
+                    plan = nut.actual_plan_json if isinstance(nut.actual_plan_json, dict) else {}
+                    is_auto = plan.get('source') == 'auto_nutrition'
+                    has_manual_content = (bool((nut.produits_recommandes or '').strip()) or bool((nut.quantites_emporter or '').strip())) and not is_auto
+                    if not has_manual_content:
+                        suggestion = _suggest_products(nut.eau_ml, nut.glucides_g, nut.sodium_mg, selected_products)
+                        nut.produits_recommandes = suggestion['produits_recommandes']
+                        nut.quantites_emporter = suggestion['quantites_emporter']
+                        nut.actual_plan_json = {**plan, **suggestion['actual_plan_json']}
 
             await self.db.flush()
             await self.db.commit()

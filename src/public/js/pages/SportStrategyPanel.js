@@ -14,6 +14,10 @@ import {
   selectStrategy,
   updateStrategy,
   updateRoadbook,
+  listNutritionProducts,
+  createNutritionProduct,
+  updateNutritionProduct,
+  deleteNutritionProduct,
 } from '../services/sportApi.js';
 
 function esc(value) {
@@ -112,7 +116,7 @@ function scenarioColor(name) { return ({prudent:'#0f766e',equilibre:'#2563eb',am
 export async function openStrategyPanel({ roadbook, goal = null, goals = [], season = null, onChanged = null, initialTab = 'roadbook' }) {
   const state = {
     roadbook: { ...roadbook },
-    checkpoints: [], segments: [], nutrition: [], strategies: [],
+    checkpoints: [], segments: [], nutrition: [], strategies: [], nutritionProducts: [],
     comparison: null, loading: true, error: null, busy: false,
     selectedScenario: null, segmentMsg: null, nutritionMsg: null,
     activeTab: (initialTab === 'strategie' || initialTab === 'nutrition' || initialTab === 'params') ? initialTab : 'roadbook',
@@ -142,17 +146,19 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     if (!silent) { state.loading = true; state.error = null; render(); }
     else { state.error = null; }
     try {
-      const [cps, segs, strs, nutrs, cmp] = await Promise.all([
+      const [cps, segs, strs, nutrs, cmp, products] = await Promise.all([
         listCheckpoints(roadbook.id),
         listSegments(roadbook.id).catch(() => []),
         listStrategies(roadbook.id).catch(() => []),
         listNutritionSegments(roadbook.id).catch(() => []),
         compare ? compareRoadbookStrategies(roadbook.id).catch(() => null) : Promise.resolve(state.comparison),
+        listNutritionProducts().catch(() => []),
       ]);
       state.checkpoints = Array.isArray(cps) ? cps : (cps?.items || []);
       state.segments = Array.isArray(segs) ? segs : (segs?.items || []);
       state.strategies = Array.isArray(strs) ? strs : (strs?.items || []);
       state.nutrition = Array.isArray(nutrs) ? nutrs : (nutrs?.items || []);
+      state.nutritionProducts = Array.isArray(products) ? products : (products?.items || []);
       state.comparison = cmp || state.comparison;
       const selected = (state.strategies || []).find(s => s.is_selected);
       state.selectedScenario = selected?.scenario_type || state.selectedScenario || state.comparison?.selected_scenario || 'equilibre';
@@ -563,6 +569,61 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                         return field('__common__', row, v);
                       }).join('')}
                     </div>
+                    <div style="margin-top:14px">
+                      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin:0 0 6px;flex-wrap:wrap">
+                        <div>
+                          <div style="font-weight:700;color:inherit">Aliments utilisés</div>
+                          <div class="strategy-muted">Sélection utilisée pour estimer les produits/quantités par segment (recalcul).</div>
+                        </div>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-nut-product-new">+ Produit</button>
+                      </div>
+                      <div id="nutrition-products-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:8px 12px;max-height:320px;overflow:auto;padding-right:4px">
+                        ${(() => {
+                          const selectedIds = new Set(((eq.p && Array.isArray(eq.p.selected_nutrition_product_ids)) ? eq.p.selected_nutrition_product_ids : []).map(x => Number(x)));
+                          const products = state.nutritionProducts || [];
+                          if (!products.length) return '<div class="strategy-muted">Aucun produit dans le catalogue nutrition.</div>';
+                          const fmtProd = (p) => {
+                            const bits = [];
+                            if (p.glucides_g != null) bits.push(`${p.glucides_g} g glucides`);
+                            if (p.sodium_mg != null) bits.push(`${p.sodium_mg} mg sodium`);
+                            if (p.volume_ml != null) bits.push(`${p.volume_ml} ml`);
+                            if (p.calories != null) bits.push(`${p.calories} kcal`);
+                            const meta = [p.type_produit, bits.join(' · ')].filter(Boolean).join(' · ');
+                            return meta ? `<div class="strategy-muted" style="font-size:12px">${esc(meta)}</div>` : '';
+                          };
+                          return products.map(p => `
+                            <div style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#fff">
+                              <input type="checkbox" data-nut-product-id="${esc(p.id)}" ${selectedIds.has(Number(p.id)) ? 'checked' : ''} style="margin-top:3px">
+                              <div style="flex:1;min-width:0">
+                                <div style="font-weight:600;color:#0f172a">${esc(p.nom || ('Produit #' + p.id))}</div>
+                                ${fmtProd(p)}
+                              </div>
+                              <div style="display:flex;gap:4px;flex-wrap:wrap">
+                                <button type="button" class="btn btn-secondary btn-sm" data-nut-product-edit="${esc(p.id)}">✎</button>
+                                <button type="button" class="btn btn-danger btn-sm" data-nut-product-delete="${esc(p.id)}">×</button>
+                              </div>
+                            </div>`).join('');
+                        })()}
+                      </div>
+                      <div id="nut-product-form-wrap" style="display:none;margin-top:10px;padding:10px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc">
+                        <div style="font-weight:700;margin-bottom:8px" id="nut-product-form-title">Nouveau produit</div>
+                        <input type="hidden" id="nut-product-id" value="">
+                        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:8px">
+                          <label><span class="strategy-muted" style="font-size:12px">Nom</span><input class="form-control" id="nut-product-nom" maxlength="200"></label>
+                          <label><span class="strategy-muted" style="font-size:12px">Type</span><select class="form-control" id="nut-product-type"><option value="">-</option><option value="boisson">Boisson</option><option value="gel">Gel</option><option value="solide">Solide</option><option value="barre">Barre</option><option value="capsule">Capsule</option><option value="autre">Autre</option></select></label>
+                          <label><span class="strategy-muted" style="font-size:12px">Glucides (g)</span><input class="form-control" id="nut-product-glucides" type="number" step="0.1" min="0"></label>
+                          <label><span class="strategy-muted" style="font-size:12px">Sodium (mg)</span><input class="form-control" id="nut-product-sodium" type="number" step="1" min="0"></label>
+                          <label><span class="strategy-muted" style="font-size:12px">Volume (ml)</span><input class="form-control" id="nut-product-volume" type="number" step="1" min="0"></label>
+                          <label><span class="strategy-muted" style="font-size:12px">Calories</span><input class="form-control" id="nut-product-calories" type="number" step="1" min="0"></label>
+                          <label><span class="strategy-muted" style="font-size:12px">Unité (libellé)</span><input class="form-control" id="nut-product-unit" maxlength="30" placeholder="ex: gel, gourde, barre"></label>
+                        </div>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+                          <button type="button" class="btn btn-primary btn-sm" id="btn-nut-product-save">Enregistrer produit</button>
+                          <button type="button" class="btn btn-secondary btn-sm" id="btn-nut-product-cancel">Annuler</button>
+                          <span class="strategy-muted" id="nut-product-msg"></span>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -959,9 +1020,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           eau_ml: valOrNull(get('eau_ml')) != null ? Math.round(valOrNull(get('eau_ml'))) : null,
           glucides_g: valOrNull(get('glucides_g')),
           sodium_mg: valOrNull(get('sodium_mg')),
-          target_water_ml_per_h: valOrNull(get('target_water_ml_per_h')),
-          target_carbs_g_per_h: valOrNull(get('target_carbs_g_per_h')),
-          target_sodium_mg_per_h: valOrNull(get('target_sodium_mg_per_h')),
           produits_recommandes: strOrNull(get('produits_recommandes')),
         };
         try {
@@ -1070,6 +1128,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           target_water_ml_per_h: getCommon('target_water_ml_per_h'),
           target_carbs_g_per_h: getCommon('target_carbs_g_per_h'),
           target_sodium_mg_per_h: getCommon('target_sodium_mg_per_h'),
+          selected_nutrition_product_ids: Array.from(root.querySelectorAll('[data-nut-product-id]:checked'))
+            .map(el => Number(el.getAttribute('data-nut-product-id')))
+            .filter(n => Number.isFinite(n)),
         };
         for (const scenario of ['equilibre','ambitieux']) {
           const strat = getScenario(scenario);
@@ -1122,11 +1183,81 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     root.querySelectorAll('[data-param-input]').forEach((input) => {
       input.addEventListener('change', () => scheduleParamsSave(0));
     });
+    root.querySelectorAll('[data-nut-product-id]').forEach((input) => {
+      input.addEventListener('change', () => scheduleParamsSave(0));
+    });
     root.querySelectorAll('[data-param-step]').forEach((btn) => {
       btn.addEventListener('click', () => scheduleParamsSave(300));
     });
     root.querySelectorAll('[data-param-reset]').forEach((btn) => {
       btn.addEventListener('click', () => scheduleParamsSave(0));
+    });
+
+    // Nutrition products catalog CRUD (MVP)
+    const nutProdWrap = root.querySelector('#nut-product-form-wrap');
+    const nutProdMsg = () => root.querySelector('#nut-product-msg');
+    const showNutProdForm = (product = null) => {
+      if (!nutProdWrap) return;
+      nutProdWrap.style.display = 'block';
+      root.querySelector('#nut-product-form-title').textContent = product ? 'Modifier produit' : 'Nouveau produit';
+      root.querySelector('#nut-product-id').value = product?.id || '';
+      root.querySelector('#nut-product-nom').value = product?.nom || '';
+      root.querySelector('#nut-product-type').value = product?.type_produit || '';
+      root.querySelector('#nut-product-glucides').value = product?.glucides_g ?? '';
+      root.querySelector('#nut-product-sodium').value = product?.sodium_mg ?? '';
+      root.querySelector('#nut-product-volume').value = product?.volume_ml ?? '';
+      root.querySelector('#nut-product-calories').value = product?.calories ?? '';
+      root.querySelector('#nut-product-unit').value = product?.unit_label || '';
+      if (nutProdMsg()) nutProdMsg().textContent = '';
+    };
+    const hideNutProdForm = () => { if (nutProdWrap) nutProdWrap.style.display = 'none'; if (nutProdMsg()) nutProdMsg().textContent = ''; };
+    root.querySelector('#btn-nut-product-new')?.addEventListener('click', () => showNutProdForm(null));
+    root.querySelector('#btn-nut-product-cancel')?.addEventListener('click', hideNutProdForm);
+    root.querySelectorAll('[data-nut-product-edit]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-nut-product-edit'));
+        const p = (state.nutritionProducts || []).find(x => Number(x.id) === id);
+        if (p) showNutProdForm(p);
+      });
+    });
+    root.querySelectorAll('[data-nut-product-delete]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = Number(btn.getAttribute('data-nut-product-delete'));
+        const p = (state.nutritionProducts || []).find(x => Number(x.id) === id);
+        if (!p) return;
+        if (!confirm(`Supprimer le produit "${p.nom || id}" ?`)) return;
+        try {
+          await deleteNutritionProduct(id);
+          await load(true, true);
+        } catch (e) {
+          alert(e?.data?.detail || e?.message || 'Erreur suppression produit');
+        }
+      });
+    });
+    root.querySelector('#btn-nut-product-save')?.addEventListener('click', async () => {
+      const msg = nutProdMsg();
+      const name = (root.querySelector('#nut-product-nom')?.value || '').trim();
+      if (!name) { if (msg) msg.textContent = 'Nom requis.'; return; }
+      const num = (id) => { const v = root.querySelector(id)?.value; if (v === '' || v == null) return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+      const payload = {
+        nom: name,
+        type_produit: (root.querySelector('#nut-product-type')?.value || '').trim() || null,
+        glucides_g: num('#nut-product-glucides'),
+        sodium_mg: num('#nut-product-sodium'),
+        volume_ml: num('#nut-product-volume'),
+        calories: num('#nut-product-calories'),
+        unit_label: (root.querySelector('#nut-product-unit')?.value || '').trim() || null,
+      };
+      const id = Number(root.querySelector('#nut-product-id')?.value || 0);
+      try {
+        if (msg) msg.textContent = 'Enregistrement...';
+        if (id) await updateNutritionProduct(id, payload);
+        else await createNutritionProduct(payload);
+        hideNutProdForm();
+        await load(true, true);
+      } catch (e) {
+        if (msg) msg.textContent = e?.data?.detail || e?.message || 'Erreur enregistrement produit';
+      }
     });
 
     // Checkpoints: realtime km_cumule <-> km_depuis_precedent + focus after add

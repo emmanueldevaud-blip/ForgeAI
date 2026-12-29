@@ -328,6 +328,32 @@ async def import_sport_activity(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.get("/nutrition-products", response_model=list[NutritionProductResponse])
+async def list_nutrition_products(service: SportService = Depends(get_sport_goal_read_service)):
+    return await service.list_nutrition_products()
+
+
+@router.post("/nutrition-products", response_model=NutritionProductResponse, status_code=201)
+async def create_nutrition_product(data: NutritionProductCreate, service: SportService = Depends(get_sport_goal_write_service)):
+    return await service.create_nutrition_product(data)
+
+
+@router.patch("/nutrition-products/{product_id}", response_model=NutritionProductResponse)
+async def update_nutrition_product(product_id: int, data: NutritionProductUpdate, service: SportService = Depends(get_sport_goal_write_service)):
+    obj = await service.update_nutrition_product(product_id, data)
+    if not obj:
+        raise HTTPException(status_code=404, detail="Produit nutrition introuvable")
+    return obj
+
+
+@router.delete("/nutrition-products/{product_id}")
+async def delete_nutrition_product(product_id: int, service: SportService = Depends(get_sport_goal_write_service)):
+    ok = await service.delete_nutrition_product(product_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Produit nutrition introuvable")
+    return {"deleted": True}
+
+
 @router.get("/goals", response_model=list[SportGoalResponse])
 async def list_sport_goals(service: SportService = Depends(get_sport_goal_read_service)):
     return await service.list_goals()

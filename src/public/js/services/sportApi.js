@@ -162,6 +162,22 @@ export async function updateNutritionSegment(roadbookId, nutritionId, data) {
   return sportApi.patch(`/roadbooks/${encodeURIComponent(roadbookId)}/nutrition/${encodeURIComponent(nutritionId)}`, data);
 }
 
+export async function listNutritionProducts() {
+  return sportApi.get('/nutrition-products');
+}
+
+export async function createNutritionProduct(data) {
+  return sportApi.post('/nutrition-products', data);
+}
+
+export async function updateNutritionProduct(productId, data) {
+  return sportApi.patch(`/nutrition-products/${encodeURIComponent(productId)}`, data);
+}
+
+export async function deleteNutritionProduct(productId) {
+  return sportApi.delete(`/nutrition-products/${encodeURIComponent(productId)}`);
+}
+
 export async function listStrategies(roadbookId) {
   return sportApi.get(`/roadbooks/${encodeURIComponent(roadbookId)}/strategies`);
 }

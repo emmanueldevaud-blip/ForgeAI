@@ -626,6 +626,14 @@ async def update_roadbook(
         roadbook.start_lat = data.start_lat
     if data.start_lon is not None:
         roadbook.start_lon = data.start_lon
+    if 'end_lat' in data.model_fields_set:
+        roadbook.end_lat = data.end_lat
+    if 'end_lon' in data.model_fields_set:
+        roadbook.end_lon = data.end_lon
+    if 'start_elevation_m' in data.model_fields_set:
+        roadbook.start_elevation_m = data.start_elevation_m
+    if 'end_elevation_m' in data.model_fields_set:
+        roadbook.end_elevation_m = data.end_elevation_m
     if data.date_heure_depart is not None:
         roadbook.date_heure_depart = data.date_heure_depart
     if data.distance_totale_km is not None:

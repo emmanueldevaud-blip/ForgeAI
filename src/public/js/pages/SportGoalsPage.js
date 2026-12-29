@@ -1,4 +1,4 @@
-import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi, listStrategies, updateStrategy } from '../services/sportApi.js?v=28';
+import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi, listStrategies, updateStrategy, recalculateRoadbook } from '../services/sportApi.js?v=28';
 import { openModal } from '../components/Modal.js';
 import { openStrategyPanel } from './SportStrategyPanel.js?v=16';
 
@@ -793,6 +793,9 @@ export class SportGoalsPage {
         const pad = (n) => String(n).padStart(2,'0');
         depVal = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
       }
+    } else if (dateVal) {
+      // Fallback: keep existing target date visible/editable in the single datetime field.
+      depVal = `${dateVal}T00:00`;
     }
     const esc = (v) => this._esc(v ?? '');
     const sel = (actual, expected) => (actual === expected ? 'selected' : '');
@@ -818,8 +821,7 @@ export class SportGoalsPage {
           <div class="sport-eyebrow" style="margin-bottom:8px">Course</div>
           <div class="form-row">
             <label><span>Saison</span><select class="form-control" name="season_year">${this._seasonList().map(y => `<option value="${y}" ${Number((goal && goal.season_year) || this.year) === y ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
-            <label><span>Date cible / course</span><input class="form-control" name="target_date" type="date" value="${esc(dateVal)}"></label>
-            <label><span>Heure de départ</span><input class="form-control" name="roadbook_departure" type="datetime-local" value="${esc(depVal)}"></label>
+            <label><span>Date et heure de départ</span><input class="form-control" name="roadbook_departure" type="datetime-local" value="${esc(depVal)}"></label>
             <label><span>Type course</span><select class="form-control" name="race_type">
               <option value="ultra" ${sel(g.race_type || 'ultra', 'ultra')}>Ultra-trail</option>
               <option value="trail" ${sel(g.race_type, 'trail')}>Trail</option>
@@ -835,11 +837,20 @@ export class SportGoalsPage {
         </div>
 
         <div style="margin-bottom:4px">
-          <div class="sport-eyebrow" style="margin-bottom:8px">Départ</div>
+          <div class="sport-eyebrow" style="margin-bottom:8px">Départ / Arrivée</div>
           <div class="form-row">
             <label><span>Latitude départ</span><input class="form-control" name="start_lat" type="number" step="0.0001" min="-90" max="90" value="${g.start_lat ?? ''}"></label>
             <label><span>Longitude départ</span><input class="form-control" name="start_lon" type="number" step="0.0001" min="-180" max="180" value="${g.start_lon ?? ''}"></label>
           </div>
+          <label style="display:flex;align-items:center;gap:8px;margin:8px 0 10px;font-size:13px;">
+            <input type="checkbox" name="different_arrival" data-goal-different-arrival ${((g.end_lat != null && g.end_lat !== '') || (g.end_lon != null && g.end_lon !== '')) ? 'checked' : ''} />
+            <span>Arrivée différente du départ</span>
+          </label>
+          <div class="form-row" data-goal-arrival-row style="${((g.end_lat != null && g.end_lat !== '') || (g.end_lon != null && g.end_lon !== '')) ? '' : 'display:none;'}">
+            <label><span>Latitude arrivée</span><input class="form-control" name="end_lat" type="number" step="0.0001" min="-90" max="90" value="${g.end_lat ?? ''}"></label>
+            <label><span>Longitude arrivée</span><input class="form-control" name="end_lon" type="number" step="0.0001" min="-180" max="180" value="${g.end_lon ?? ''}"></label>
+          </div>
+          <div class="strategy-muted" style="margin-top:4px">Altitude départ/arrivée calculée automatiquement au save (selon lat/lon).</div>
         </div>
 
         <div class="form-actions">
@@ -851,6 +862,17 @@ export class SportGoalsPage {
   _bindModalForm(modal, goal) {
     const form = modal.element.querySelector('#goal-modal-form');
     if (!form) return;
+    const diff = form.querySelector('[data-goal-different-arrival]');
+    const arrivalRow = form.querySelector('[data-goal-arrival-row]');
+    if (diff && arrivalRow) diff.addEventListener('change', () => {
+      arrivalRow.style.display = diff.checked ? '' : 'none';
+      if (!diff.checked) {
+        const a = form.querySelector('[name="end_lat"]');
+        const b = form.querySelector('[name="end_lon"]');
+        if (a) a.value = '';
+        if (b) b.value = '';
+      }
+    });
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (this.saving) return;
@@ -894,6 +916,15 @@ export class SportGoalsPage {
       this.saving = false;
       await this.initialize();
       this._renderContent();
+      // Auto-calc night hours + refresh roadbook/segments after goal save (lat/lon/departure/elevation)
+      const goalId = (savedGoal || goal || {}).id;
+      if (goalId) {
+        try { await this._autoNightFromGoalLatLon(goalId, payload.start_lat ?? savedGoal?.start_lat, payload.start_lon ?? savedGoal?.start_lon); } catch (e) { console.warn('Auto night calc failed:', e); }
+        const linkedRb = (this.roadbooks || []).find(r => Number(r.goal_id) === Number(goalId));
+        if (linkedRb?.id) {
+          try { await recalculateRoadbook(linkedRb.id, { persist: true }); this.message = (this.message || '') + ' Altitude/stratégie mises à jour.'; await this.initialize(); this._renderContent(); } catch (e) { console.warn('Recalc after goal save failed', e); }
+        }
+      }
     });
   }
 
@@ -905,7 +936,7 @@ export class SportGoalsPage {
       goal_type: data.goal_type || 'race',
       target_value: data.distance_km ? Number(data.distance_km) : null,
       unit: data.distance_km ? 'km' : (data.elevation_gain_m ? 'm' : null),
-      target_date: data.target_date || null,
+      target_date: (data.roadbook_departure ? String(data.roadbook_departure).slice(0, 10) : (data.target_date || null)),
       priority: data.priority || null,
       race_type: data.race_type || null,
       distance_km: data.distance_km ? Number(data.distance_km) : null,
@@ -917,6 +948,8 @@ export class SportGoalsPage {
       status: data.status || 'active',
       start_lat: data.start_lat !== '' && data.start_lat != null ? Number(data.start_lat) : null,
       start_lon: data.start_lon !== '' && data.start_lon != null ? Number(data.start_lon) : null,
+      end_lat: (data.different_arrival && data.end_lat !== '' && data.end_lat != null) ? Number(data.end_lat) : null,
+      end_lon: (data.different_arrival && data.end_lon !== '' && data.end_lon != null) ? Number(data.end_lon) : null,
       metadata_json: { ...(goal ? (goal.metadata_json || {}) : {}) },
     };
   }

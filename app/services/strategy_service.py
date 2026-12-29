@@ -395,6 +395,22 @@ class StrategyService:
                 from datetime import timedelta
                 roadbook.heure_arrivee_estimee = _utc(course.start_time) + timedelta(minutes=float(selected_result["total_time_min"]))
 
+            # Nutrition targets (global): prefer selected strategy parameters_json, fallback to defaults.
+            selected_strat = next((s for s in strategies if s.is_selected and s.scenario_type in SCENARIO_ORDER), None)
+            if selected_strat is None:
+                selected_strat = next((s for s in strategies if s.scenario_type == "equilibre"), (strategies[0] if strategies else None))
+            strat_params = (selected_strat.parameters_json if selected_strat and isinstance(selected_strat.parameters_json, dict) else {})
+            def _pnum(v):
+                try:
+                    n = float(v)
+                    return n if n >= 0 else None
+                except Exception:
+                    return None
+            water_ml_per_h = _pnum(strat_params.get("target_water_ml_per_h"))
+            carbs_g_per_h = _pnum(strat_params.get("target_carbs_g_per_h"))
+            sodium_mg_per_h = _pnum(strat_params.get("target_sodium_mg_per_h"))
+            sodium_g_per_h = (sodium_mg_per_h / 1000.0) if sodium_mg_per_h is not None else None
+
             # Sync nutrition segments: create missing rows and recalculate quantities from duration + targets.
             segs_for_nut = (await self.db.execute(
                 select(Segment).where(Segment.roadbook_id == roadbook.id).order_by(Segment.ord_idx.asc(), Segment.id.asc())

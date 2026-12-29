@@ -16,7 +16,7 @@ from sqlalchemy.orm import load_only, selectinload
 
 from app.models.sport import (SportActivity, SportActivityAnalysis, SportAgentExecution, SportAnalysis, SportAthlete,
                                SportAthleteObservation, SportGarminConnection, SportGoal, SportHealthDaily,
-                               SportRecommendation, SportTrackPoint, SportTrainingCycle, SportTrainingPlan, Roadbook, RaceStrategy)
+                               SportRecommendation, SportTrackPoint, SportTrainingCycle, SportTrainingPlan, Roadbook, RaceStrategy, Segment)
 from app.models.user import User
 from app.schemas.sport import (SportActivityCreate, SportGoalCreate, SportGoalUpdate, SportNormalizedActivity,
                                 SportHeartRateConfig, SportObservationCreate)
@@ -1218,10 +1218,58 @@ class SportService:
                 setattr(rb, "strategies_count", len(strategies))
         return goals
 
+    async def _apply_goal_elevation_and_sync_roadbook(self, goal: SportGoal) -> None:
+        # Compute start/end elevation from lat/lon and sync coords/elevation to linked roadbook.
+        points: list[tuple[float, float]] = []
+        idx_start = idx_end = None
+        if goal.start_lat is not None and goal.start_lon is not None:
+            idx_start = len(points); points.append((float(goal.start_lat), float(goal.start_lon)))
+        if goal.end_lat is not None and goal.end_lon is not None:
+            idx_end = len(points); points.append((float(goal.end_lat), float(goal.end_lon)))
+        elif goal.start_lat is not None and goal.start_lon is not None:
+            # arrival same as start unless different arrival coords are provided
+            goal.end_lat = None
+            goal.end_lon = None
+            goal.end_elevation_m = None
+
+        if points:
+            elevs = await fetch_elevations(points)
+            if idx_start is not None and elevs[idx_start] is not None:
+                goal.start_elevation_m = elevs[idx_start]
+            if idx_end is not None and elevs[idx_end] is not None:
+                goal.end_elevation_m = elevs[idx_end]
+        # Loop / same arrival as start: mirror start elevation when no distinct arrival coords
+        if goal.end_lat is None and goal.end_lon is None and goal.start_elevation_m is not None:
+            goal.end_elevation_m = goal.start_elevation_m
+
+        # Sync to linked roadbooks (usually one main roadbook)
+        res = await self.db.execute(select(Roadbook).where(Roadbook.goal_id == goal.id).order_by(Roadbook.id.asc()))
+        roadbooks = list(res.scalars().all())
+        for rb in roadbooks:
+            rb.start_lat = goal.start_lat
+            rb.start_lon = goal.start_lon
+            rb.end_lat = goal.end_lat
+            rb.end_lon = goal.end_lon
+            rb.start_elevation_m = goal.start_elevation_m
+            rb.end_elevation_m = goal.end_elevation_m
+            # propagate to first/last segment altitudes when available
+            seg_res = await self.db.execute(select(Segment).where(Segment.roadbook_id == rb.id).order_by(Segment.ord_idx.asc(), Segment.id.asc()))
+            segs = list(seg_res.scalars().all())
+            if segs:
+                if goal.start_elevation_m is not None:
+                    segs[0].altitude_start_m = goal.start_elevation_m
+                if goal.end_elevation_m is not None:
+                    segs[-1].altitude_end_m = goal.end_elevation_m
+                elif goal.start_elevation_m is not None and goal.end_lat is None and goal.end_lon is None:
+                    # loop/course ends at start
+                    segs[-1].altitude_end_m = goal.start_elevation_m
+
     async def create_goal(self, data: SportGoalCreate) -> SportGoal:
         athlete = await self.get_or_create_athlete()
         goal = SportGoal(athlete_id=athlete.id, **data.model_dump())
         self.db.add(goal)
+        await self.db.flush()
+        await self._apply_goal_elevation_and_sync_roadbook(goal)
         await self.db.commit()
         await self.db.refresh(goal)
         return goal
@@ -1233,6 +1281,8 @@ class SportService:
             return None
         for key, value in data.model_dump(exclude_unset=True).items():
             setattr(goal, key, value)
+        await self.db.flush()
+        await self._apply_goal_elevation_and_sync_roadbook(goal)
         await self.db.commit()
         await self.db.refresh(goal)
         return goal

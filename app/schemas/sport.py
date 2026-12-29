@@ -72,6 +72,10 @@ class SportGoalCreate(BaseModel):
     is_locked: bool = False
     start_lat: Optional[float] = Field(None, ge=-90, le=90)
     start_lon: Optional[float] = Field(None, ge=-180, le=180)
+    end_lat: Optional[float] = Field(None, ge=-90, le=90)
+    end_lon: Optional[float] = Field(None, ge=-180, le=180)
+    start_elevation_m: Optional[float] = None
+    end_elevation_m: Optional[float] = None
     metadata_json: dict[str, Any] = {}
 
 
@@ -118,6 +122,10 @@ class SportGoalUpdate(BaseModel):
     is_locked: Optional[bool] = None
     start_lat: Optional[float] = Field(None, ge=-90, le=90)
     start_lon: Optional[float] = Field(None, ge=-180, le=180)
+    end_lat: Optional[float] = Field(None, ge=-90, le=90)
+    end_lon: Optional[float] = Field(None, ge=-180, le=180)
+    start_elevation_m: Optional[float] = None
+    end_elevation_m: Optional[float] = None
     metadata_json: Optional[dict[str, Any]] = None
 
 
@@ -571,6 +579,10 @@ class RoadbookBaseFields(BaseModel):
     finish_location: Optional[str] = Field(None, max_length=200)
     start_lat: Optional[float] = Field(None, ge=-90, le=90)
     start_lon: Optional[float] = Field(None, ge=-180, le=180)
+    end_lat: Optional[float] = Field(None, ge=-90, le=90)
+    end_lon: Optional[float] = Field(None, ge=-180, le=180)
+    start_elevation_m: Optional[float] = None
+    end_elevation_m: Optional[float] = None
     status: Optional[str] = Field(None, max_length=30)
     reference_source: Optional[str] = Field(None, max_length=50)
     calculation_notes: Optional[str] = None
@@ -669,6 +681,10 @@ class RoadbookResponse(BaseModel):
     finish_location: Optional[str] = None
     start_lat: Optional[float] = None
     start_lon: Optional[float] = None
+    end_lat: Optional[float] = None
+    end_lon: Optional[float] = None
+    start_elevation_m: Optional[float] = None
+    end_elevation_m: Optional[float] = None
     status: str = "draft"
     reference_source: Optional[str] = None
     calculation_notes: Optional[str] = None

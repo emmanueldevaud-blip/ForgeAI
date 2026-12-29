@@ -47,13 +47,38 @@ function hhmmToMin(v) {
   const n = Number(String(s).replace(',', '.'));
   return Number.isFinite(n) ? n : null;
 }
-function barrierInputValue(v) {
-  if (v === null || v === undefined || v === '') return '';
-  const n = Number(v);
+function barrierClockToMinFromStart(clockValue, departureIso) {
+  // clockValue = "HH:MM" wall-clock barrier time; convert to minutes from start.
+  const m = String(clockValue || '').trim().match(/^(\d{1,2}):([0-5]\d)$/);
+  if (!m) return hhmmToMin(clockValue);
+  const barrierMinOfDay = Number(m[1]) * 60 + Number(m[2]);
+  const dep = String(departureIso || '');
+  const dm = dep.match(/[T ](\d{2}):(\d{2})/);
+  if (!dm) return barrierMinOfDay; // fallback: treat as minutes-from-midnight? not ideal
+  const depMinOfDay = Number(dm[1]) * 60 + Number(dm[2]);
+  let diff = barrierMinOfDay - depMinOfDay;
+  if (diff < 0) diff += 24 * 60; // next day
+  // if barrier equals departure, keep 0 only when explicitly 00:00? keep diff (could be 0)
+  return diff;
+}
+function barrierMinFromStartToClock(minFromStart, departureIso) {
+  const n = Number(minFromStart);
   if (!Number.isFinite(n)) return '';
-  const total = Math.max(0, Math.round(n));
+  const dep = String(departureIso || '');
+  const dm = dep.match(/[T ](\d{2}):(\d{2})/);
+  if (!dm) {
+    const total = Math.max(0, Math.round(n));
+    const h = Math.floor(total / 60); const mm = total % 60;
+    return `${String(h).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
+  }
+  const depMinOfDay = Number(dm[1]) * 60 + Number(dm[2]);
+  const total = ((depMinOfDay + Math.round(n)) % (24 * 60) + (24 * 60)) % (24 * 60);
   const h = Math.floor(total / 60); const mm = total % 60;
   return `${String(h).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
+}
+function barrierInputValue(v, departureIso) {
+  if (v === null || v === undefined || v === '') return '';
+  return barrierMinFromStartToClock(v, departureIso);
 }
 function fmtEtaClock(v) {
   if (!v) return null;
@@ -358,7 +383,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   <td><input data-cp-field="dminus_depuis_precedent" type="number" step="1" value="${cp.dminus_depuis_precedent ?? ''}" /></td>
                   <td style="text-align:center"><input data-cp-field="has_ravitaillement" type="checkbox" ${cp.has_ravitaillement ? 'checked' : ''} /></td>
                   <td><input data-cp-field="temps_arret_prevu_min" type="number" step="1" value="${cp.temps_arret_prevu_min ?? cp.stop_duration_min ?? ''}" /></td>
-                  <td><input data-cp-field="barrier_time_min_from_start" type="text" placeholder="HH:MM" value="${barrierInputValue(cp.barrier_time_min_from_start)}" style="min-width:72px" /></td>
+                  <td><input data-cp-field="barrier_time_min_from_start" type="text" placeholder="HH:MM" value="${barrierInputValue(cp.barrier_time_min_from_start, state.roadbook.date_heure_depart)}" style="min-width:72px" /></td>
                   <td class="strategy-no-print" style="white-space:nowrap">
                     <span class="strategy-muted" data-cp-status="${cp.id}" style="font-size:11px;margin-right:6px"></span>
                     <button type="button" class="btn btn-link btn-sm" data-cp-delete="${cp.id}" style="color:#b91c1c">Suppr.</button>
@@ -450,23 +475,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           </div>` : ''}
         </div></div>
 
-        <div class="card strategy-print-root" data-course-section="strategie" style="margin-bottom:12px"><div class="card-body">
-          <div class="sport-eyebrow">Roadbook imprimable</div>
-          <h3 style="margin:4px 0 8px">${esc(rb.nom_course || 'Roadbook')}</h3>
-          <div class="strategy-muted" style="margin-bottom:8px">Départ ${fmtDateTime(rb.date_heure_depart)} · ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m)} · Scénario ${esc(scenarioLabel(selected?.scenario || state.selectedScenario))}</div>
-          ${(selected?.segments||[]).length ? `
-          <div style="overflow:auto"><table class="strategy-table">
-            <thead><tr><th>Passage</th><th>Km cum.</th><th>D+ cum.</th><th>Temps cum.</th><th>Heure passage</th><th>Arrêt</th><th>Barrière</th><th>Action / notes</th></tr></thead>
-            <tbody>${selected.segments.map((s)=>`<tr>
-              <td>${esc(s.name||'—')}</td><td>${km(s.cum_distance_km)}</td><td>${m(s.cum_dplus_m)}</td><td>${minToHhmm(s.cum_time_min)}</td><td>${esc(s.eta_hhmm_from_start||'—')}</td>
-              <td>${s.stop_min ? `${Math.round(s.stop_min)} min` : '—'}</td>
-              <td>${s.barrier_margin_min == null ? '—' : `${Math.round(s.barrier_margin_min)} min`}</td>
-              <td>${s.has_aid_station ? 'Ravito' : ''}</td>
-            </tr>`).join('')}</tbody>
-          </table></div>` : '<p class="strategy-muted">Aucun roadbook calculé pour le moment.</p>'}
-        </div></div>
-
-        <div class="card" data-course-section="params" style="margin-bottom:16px">
+<div class="card" data-course-section="params" style="margin-bottom:16px">
           <div class="card-body">
             <div class="sport-eyebrow"></div>
             ${(() => {
@@ -736,7 +745,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         has_ravitaillement: !!get('has_ravitaillement')?.checked,
         temps_arret_prevu_min: numOrNull('temps_arret_prevu_min'),
         stop_duration_min: numOrNull('temps_arret_prevu_min'),
-        barrier_time_min_from_start: (() => { const el = get('barrier_time_min_from_start'); return el ? hhmmToMin(el.value) : null; })(),
+        barrier_time_min_from_start: (() => { const el = get('barrier_time_min_from_start'); return el ? barrierClockToMinFromStart(el.value, state.roadbook.date_heure_depart) : null; })(),
         notes: val('notes') || null,
       };
     };

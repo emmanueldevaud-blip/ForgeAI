@@ -33,6 +33,24 @@ function minToHhmm(v) {
   const h = Math.floor(total / 60); const mm = total % 60;
   return `${String(h).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
 }
+
+function hhmmToMin(v) {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim();
+  if (!s) return null;
+  const m = s.match(/^(\d{1,3}):([0-5]\d)$/);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  const n = Number(String(s).replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+function barrierInputValue(v) {
+  if (v === null || v === undefined || v === '') return '';
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '';
+  const total = Math.max(0, Math.round(n));
+  const h = Math.floor(total / 60); const mm = total % 60;
+  return `${String(h).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
+}
 function fmtDateTime(v) {
   if (!v) return '-';
   const d = new Date(v);
@@ -259,7 +277,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         <div class="strategy-actions strategy-no-print" data-course-main="1">
           <button type="button" class="btn btn-primary btn-sm" data-strategy-refresh>Actualiser</button>
           <button type="button" class="btn btn-secondary btn-sm" data-strategy-print>Imprimer / Export PDF</button>
-          <span class="strategy-muted" id="auto-calc-msg">${esc(state.segmentMsg || 'Modifications et recalcul automatiques.')}</span>
+          <span class="strategy-muted" id="auto-calc-msg">${esc(state.segmentMsg || '')}</span>
         </div>
 
         <div data-course-main="1">${coherenceBlock()}</div>
@@ -310,7 +328,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           </div>
           <div style="overflow:auto;margin-top:10px">
           <table class="strategy-table strategy-editor">
-            <thead><tr><th class="strategy-no-print" style="width:34px"></th><th>#</th><th>Nom</th><th>Km cum.</th><th>Km seg.</th><th>D+ seg.</th><th>D- seg.</th><th>Ravito</th><th>Arrêt (min)</th><th>Barrière (min)</th><th>Notes</th><th class="strategy-no-print">Actions</th></tr></thead>
+            <thead><tr><th class="strategy-no-print" style="width:34px"></th><th>#</th><th>Nom</th><th>Km cum.</th><th>Km seg.</th><th>D+ seg.</th><th>D- seg.</th><th>Ravito</th><th>Arrêt (min)</th><th>Barrière (hh:mm)</th><th class="strategy-no-print">Actions</th></tr></thead>
             <tbody id="cp-tbody">
               ${state.checkpoints.map((cp, idx) => `
                 <tr data-cp-row="${cp.id}" data-cp-id="${cp.id}">
@@ -323,8 +341,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   <td><input data-cp-field="dminus_depuis_precedent" type="number" step="1" value="${cp.dminus_depuis_precedent ?? ''}" /></td>
                   <td style="text-align:center"><input data-cp-field="has_ravitaillement" type="checkbox" ${cp.has_ravitaillement ? 'checked' : ''} /></td>
                   <td><input data-cp-field="temps_arret_prevu_min" type="number" step="1" value="${cp.temps_arret_prevu_min ?? cp.stop_duration_min ?? ''}" /></td>
-                  <td><input data-cp-field="barrier_time_min_from_start" type="number" step="1" value="${cp.barrier_time_min_from_start ?? ''}" /></td>
-                  <td><input data-cp-field="notes" type="text" value="${esc(cp.notes || '')}" style="min-width:120px" /></td>
+                  <td><input data-cp-field="barrier_time_min_from_start" type="text" placeholder="HH:MM" value="${barrierInputValue(cp.barrier_time_min_from_start)}" style="min-width:72px" /></td>
                   <td class="strategy-no-print" style="white-space:nowrap">
                     <span class="strategy-muted" data-cp-status="${cp.id}" style="font-size:11px;margin-right:6px"></span>
                     <button type="button" class="btn btn-link btn-sm" data-cp-delete="${cp.id}" style="color:#b91c1c">Suppr.</button>
@@ -387,7 +404,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
         <div class="card" data-course-section="nutrition" style="margin-bottom:16px"><div class="card-body">
           <div class="sport-eyebrow">Nutrition / hydratation (par segment)</div>
-          <div class="strategy-muted" style="margin-top:4px">Édition par segment persisté. Les cibles horaires et quantités sont des estimations de travail (référence Excel / paramètres) — pas une prescription médicale/nutritionnelle validée.</div>
           ${state.segments.length ? `
           <div style="overflow:auto;margin-top:10px"><table class="strategy-table strategy-editor">
             <thead><tr><th>Segment</th><th>Durée est. (min)</th><th>Eau (ml)</th><th>Glucides (g)</th><th>Sodium (mg)</th><th>Cible eau ml/h</th><th>Cible glucides g/h</th><th>Cible sodium mg/h</th><th>Produits / notes</th><th class="strategy-no-print">Action</th></tr></thead>
@@ -414,7 +430,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           <div style="margin-top:10px;font-size:13px;line-height:1.7">
             <div><strong>Référence globale (durée totale ${num(nutrition.hours,2)} h) :</strong></div>
             <div>Eau : ${num(nutrition.water_ml,0)} ml (${num((nutrition.water_ml||0)/(nutrition.hours||1),0)} ml/h) · Glucides : ${num(nutrition.carbs_g,0)} g (${num((nutrition.carbs_g||0)/(nutrition.hours||1),0)} g/h) · Sodium (réf. Excel) : ${num(nutrition.sodium_g,2)} g (${num((nutrition.sodium_g||0)/(nutrition.hours||1),2)} g/h, unité classeur "gr")</div>
-          </div>` : '<p class="strategy-muted" style="margin-top:8px">Nutrition de référence calculée après recalcul.</p>'}
+          </div>` : ''}
         </div></div>
 
         <div class="card strategy-print-root" data-course-section="strategie" style="margin-bottom:12px"><div class="card-body">
@@ -431,12 +447,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               <td>${s.has_aid_station ? 'Ravito' : ''}</td>
             </tr>`).join('')}</tbody>
           </table></div>` : '<p class="strategy-muted">Aucun roadbook calculé pour le moment.</p>'}
-          <p class="strategy-muted" style="margin-top:10px">Document généré par ForgeAI (estimation). Vérifier barrières horaires, météo, matériel et autonomie avant départ. Nutrition = référence/estimation, pas prescription médicale.</p>
         </div></div>
 
         <div class="card" data-course-section="params" style="margin-bottom:16px">
           <div class="card-body">
-            <div class="sport-eyebrow">Paramètres de course (base de calcul)</div>
+            <div class="sport-eyebrow"></div>
             ${(() => {
               const DEFAULT_COEFFS = { lt3: 6.75, lt5: 7.25, le9: 9.0, gt9: 12.0 };
               const DEFAULTS = {
@@ -523,7 +538,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
                       <div>
                         <div style="font-weight:700;color:inherit">Allures communes (pente)</div>
-                        <div class="strategy-muted">Appliquées aux 3 stratégies</div>
+                        <div class="strategy-muted"></div>
                       </div>
                       <button type="button" class="btn btn-secondary btn-sm" data-param-reset="__common__">Réinitialiser défauts</button>
                     </div>
@@ -538,16 +553,20 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
                       <div>
                         <div style="font-weight:700;color:inherit">Nutrition (cibles par heure)</div>
-                        <div class="strategy-muted">Consommations par heure visées (appliquées aux stratégies)</div>
+                        <div class="strategy-muted"></div>
                       </div>
                     </div>
                     <div data-param-card="__common_nutrition__">
-                      ${nutritionRows.map(row => field('__common__', row, (eq.p ? (eq.p[row.key] ?? null) : null))).join('')}
+                      ${nutritionRows.map(row => {
+                        const defaults = { target_water_ml_per_h: 500, target_carbs_g_per_h: 60, target_sodium_mg_per_h: 1600 };
+                        const v = (eq.p && eq.p[row.key] != null) ? eq.p[row.key] : defaults[row.key];
+                        return field('__common__', row, v);
+                      }).join('')}
                     </div>
                   </div>
                 </div>
 
-                                <div style="font-weight:700;color:#0f172a;margin:6px 0 8px">Stratégies</div>
+                                <div style="font-weight:700;color:inherit;margin:0 0 8px">Stratégies</div>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;">
                   ${stratCard('equilibre','Équilibré')}
                   ${stratCard('ambitieux','Ambitieux')}
@@ -645,7 +664,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         has_ravitaillement: !!get('has_ravitaillement')?.checked,
         temps_arret_prevu_min: numOrNull('temps_arret_prevu_min'),
         stop_duration_min: numOrNull('temps_arret_prevu_min'),
-        barrier_time_min_from_start: numOrNull('barrier_time_min_from_start'),
+        barrier_time_min_from_start: (() => { const el = get('barrier_time_min_from_start'); return el ? hhmmToMin(el.value) : null; })(),
         notes: val('notes') || null,
       };
     };

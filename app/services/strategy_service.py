@@ -395,7 +395,7 @@ class StrategyService:
                 from datetime import timedelta
                 roadbook.heure_arrivee_estimee = _utc(course.start_time) + timedelta(minutes=float(selected_result["total_time_min"]))
 
-            # Sync nutrition segments: apply global targets when provided, and always recalculate quantities from duration + targets.
+            # Sync nutrition segments: create missing rows and recalculate quantities from duration + targets.
             segs_for_nut = (await self.db.execute(
                 select(Segment).where(Segment.roadbook_id == roadbook.id).order_by(Segment.ord_idx.asc(), Segment.id.asc())
             )).scalars().all()
@@ -403,12 +403,13 @@ class StrategyService:
                 select(NutritionSegment).join(Segment, Segment.id == NutritionSegment.segment_id).where(Segment.roadbook_id == roadbook.id)
             )).scalars().all()
             nut_by_seg = {int(n.segment_id): n for n in nut_rows if n.segment_id is not None}
-            has_global_targets = (water_ml_per_h is not None or carbs_g_per_h is not None or sodium_mg_per_h is not None)
+            # Fallback defaults (Bourbon reference) used for auto-fill when no target is set.
+            default_water_ml_per_h = 500.0
+            default_carbs_g_per_h = 60.0
+            default_sodium_mg_per_h = 1600.0
             for seg in segs_for_nut:
                 nut = nut_by_seg.get(int(seg.id))
                 if nut is None:
-                    if not has_global_targets:
-                        continue
                     nut = NutritionSegment(segment_id=seg.id)
                     self.db.add(nut)
                     nut_rows.append(nut)
@@ -428,15 +429,22 @@ class StrategyService:
                     duration_min = float(seg.duree_totale_min)
                 if duration_min is not None and duration_min >= 0:
                     hours = duration_min / 60.0
-                    w = water_ml_per_h if water_ml_per_h is not None else _pnum(nut.target_water_ml_per_h)
-                    c = carbs_g_per_h if carbs_g_per_h is not None else _pnum(nut.target_carbs_g_per_h)
-                    s = sodium_mg_per_h if sodium_mg_per_h is not None else _pnum(nut.target_sodium_mg_per_h)
-                    if w is not None:
-                        nut.eau_ml = round(hours * w, 1)
-                    if c is not None:
-                        nut.glucides_g = round(hours * c, 1)
-                    if s is not None:
-                        nut.sodium_mg = round(hours * s, 1)
+                    w = water_ml_per_h if water_ml_per_h is not None else (_pnum(nut.target_water_ml_per_h) if _pnum(nut.target_water_ml_per_h) is not None else default_water_ml_per_h)
+                    c = carbs_g_per_h if carbs_g_per_h is not None else (_pnum(nut.target_carbs_g_per_h) if _pnum(nut.target_carbs_g_per_h) is not None else default_carbs_g_per_h)
+                    s = sodium_mg_per_h if sodium_mg_per_h is not None else (_pnum(nut.target_sodium_mg_per_h) if _pnum(nut.target_sodium_mg_per_h) is not None else default_sodium_mg_per_h)
+                    nut.eau_ml = round(hours * w, 1)
+                    nut.glucides_g = round(hours * c, 1)
+                    nut.sodium_mg = round(hours * s, 1)
+                    # Fill displayed targets with effective values when missing (keeps UI coherent).
+                    if nut.target_water_ml_per_h is None:
+                        nut.target_water_ml_per_h = w
+                    if nut.target_carbs_g_per_h is None:
+                        nut.target_carbs_g_per_h = c
+                    if nut.target_sodium_mg_per_h is None:
+                        nut.target_sodium_mg_per_h = s
+                # Keep duration in sync when missing.
+                if nut.duree_estimee_min is None and seg.duree_totale_min is not None:
+                    nut.duree_estimee_min = round(float(seg.duree_totale_min), 1)
 
             await self.db.flush()
             await self.db.commit()

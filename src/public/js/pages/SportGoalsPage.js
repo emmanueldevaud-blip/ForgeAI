@@ -784,6 +784,16 @@ export class SportGoalsPage {
     const g = goal || {};
     const meta = g.metadata_json || {};
     const dateVal = g.target_date ? String(g.target_date).slice(0, 10) : '';
+    const linkedRoadbook = (this.roadbooks || []).find(r => Number(r.goal_id) === Number(g.id)) || null;
+    const depRaw = linkedRoadbook?.date_heure_depart || '';
+    let depVal = '';
+    if (depRaw) {
+      const d = new Date(depRaw);
+      if (!Number.isNaN(d.getTime())) {
+        const pad = (n) => String(n).padStart(2,'0');
+        depVal = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+    }
     const esc = (v) => this._esc(v ?? '');
     const sel = (actual, expected) => (actual === expected ? 'selected' : '');
     const priority = g.priority || '';
@@ -809,6 +819,7 @@ export class SportGoalsPage {
           <div class="form-row">
             <label><span>Saison</span><select class="form-control" name="season_year">${this._seasonList().map(y => `<option value="${y}" ${Number((goal && goal.season_year) || this.year) === y ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
             <label><span>Date cible / course</span><input class="form-control" name="target_date" type="date" value="${esc(dateVal)}"></label>
+            <label><span>Heure de départ</span><input class="form-control" name="roadbook_departure" type="datetime-local" value="${esc(depVal)}"></label>
             <label><span>Type course</span><select class="form-control" name="race_type">
               <option value="ultra" ${sel(g.race_type || 'ultra', 'ultra')}>Ultra-trail</option>
               <option value="trail" ${sel(g.race_type, 'trail')}>Trail</option>
@@ -861,6 +872,17 @@ export class SportGoalsPage {
         }
         if (Number(payload.season_year) && Number(payload.season_year) !== this.year) {
           this.year = Number(payload.season_year);
+        }
+        // Sync departure time to linked roadbook (used by strategy ETA / night calc)
+        const depInput = form.querySelector('[name="roadbook_departure"]');
+        const depVal = depInput ? depInput.value : '';
+        const linkedRoadbook = (this.roadbooks || []).find(r => Number(r.goal_id) === Number((savedGoal || goal || {}).id));
+        if (linkedRoadbook) {
+          try {
+            await updateRoadbookApi(linkedRoadbook.id, { date_heure_depart: depVal ? new Date(depVal).toISOString() : null });
+          } catch (e) {
+            console.warn('Mise a jour heure depart roadbook echouee', e);
+          }
         }
         modal.close();
       } catch (error) {

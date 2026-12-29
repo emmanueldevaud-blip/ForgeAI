@@ -59,6 +59,7 @@ from app.schemas.sport import (
     SegmentResponse,
     SegmentUpdate,
     NutritionProductCreate,
+    NutritionProductUpdate,
     NutritionProductResponse,
     NutritionSegmentCreate,
     NutritionSegmentResponse,

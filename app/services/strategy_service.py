@@ -271,6 +271,149 @@ class StrategyService:
         base.name = strategy.scenario_type if strategy.scenario_type in SCENARIO_ORDER else "equilibre"  # type: ignore[assignment]
         return base
 
+    async def analyze_activity_segments(self, roadbook_id: int, activity_id: int) -> dict[str, Any]:
+        import math
+        roadbook = await self.get_owned_roadbook(roadbook_id)
+        checkpoints = await self.load_checkpoints(roadbook_id)
+        segments = await self.load_segments(roadbook_id)
+        # load activity with track points
+        res = await self.db.execute(
+            select(SportActivity).options(selectinload(SportActivity.track_points)).where(
+                SportActivity.id == activity_id,
+                SportActivity.athlete_id == self.athlete.id,
+            )
+        )
+        activity = res.scalar_one_or_none()
+        if activity is None:
+            raise ValueError("Activité introuvable")
+
+        def haversine_km(lat1, lon1, lat2, lon2):
+            R = 6371.0
+            p1, p2 = math.radians(lat1), math.radians(lat2)
+            dphi = math.radians(lat2 - lat1)
+            dl = math.radians(lon2 - lon1)
+            a = math.sin(dphi/2)**2 + math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
+            return 2*R*math.asin(min(1, math.sqrt(a)))
+
+        pts = sorted(list(activity.track_points or []), key=lambda p: (p.sequence or 0, p.recorded_at or datetime.min.replace(tzinfo=timezone.utc)))
+        profile = []  # (cum_km, elapsed_min)
+        cum_km = 0.0
+        prev = None
+        t0 = None
+        for p in pts:
+            if p.latitude is None or p.longitude is None:
+                continue
+            if prev is not None:
+                cum_km += haversine_km(prev.latitude, prev.longitude, p.latitude, p.longitude)
+            if p.recorded_at is not None:
+                if t0 is None:
+                    t0 = p.recorded_at
+                elapsed_min = max(0.0, (p.recorded_at - t0).total_seconds() / 60.0)
+            else:
+                elapsed_min = None
+            profile.append((cum_km, elapsed_min, p.elevation_m))
+            prev = p
+        # fallback: if no timestamps but we have points, use speed? skip
+        has_time = any(e is not None for _, e, _ in profile)
+
+        def elapsed_at_km(target_km):
+            if not profile or not has_time:
+                return None
+            if target_km <= 0:
+                return 0.0
+            # find surrounding points
+            prev_pt = None
+            for km, elapsed, _ele in profile:
+                if elapsed is None:
+                    continue
+                if km >= target_km:
+                    if prev_pt is None:
+                        return elapsed
+                    km0, e0 = prev_pt
+                    if km == km0:
+                        return elapsed
+                    ratio = (target_km - km0) / (km - km0)
+                    return e0 + ratio * (elapsed - e0)
+                prev_pt = (km, elapsed)
+            # beyond end: return last known elapsed
+            for km, elapsed, _ele in reversed(profile):
+                if elapsed is not None:
+                    return elapsed
+            return None
+
+        # planned segments reference (selected scenario from comparison not stored here; use segments table as planned reference)
+        # Build planned per checkpoint cum distance/time from segments
+        planned_rows = []
+        cum_planned_min = 0.0
+        for idx, seg in enumerate(segments):
+            cum_planned_min += float(seg.duree_totale_min or 0)
+            planned_rows.append({
+                'segment_id': seg.id,
+                'ord_idx': seg.ord_idx,
+                'name': seg.name or f'Segment {idx+1}',
+                'km_cum': float(seg.km_cumules) if seg.km_cumules is not None else None,
+                'dplus_m': None,
+                'dminus_m': None,
+                'planned_cum_min': cum_planned_min,
+                'planned_seg_min': float(seg.duree_totale_min or 0),
+                'planned_moving_min': float(seg.duree_cours_min) if seg.duree_cours_min is not None else None,
+                'planned_pace_min_per_km': float(seg.allure_estimee_min_per_km) if seg.allure_estimee_min_per_km is not None else None,
+            })
+        # enrich with checkpoint d+/d- by matching aval checkpoint
+        cp_by_id = {c.id: c for c in checkpoints}
+        for row, seg in zip(planned_rows, segments):
+            cp = cp_by_id.get(seg.checkpoint_aval_id)
+            if cp:
+                row['dplus_m'] = float(cp.dplus_depuis_precedent) if cp.dplus_depuis_precedent is not None else None
+                row['dminus_m'] = float(cp.dminus_depuis_precedent) if cp.dminus_depuis_precedent is not None else None
+                row['checkpoint_name'] = cp.nom
+
+        # compute real per segment
+        prev_real = 0.0
+        prev_km = 0.0
+        real_available = bool(profile and has_time)
+        for row in planned_rows:
+            km_cum = row['km_cum']
+            if real_available and km_cum is not None:
+                real_cum = elapsed_at_km(float(km_cum))
+            else:
+                real_cum = None
+            if real_cum is not None:
+                row['real_cum_min'] = real_cum
+                row['real_seg_min'] = max(0.0, real_cum - prev_real)
+                seg_dist = (float(km_cum) - prev_km) if (km_cum is not None) else None
+                row['real_pace_min_per_km'] = (row['real_seg_min'] / seg_dist) if (seg_dist and seg_dist > 0.05) else None
+                row['delta_cum_min'] = real_cum - row['planned_cum_min'] if row['planned_cum_min'] is not None else None
+                row['delta_seg_min'] = row['real_seg_min'] - row['planned_seg_min'] if row['planned_seg_min'] is not None else None
+                prev_real = real_cum
+                prev_km = float(km_cum) if km_cum is not None else prev_km
+            else:
+                row['real_cum_min'] = None
+                row['real_seg_min'] = None
+                row['real_pace_min_per_km'] = None
+                row['delta_cum_min'] = None
+                row['delta_seg_min'] = None
+                if km_cum is not None:
+                    prev_km = float(km_cum)
+
+        return {
+            'roadbook_id': roadbook.id,
+            'activity': {
+                'id': activity.id,
+                'started_at': activity.started_at.isoformat() if activity.started_at else None,
+                'duration_seconds': activity.duration_seconds,
+                'distance_m': activity.distance_m,
+                'elevation_gain_m': activity.elevation_gain_m,
+                'avg_pace_sec_km': activity.avg_pace_sec_km,
+                'sport_type': activity.sport_type,
+            },
+            'has_track_points': bool(profile),
+            'has_timestamps': has_time,
+            'track_points_count': len(profile),
+            'segments': planned_rows,
+            'message': None if real_available else ("Aucun point GPS horodaté exploitable sur cette activité (comparaison segment par segment indisponible)." if not profile else "Points GPS sans horodatage exploitable."),
+        }
+
     async def get_calibration_context(self) -> dict[str, Any]:
         """Derive calibration hints from real measured activities (Garmin/manual). No invented data."""
         res = await self.db.execute(

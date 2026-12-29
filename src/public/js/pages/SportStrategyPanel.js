@@ -18,6 +18,8 @@ import {
   createNutritionProduct,
   updateNutritionProduct,
   deleteNutritionProduct,
+  listSportActivities,
+  analyzeRoadbookActivity,
 } from '../services/sportApi.js';
 
 function esc(value) {
@@ -170,7 +172,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     checkpoints: [], segments: [], nutrition: [], strategies: [], nutritionProducts: [],
     comparison: null, loading: true, error: null, busy: false,
     selectedScenario: null, segmentMsg: null, nutritionMsg: null,
-    activeTab: (initialTab === 'strategie' || initialTab === 'nutrition' || initialTab === 'params') ? initialTab : 'roadbook',
+    activeTab: (['strategie','nutrition','params','analyse'].includes(initialTab)) ? initialTab : 'roadbook',
   };
 
   const modal = document.createElement('div');
@@ -257,6 +259,180 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       <ul style="margin:8px 0 0;padding-left:18px;line-height:1.7">${issues.map(i => `<li style="color:${color(i.level)}"><strong>${esc(i.level || 'info')}</strong> - ${esc(i.message || i.code || '')}</li>`).join('')}</ul>
     </div></div>`;
   }
+  function _activityPaceMinPerKm(a) {
+    if (!a) return null;
+    if (a.avg_pace_sec_km && Number(a.avg_pace_sec_km) > 0) return Number(a.avg_pace_sec_km) / 60;
+    const distKm = Number(a.distance_m || 0) / 1000;
+    const durMin = Number(a.duration_seconds || 0) / 60;
+    if (distKm > 0 && durMin > 0) return durMin / distKm;
+    return null;
+  }
+  function _fmtDur(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60);
+    return `${h}h${String(m).padStart(2,'0')}`;
+  }
+  function _pickClosestActivity(activities, goalDateStr) {
+    if (!activities.length) return null;
+    const target = goalDateStr ? new Date(String(goalDateStr).slice(0,10) + 'T12:00:00Z').getTime() : null;
+    const scored = activities.map(a => {
+      const t = a.started_at ? new Date(a.started_at).getTime() : NaN;
+      const distDays = (target != null && Number.isFinite(t)) ? Math.abs(t - target) / 86400000 : 9999;
+      const type = String(a.sport_type || '').toLowerCase();
+      const isRun = /run|trail|hike|walk|course|randonn/.test(type) ? 0 : 1;
+      return { a, distDays, isRun };
+    }).sort((x,y) => x.isRun - y.isRun || x.distDays - y.distDays || (new Date(y.a.started_at||0) - new Date(x.a.started_at||0)));
+    return scored[0]?.a || activities[0];
+  }
+  async function loadAnalysisIfNeeded() {
+    if (state.analysis.loading || state.analysis.activities.length) return;
+    state.analysis.loading = true;
+    state.analysis.error = null;
+    try {
+      const res = await listSportActivities({ page: 1, page_size: 100 });
+      const items = Array.isArray(res) ? res : (res?.items || []);
+      state.analysis.activities = items;
+      const goalDate = state.goal?.target_date || (state.roadbook?.date_heure_depart || '').slice(0,10);
+      const picked = _pickClosestActivity(items, goalDate);
+      state.analysis.selectedActivityId = picked ? Number(picked.id) : null;
+    } catch (e) {
+      state.analysis.error = e?.data?.detail || e?.message || 'Erreur chargement activités';
+    } finally {
+      state.analysis.loading = false;
+      render();
+    }
+  }
+
+  async function loadSegmentAnalysisIfNeeded() {
+    const actId = state.analysis.selectedActivityId ? Number(state.analysis.selectedActivityId) : null;
+    if (!actId) { state.analysis.segmentAnalysis = null; state.analysis.segmentActivityId = null; return; }
+    if (state.analysis.segmentLoading) return;
+    if (state.analysis.segmentActivityId === actId && state.analysis.segmentAnalysis) return;
+    state.analysis.segmentLoading = true;
+    state.analysis.segmentError = null;
+    try {
+      const res = await analyzeRoadbookActivity(state.roadbook.id, actId);
+      state.analysis.segmentAnalysis = res;
+      state.analysis.segmentActivityId = actId;
+    } catch (e) {
+      state.analysis.segmentError = e?.data?.detail || e?.message || 'Erreur analyse segment par segment';
+      state.analysis.segmentAnalysis = null;
+      state.analysis.segmentActivityId = actId;
+    } finally {
+      state.analysis.segmentLoading = false;
+      render();
+    }
+  }
+
+  function analysisSectionHtml() {
+    const aState = state.analysis;
+    const goalDate = state.goal?.target_date || (state.roadbook?.date_heure_depart || '').slice(0,10) || null;
+    const activities = Array.isArray(aState.activities) ? aState.activities : [];
+    const selected = activities.find(a => Number(a.id) === Number(aState.selectedActivityId)) || null;
+    const planned = (state.comparison?.scenarios || []).find(s => s.scenario === (state.comparison?.selected_scenario || state.selectedScenario)) || (state.comparison?.scenarios || [])[0] || null;
+    const realPace = _activityPaceMinPerKm(selected);
+    const realDistKm = selected?.distance_m != null ? Number(selected.distance_m) / 1000 : null;
+    const realDurMin = selected?.duration_seconds != null ? Number(selected.duration_seconds) / 60 : null;
+    const realDplus = selected?.elevation_gain_m != null ? Number(selected.elevation_gain_m) : null;
+    const plannedPace = (planned?.distance_km && planned?.total_time_min) ? (planned.total_time_min / Math.max(0.001, planned.distance_km)) : null;
+    const paceDelta = (realPace != null && plannedPace != null) ? (realPace - plannedPace) : null;
+    const suggestedBasePace = realPace != null ? (Math.round(realPace * 100) / 100) : null; // base from real race pace
+
+    const options = activities
+      .slice()
+      .sort((a,b) => new Date(b.started_at||0) - new Date(a.started_at||0))
+      .slice(0, 100)
+      .map(a => {
+        const pace = _activityPaceMinPerKm(a);
+        const dist = a.distance_m != null ? (Number(a.distance_m)/1000).toFixed(1) + ' km' : '-';
+        const when = a.started_at ? fmtDateTime(a.started_at) : '-';
+        const label = `${when} — ${esc(a.sport_type || 'activité')} — ${dist}${pace ? ' — ' + pace.toFixed(2) + ' min/km' : ''}`;
+        return `<option value="${esc(a.id)}" ${Number(a.id)===Number(aState.selectedActivityId)?'selected':''}>${label}</option>`;
+      }).join('');
+
+    const segA = state.analysis.segmentAnalysis;
+    const segRows = (segA && Array.isArray(segA.segments)) ? segA.segments : [];
+    const segTable = (selected && state.analysis.segmentLoading) ? '<p class="strategy-muted" style="margin-top:10px">Chargement analyse segment par segment…</p>'
+      : (selected && state.analysis.segmentError) ? `<p style="margin-top:10px;color:#b91c1c;font-size:13px">${esc(state.analysis.segmentError)}</p>`
+      : (selected && segRows.length && Number(state.analysis.segmentActivityId) === Number(selected.id)) ? `
+        <div style="margin-top:14px">
+          <div class="sport-eyebrow">Comparaison segment par segment</div>
+          ${segA?.message ? `<p class="strategy-muted" style="margin:6px 0 0">${esc(segA.message)}</p>` : `<p class="strategy-muted" style="margin:6px 0 0">Basé sur les points GPS horodatés de l'activité (distance cumulée).</p>`}
+          <div style="overflow:auto;margin-top:8px"><table class="strategy-table">
+            <thead><tr><th>Segment</th><th>Km cum.</th><th>Prévu seg.</th><th>Réel seg.</th><th>Écart seg.</th><th>Prévu cum.</th><th>Réel cum.</th><th>Écart cum.</th><th>Allure réelle</th></tr></thead>
+            <tbody>
+              ${segRows.map(r => {
+                const dSeg = (r.delta_seg_min!=null) ? ((r.delta_seg_min>=0?'+':'') + Math.round(r.delta_seg_min) + ' min') : '-';
+                const dCum = (r.delta_cum_min!=null) ? ((r.delta_cum_min>=0?'+':'') + Math.round(r.delta_cum_min) + ' min') : '-';
+                const style = (r.delta_cum_min!=null && r.delta_cum_min>0) ? 'color:#b91c1c' : (r.delta_cum_min!=null && r.delta_cum_min<0 ? 'color:#166534' : '');
+                return `<tr>
+                  <td>${esc(r.name || r.checkpoint_name || ('Segment '+((r.ord_idx??0)+1)))}</td>
+                  <td>${r.km_cum!=null ? Number(r.km_cum).toFixed(2) : '-'}</td>
+                  <td>${r.planned_seg_min!=null ? minToHhmm(r.planned_seg_min) : '-'}</td>
+                  <td>${r.real_seg_min!=null ? minToHhmm(r.real_seg_min) : '-'}</td>
+                  <td style="${style}">${dSeg}</td>
+                  <td>${r.planned_cum_min!=null ? minToHhmm(r.planned_cum_min) : '-'}</td>
+                  <td>${r.real_cum_min!=null ? minToHhmm(r.real_cum_min) : '-'}</td>
+                  <td style="${style}">${dCum}</td>
+                  <td>${r.real_pace_min_per_km!=null ? r.real_pace_min_per_km.toFixed(2)+' min/km' : '-'}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table></div>
+        </div>` : (selected ? '<p class="strategy-muted" style="margin-top:10px">Analyse segment par segment en attente (points GPS requis).</p>' : '');
+
+    const compRows = selected ? `
+      <div style="overflow:auto;margin-top:10px"><table class="strategy-table">
+        <thead><tr><th>Indicateur</th><th>Réel (Garmin)</th><th>Prévu (${esc(scenarioLabel(planned?.scenario || state.selectedScenario))})</th><th>Écart</th></tr></thead>
+        <tbody>
+          <tr><td>Distance</td><td>${realDistKm!=null ? realDistKm.toFixed(2)+' km' : '-'}</td><td>${planned?.distance_km!=null ? Number(planned.distance_km).toFixed(2)+' km' : '-'}</td><td>${(realDistKm!=null && planned?.distance_km!=null) ? ((realDistKm-planned.distance_km)>=0?'+':'') + (realDistKm-planned.distance_km).toFixed(2)+' km' : '-'}</td></tr>
+          <tr><td>D+</td><td>${realDplus!=null ? Math.round(realDplus)+' m' : '-'}</td><td>${planned?.dplus_m!=null ? Math.round(planned.dplus_m)+' m' : '-'}</td><td>${(realDplus!=null && planned?.dplus_m!=null) ? ((realDplus-planned.dplus_m)>=0?'+':'') + Math.round(realDplus-planned.dplus_m)+' m' : '-'}</td></tr>
+          <tr><td>Temps total</td><td>${realDurMin!=null ? minToHhmm(realDurMin) : '-'}</td><td>${planned?.total_time_min!=null ? minToHhmm(planned.total_time_min) : '-'}</td><td>${(realDurMin!=null && planned?.total_time_min!=null) ? ((realDurMin-planned.total_time_min)>=0?'+':'') + Math.round(realDurMin-planned.total_time_min)+' min' : '-'}</td></tr>
+          <tr><td>Allure moyenne</td><td>${realPace!=null ? realPace.toFixed(2)+' min/km' : '-'}</td><td>${plannedPace!=null ? plannedPace.toFixed(2)+' min/km' : '-'}</td><td>${paceDelta!=null ? ((paceDelta>=0?'+':'') + paceDelta.toFixed(2)+' min/km') : '-'}</td></tr>
+        </tbody>
+      </table></div>
+      ${segTable}` : '<p class="strategy-muted" style="margin-top:8px">Sélectionne une activité Garmin pour voir la comparaison.</p>';
+
+    const suggestionBlock = (selected && suggestedBasePace != null) ? `
+      <div class="card" style="margin-top:12px;border:1px solid #dbeafe;background:#f8fbff"><div class="card-body">
+        <div class="sport-eyebrow">Ajustement proposé (base Équilibré → appliqué aux 2 scénarios)</div>
+        <div style="font-size:13px;line-height:1.7;margin-top:6px">
+          <div><strong>Allure de base proposée :</strong> ${suggestedBasePace.toFixed(2)} min/km <span class="strategy-muted">(issue de l'allure réelle mesurée)</span></div>
+          <div class="strategy-muted">Les autres paramètres (fatigue, nuit, marche, nutrition) sont conservés. Le recalcul sera lancé après application.</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+          <button type="button" class="btn btn-primary btn-sm" data-analysis-apply data-pace="${esc(String(suggestedBasePace))}">Appliquer l'ajustement (Équilibré + Ambitieux)</button>
+          <span class="strategy-muted" id="analysis-msg">${esc(aState.applied || '')}</span>
+        </div>
+      </div></div>` : '';
+
+    return `
+      <div class="card" data-course-section="analyse" style="margin-bottom:16px"><div class="card-body">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap">
+          <div>
+            <div class="sport-eyebrow">Analyse post-course</div>
+            <h3 style="margin:4px 0 0">Réel vs prévu & ajustement des paramètres</h3>
+            <div class="strategy-muted" style="margin-top:4px">Compare une activité Garmin réelle à la stratégie planifiée, puis ajuste les paramètres.</div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;display:grid;gap:10px">
+          <label style="display:block">
+            <span style="display:block;font-size:13px;font-weight:600;margin-bottom:4px">Activité Garmin (auto : la plus proche de la date de course)</span>
+            <select class="form-control" id="analysis-activity-select" ${aState.loading ? 'disabled' : ''}>
+              <option value="">${aState.loading ? 'Chargement des activités...' : '— Sélectionner une activité —'}</option>
+              ${options}
+            </select>
+          </label>
+          <div class="strategy-muted">Date course : ${esc(goalDate || '—')}${selected?.started_at ? ` · Activité sélectionnée : ${esc(fmtDateTime(selected.started_at))}` : ''}</div>
+          ${aState.error ? `<div style="color:#b91c1c;font-size:13px">${esc(aState.error)}</div>` : ''}
+        </div>
+
+        ${compRows}
+        ${suggestionBlock}
+      </div></div>`;
+  }
+
   function render() {
     if (!root) return;
     if (state.loading) { root.innerHTML = '<p class="strategy-muted">Chargement de la fiche course…</p>'; return; }
@@ -266,7 +442,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const selected = getSelectedResult();
     const rb = state.roadbook;
     const nutrition = cmp?.nutrition_reference;
-    const tab = (state.activeTab === 'strategie' || state.activeTab === 'nutrition' || state.activeTab === 'params') ? state.activeTab : 'roadbook';
+    const tab = (['strategie','nutrition','params','analyse'].includes(state.activeTab)) ? state.activeTab : 'roadbook';
     const tabBtn = (key, label) => `<button type="button" id="course-tab-${key}" class="tab-button ${tab===key?'tab-button--active':''}" data-course-tab="${key}" role="tab" aria-controls="course-panel-${key}" aria-selected="${tab===key?'true':'false'}" tabindex="${tab===key?'0':'-1'}">${label}</button>`;
 
     root.innerHTML = `
@@ -333,6 +509,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         ${tabBtn('roadbook','Roadbook')}
         ${tabBtn('strategie','Stratégie de course')}
         ${tabBtn('nutrition','Stratégie nutritionnelle')}
+        ${tabBtn('analyse','Analyse')}
         ${tabBtn('params','Paramètres')}
       </div>
 
@@ -510,6 +687,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             <div>Eau : ${num(nutrition.water_ml,0)} ml (${num((nutrition.water_ml||0)/(nutrition.hours||1),0)} ml/h) · Glucides : ${num(nutrition.carbs_g,0)} g (${num((nutrition.carbs_g||0)/(nutrition.hours||1),0)} g/h) · Sodium (réf. Excel) : ${num(nutrition.sodium_g,2)} g (${num((nutrition.sodium_g||0)/(nutrition.hours||1),2)} g/h, unité classeur "gr")</div>
           </div>` : ''}
         </div></div>
+        ${analysisSectionHtml()}
+
 
 <div class="card" data-course-section="params" style="margin-bottom:16px">
           <div class="card-body">
@@ -703,7 +882,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       sectionGroups.get(key).push(section);
     });
     const printRoot = root.querySelector('.strategy-print-root');
-    for (const key of ['roadbook', 'strategie', 'nutrition', 'params']) {
+    for (const key of ['roadbook', 'strategie', 'nutrition', 'params', 'analyse']) {
       const sections = sectionGroups.get(key) || [];
       if (!sections.length || !printRoot) continue;
       const panel = document.createElement('div');
@@ -723,7 +902,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     root.querySelectorAll('[data-course-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-course-tab');
-        if (!['roadbook','strategie','nutrition','params'].includes(next)) return;
+        if (!['roadbook','strategie','nutrition','params','analyse'].includes(next)) return;
         state.activeTab = next;
         render();
       });
@@ -758,6 +937,39 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       catch (_) { /* doRecalc handles state */ }
     });
     root.querySelector('[data-strategy-print]')?.addEventListener('click', () => window.print());
+
+    if (state.activeTab === 'analyse') { loadAnalysisIfNeeded(); if (state.analysis.selectedActivityId) loadSegmentAnalysisIfNeeded(); }
+    root.querySelector('#analysis-activity-select')?.addEventListener('change', (e) => {
+      state.analysis.selectedActivityId = e.target.value ? Number(e.target.value) : null;
+      state.analysis.applied = '';
+      state.analysis.segmentAnalysis = null;
+      state.analysis.segmentActivityId = null;
+      state.analysis.segmentError = null;
+      render();
+    });
+    root.querySelector('[data-analysis-apply]')?.addEventListener('click', async () => {
+      const btn = root.querySelector('[data-analysis-apply]');
+      const pace = Number(btn?.getAttribute('data-pace'));
+      if (!Number.isFinite(pace) || pace <= 0) return;
+      const msg = root.querySelector('#analysis-msg');
+      if (btn) { btn.disabled = true; btn.textContent = 'Application...'; }
+      try {
+        const targets = (state.strategies || []).filter(s => ['equilibre','ambitieux'].includes(s.scenario_type));
+        for (const st of targets) {
+          const params = { ...(st.parameters_json || {}) };
+          // base Equilibre: set base pace from real measured activity
+          params.allure_base_min_per_km = Math.round(pace * 100) / 100;
+          // keep existing multipliers/fatigue/night etc as-is
+          await updateStrategy(roadbook.id, st.id, { parameters_json: params, allure_cible_min_per_km: Math.round(pace * 100) / 100 });
+        }
+        state.analysis.applied = `Appliqué: allure de base ${pace.toFixed(2)} min/km sur Équilibré + Ambitieux.`;
+        await doRecalc('analyse post-course');
+      } catch (e) {
+        state.analysis.applied = '';
+        if (msg) msg.textContent = `Erreur: ${e?.data?.detail || e?.message || 'inconnue'}`;
+        if (btn) { btn.disabled = false; btn.textContent = "Appliquer l'ajustement (Équilibré + Ambitieux)"; }
+      }
+    });
 
     const autoMsg = () => root.querySelector('#auto-calc-msg');
     const doRecalc = async (reason = 'modification') => {

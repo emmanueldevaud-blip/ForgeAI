@@ -40,6 +40,10 @@ export async function analyzeSportActivity(activityId) {
   return sportApi.get(`/analysis/activities/${encodeURIComponent(activityId)}`);
 }
 
+export async function analyzeRoadbookActivity(roadbookId, activityId) {
+  return sportApi.get(`/roadbooks/${encodeURIComponent(roadbookId)}/analysis/activity/${encodeURIComponent(activityId)}`);
+}
+
 export async function getSportAthleteProfile() {
   return sportApi.get('/athlete/profile');
 }

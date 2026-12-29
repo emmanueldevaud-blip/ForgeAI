@@ -625,6 +625,19 @@ async def get_roadbook(
     roadbook.__dict__["nutrition_segments"] = list(nut_res.scalars().all())
     return roadbook
 
+@router.get("/roadbooks/{roadbook_id}/analysis/activity/{activity_id}")
+async def analyze_roadbook_activity(
+    roadbook_id: int,
+    activity_id: int,
+    service: StrategyService = Depends(get_strategy_service),
+):
+    try:
+        return await service.analyze_activity_segments(roadbook_id, activity_id)
+    except PermissionError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
 
 @router.patch("/roadbooks/{roadbook_id}")
 async def update_roadbook(

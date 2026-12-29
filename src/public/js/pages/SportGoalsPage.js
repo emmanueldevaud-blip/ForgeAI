@@ -1,6 +1,6 @@
 import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi, listStrategies, updateStrategy, recalculateRoadbook } from '../services/sportApi.js?v=28';
 import { openModal } from '../components/Modal.js';
-import { openStrategyPanel } from './SportStrategyPanel.js?v=23';
+import { openStrategyPanel } from './SportStrategyPanel.js?v=25';
 
 const GOAL_TYPES = [
   { value: 'race', label: 'Course trail/ultra', unit: 'km' },
@@ -234,6 +234,7 @@ export class SportGoalsPage {
           ${note ? `<div class="strategy-muted" style="margin-bottom:10px">${note}</div>` : ''}
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <button type="button" class="btn btn-primary btn-sm" data-course-open="${g.id}">Ouvrir la course</button>
+            ${hasRoadbook && (isPast || isDone || isMissed) ? `<button type="button" class="btn btn-secondary btn-sm" data-course-analyse="${g.id}">Analyser</button>` : ''}
             <button type="button" class="btn btn-secondary btn-sm" data-goal-edit="${g.id}">Modifier</button>
             <button type="button" class="btn btn-secondary btn-sm" data-goal-delete="${g.id}" style="color:#b91c1c">Supprimer</button>
           </div>
@@ -316,6 +317,9 @@ export class SportGoalsPage {
     // Course fiche (objectif -> roadbook -> stratégie)
     this.element.querySelectorAll('[data-course-open]').forEach(btn => {
       btn.addEventListener('click', () => this._openCourse(Number(btn.getAttribute('data-course-open'))));
+    });
+    this.element.querySelectorAll('[data-course-analyse]').forEach(btn => {
+      btn.addEventListener('click', () => this._openCourse(Number(btn.getAttribute('data-course-analyse')), 'analyse'));
     });
 
     // Legacy roadbook actions (kept for compatibility)
@@ -572,7 +576,7 @@ export class SportGoalsPage {
     });
   }
 
-  async _openCourse(goalId) {
+  async _openCourse(goalId, initialTab = 'roadbook') {
     const goal = (Array.isArray(this.goals) ? this.goals : []).find(g => Number(g.id) === Number(goalId));
     if (!goal) return;
     const roadbooks = Array.isArray(goal.roadbooks) ? goal.roadbooks : [];
@@ -596,7 +600,7 @@ export class SportGoalsPage {
         await this.initialize();
         this._renderContent();
         if (created && created.id) {
-          await this._openStrategyPanel(created.id, { initialTab: 'roadbook' });
+          await this._openStrategyPanel(created.id, { initialTab });
         }
       } catch (e) {
         const detail = e?.data?.detail;
@@ -608,7 +612,7 @@ export class SportGoalsPage {
       }
       return;
     }
-    await this._openStrategyPanel(rb.id, { initialTab: 'roadbook' });
+    await this._openStrategyPanel(rb.id, { initialTab });
   }
 
   async _openStrategyPanel(roadbookId, options = {}) {

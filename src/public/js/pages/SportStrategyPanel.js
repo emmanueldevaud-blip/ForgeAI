@@ -157,13 +157,12 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
   function coherenceBlock() {
     const issues = state.comparison?.coherence || [];
-    if (!issues.length) return '<div class="card" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Contrôles cohérence</div><p class="strategy-muted" style="margin:6px 0 0">Aucune incohérence détectée sur les contrôles automatiques (km/D+/D-/ordre/barrières/données de base).</p></div></div>';
+    if (!issues.length) return '';
     const color = (lvl) => lvl === 'error' ? '#dc2626' : (lvl === 'warning' ? '#b45309' : '#475569');
-    return `<div class="card" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Contrôles cohérence</div>
-      <ul style="margin:8px 0 0;padding-left:18px;line-height:1.7">${issues.map(i => `<li style="color:${color(i.level)}"><strong>${esc(i.level || 'info')}</strong> — ${esc(i.message || i.code || '')}</li>`).join('')}</ul>
+    return `<div class="card" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Controles coherence</div>
+      <ul style="margin:8px 0 0;padding-left:18px;line-height:1.7">${issues.map(i => `<li style="color:${color(i.level)}"><strong>${esc(i.level || 'info')}</strong> - ${esc(i.message || i.code || '')}</li>`).join('')}</ul>
     </div></div>`;
   }
-
   function render() {
     if (!root) return;
     if (state.loading) { root.innerHTML = '<p class="strategy-muted">Chargement de la fiche course…</p>'; return; }
@@ -248,10 +247,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 <div class="sport-eyebrow">Course</div>
                 <h3 style="margin:4px 0 6px">${esc(rb.nom_course || 'Roadbook')}</h3>
                 <div class="strategy-muted">Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m)}</div>
-                <div class="strategy-muted">Statut: ${esc(rb.status || 'draft')} · Source: ${esc(rb.reference_source || '—')} · Objectif: ${esc(rb.objectif_chrono || '—')}</div>
               </div>
               <div class="strategy-no-print" style="text-align:right">
-                <div class="strategy-muted">Stratégies: ${(state.strategies||[]).length} · Checkpoints: ${state.checkpoints.length} · Segments: ${state.segments.length}</div>
                 <div style="margin-top:6px"><span class="strategy-pill">Sélectionné: ${esc(scenarioLabel(state.selectedScenario))}</span></div>
               </div>
             </div>

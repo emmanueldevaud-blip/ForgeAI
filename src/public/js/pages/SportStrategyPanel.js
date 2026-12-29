@@ -303,7 +303,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
         <div class="card" data-course-section="roadbook" style="margin-bottom:16px"><div class="card-body">
           <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-            <div><div class="sport-eyebrow">Checkpoints (éditeur)</div><div class="strategy-muted">Modifie les valeurs puis sauvegarde la ligne. Recalcule ensuite pour mettre à jour les temps/segments.</div></div>
+            <div><div class="sport-eyebrow">Checkpoints (éditeur)</div><div class="strategy-muted">Modifie les valeurs : l’enregistrement et le recalcul se font automatiquement.</div></div>
             <button type="button" class="btn btn-secondary btn-sm strategy-no-print" data-cp-add-row>+ Ajouter checkpoint</button>
           </div>
           <div style="overflow:auto;margin-top:10px">
@@ -324,6 +324,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   <td><input data-cp-field="notes" type="text" value="${esc(cp.notes || '')}" style="min-width:120px" /></td>
                   <td class="strategy-no-print" style="white-space:nowrap">
                     <span class="strategy-muted" data-cp-status="${cp.id}" style="font-size:11px;margin-right:6px"></span>
+                    <button type="button" class="btn btn-link btn-sm" data-cp-insert="${cp.id}" title="Insérer un checkpoint après">+ Insérer</button>
                     <button type="button" class="btn btn-link btn-sm" data-cp-delete="${cp.id}" style="color:#b91c1c">Suppr.</button>
                   </td>
                 </tr>`).join('')}
@@ -648,6 +649,49 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         if (cpMsg()) cpMsg().textContent = `Erreur ajout: ${e?.data?.detail || e?.message || 'inconnue'}`;
         if (btn) btn.disabled = false;
       }
+    });
+
+    root.querySelectorAll('[data-cp-insert]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = Number(btn.getAttribute('data-cp-insert'));
+        if (!id) return;
+        btn.disabled = true;
+        try {
+          const existing = (await listCheckpoints(roadbook.id)) || [];
+          const list = Array.isArray(existing) ? [...existing] : [];
+          const idx = list.findIndex(c => Number(c.id) === id);
+          const insertAt = idx >= 0 ? idx + 1 : list.length;
+          const prev = list[insertAt - 1] || null;
+          const next = list[insertAt] || null;
+          const prevKm = prev?.km_cumule != null ? Number(prev.km_cumule) : 0;
+          const nextKm = next?.km_cumule != null ? Number(next.km_cumule) : (prevKm + 1);
+          const midKm = (prev && next) ? ((prevKm + nextKm) / 2) : (prevKm + 1);
+          const kmCum = Math.round(midKm * 100) / 100;
+          const kmPrev = Math.max(0, Math.round((kmCum - prevKm) * 100) / 100);
+          const payload = { nom: `CP ${insertAt + 1}`, ord_idx: insertAt, km_cumule: kmCum, km_depuis_precedent: kmPrev, dplus_depuis_precedent: 0, dminus_depuis_precedent: 0, has_ravitaillement: false, temps_arret_prevu_min: 0 };
+          list.splice(insertAt, 0, payload);
+          // adjust next checkpoint's km_depuis_precedent to keep consistency
+          const nextRow = list[insertAt + 1];
+          if (nextRow && nextRow.km_cumule != null) {
+            nextRow.km_depuis_precedent = Math.max(0, Math.round((Number(nextRow.km_cumule) - kmCum) * 100) / 100);
+          }
+          const full = list.map((c,i)=>({
+            nom: c.nom || `CP ${i+1}`, km_cumule: c.km_cumule ?? null, km_depuis_precedent: c.km_depuis_precedent ?? null,
+            dplus_depuis_precedent: c.dplus_depuis_precedent ?? null, dminus_depuis_precedent: c.dminus_depuis_precedent ?? null,
+            has_ravitaillement: !!c.has_ravitaillement, assistance_personnelle_autorisee: !!c.assistance_personnelle_autorisee,
+            recuperer_sac_possible: !!c.recuperer_sac_possible, temps_arret_prevu_min: c.temps_arret_prevu_min ?? null,
+            stop_duration_min: c.stop_duration_min ?? c.temps_arret_prevu_min ?? null, barrier_time_min_from_start: c.barrier_time_min_from_start ?? null,
+            barrier_time_at: c.barrier_time_at ?? null, ord_idx: i, notes: c.notes ?? null,
+          }));
+          await createCheckpoint(roadbook.id, full);
+          if (cpMsg()) cpMsg().textContent = 'Checkpoint inséré.';
+          await load(Boolean(state.comparison));
+          scheduleRecalc(800);
+        } catch (e) {
+          if (cpMsg()) cpMsg().textContent = `Erreur insertion: ${e?.data?.detail || e?.message || 'inconnue'}`;
+          btn.disabled = false;
+        }
+      });
     });
 
     // Auto-save checkpoints on change (no save button / no full reload)

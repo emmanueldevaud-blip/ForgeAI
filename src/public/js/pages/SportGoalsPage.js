@@ -904,14 +904,28 @@ export class SportGoalsPage {
         // Sync departure time to linked roadbook (used by strategy ETA / night calc)
         const depInput = form.querySelector('[name="roadbook_departure"]');
         const depVal = depInput ? depInput.value : '';
-        const linkedRoadbook = (this.roadbooks || []).find(r => Number(r.goal_id) === Number((savedGoal || goal || {}).id));
+        const goalId = Number((savedGoal || goal || {}).id);
+        const linkedRoadbook = (this.roadbooks || []).find(r => Number(r.goal_id) === goalId);
+        const depIso = depVal ? (depVal.length === 16 ? `${depVal}:00` : depVal) : null;
         if (linkedRoadbook) {
           try {
             // Send wall-clock time without browser timezone conversion.
-            const depIso = depVal ? (depVal.length === 16 ? `${depVal}:00` : depVal) : null;
             await updateRoadbookApi(linkedRoadbook.id, { date_heure_depart: depIso });
           } catch (e) {
             console.warn('Mise a jour heure depart roadbook echouee', e);
+          }
+        } else if (goalId && depIso) {
+          try {
+            await createRoadbookApi({
+              goal_id: goalId,
+              nom_course: (savedGoal || goal || {}).name || data.name || 'Roadbook',
+              date_heure_depart: depIso,
+              distance_totale_km: data.distance_km ?? null,
+              dplus_totaux_m: data.elevation_gain_m ?? null,
+              dminus_totaux_m: data.elevation_loss_m ?? null,
+            });
+          } catch (e) {
+            console.warn('Creation roadbook pour heure depart echouee', e);
           }
         }
         modal.close();

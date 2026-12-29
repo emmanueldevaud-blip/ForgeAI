@@ -383,7 +383,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   <td><input data-cp-field="dminus_depuis_precedent" type="number" step="1" value="${cp.dminus_depuis_precedent ?? ''}" /></td>
                   <td style="text-align:center"><input data-cp-field="has_ravitaillement" type="checkbox" ${cp.has_ravitaillement ? 'checked' : ''} /></td>
                   <td><input data-cp-field="temps_arret_prevu_min" type="number" step="1" value="${cp.temps_arret_prevu_min ?? cp.stop_duration_min ?? ''}" /></td>
-                  <td><input data-cp-field="barrier_time_min_from_start" type="text" placeholder="HH:MM" value="${barrierInputValue(cp.barrier_time_min_from_start, state.roadbook.date_heure_depart)}" style="min-width:72px" /></td>
+                  <td><input data-cp-field="barrier_time_min_from_start" type="time" value="${barrierInputValue(cp.barrier_time_min_from_start, state.roadbook.date_heure_depart)}" style="min-width:110px" /></td>
                   <td class="strategy-no-print" style="white-space:nowrap">
                     <span class="strategy-muted" data-cp-status="${cp.id}" style="font-size:11px;margin-right:6px"></span>
                     <button type="button" class="btn btn-link btn-sm" data-cp-delete="${cp.id}" style="color:#b91c1c">Suppr.</button>

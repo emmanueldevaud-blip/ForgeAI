@@ -258,11 +258,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         </div>
 
         <div class="strategy-actions strategy-no-print" data-course-main="1">
-          <button type="button" class="btn btn-primary btn-sm" data-strategy-recalc>Recalculer / comparer</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-strategy-refresh>Rafraîchir</button>
           <button type="button" class="btn btn-secondary btn-sm" data-strategy-print>Imprimer / Export PDF</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-save-segments-recalc>Enregistrer segments + recalculer</button>
-          <span class="strategy-muted">Le recalcul persiste la projection du scénario sélectionné. L'export PDF passe par l'impression navigateur.</span>
+          <span class="strategy-muted" id="auto-calc-msg">${esc(state.segmentMsg || 'Modifications et recalcul automatiques.')}</span>
         </div>
 
         <div data-course-main="1">${coherenceBlock()}</div>
@@ -292,7 +289,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 <td class="strategy-muted">pace x${num(p.pace_multiplier,2)} · fatigue ${num(p.fatigue_base_pct_per_hour,2)}%/h + ${num(p.fatigue_dplus_pct_per_1000m,2)}%/1000m D+ · nuit ${num(p.night_slowdown_pct,1)}% · marche ${p.walk_enabled ? `≥${num(p.walk_grade_up_pct_threshold,0)}%` : 'off'}</td>
                 <td class="strategy-no-print"><button type="button" class="btn btn-secondary btn-sm" data-strategy-select="${esc(s.scenario)}">Sélectionner</button></td>
               </tr>`; }).join('')}</tbody>
-          </table></div>` : '<p class="strategy-muted" style="margin:8px 0 0">Aucune comparaison calculée. Clique sur « Recalculer / comparer ».</p>'}
+          </table></div>` : '<p class="strategy-muted" style="margin:8px 0 0">Aucune comparaison calculée pour le moment. Le calcul se lance automatiquement après modification.</p>'}
         </div></div>
 
         <div class="strategy-charts" data-course-section="strategie">
@@ -362,11 +359,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   <td><input data-seg-field="fatigue_score" type="number" step="0.1" min="0" max="100" value="${s.fatigue_score ?? ''}" /></td>
                   <td><input data-seg-field="night_factor_applied" type="number" step="0.01" min="0" value="${s.night_factor_applied ?? ''}" /></td>
                   <td><input data-seg-field="notes" type="text" value="${esc(s.notes || '')}" style="min-width:120px" /></td>
-                  <td class="strategy-no-print"><button type="button" class="btn btn-secondary btn-sm" data-seg-save="${s.id}">Enregistrer</button></td>
+                  <td class="strategy-no-print"><span class="strategy-muted" data-seg-status="${s.id}"></span></td>
                 </tr>`;
               }).join('')}
             </tbody>
-          </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun segment persisté. Lance un recalcul pour générer les segments depuis les checkpoints.</p>'}
+          </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun segment persisté. Les segments seront générés automatiquement au prochain calcul.</p>'}
           <p class="strategy-muted" id="seg-editor-msg" style="margin-top:8px">${esc(state.segmentMsg || '')}</p>
         </div></div>
 
@@ -382,7 +379,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               <td>${s.barrier_margin_min == null ? '-' : `<span class="strategy-pill ${s.barrier_margin_min >= 0 ? 'ok' : 'bad'}">${s.barrier_margin_min >= 0 ? '+' : ''}${Math.round(s.barrier_margin_min)} min</span>`}</td>
               <td>${num(s.fatigue_factor,3)}x</td><td>${num(s.night_factor,2)}x</td>
             </tr>`).join('')}</tbody>
-          </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun détail calculé. Lance un recalcul.</p>'}
+          </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun détail calculé pour le moment.</p>'}
         </div></div>
 
         <div class="card" data-course-section="roadbook" style="margin-bottom:16px"><div class="card-body">
@@ -431,14 +428,13 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               <td>${s.barrier_margin_min == null ? '—' : `${Math.round(s.barrier_margin_min)} min`}</td>
               <td>${s.has_aid_station ? 'Ravito' : ''}</td>
             </tr>`).join('')}</tbody>
-          </table></div>` : '<p class="strategy-muted">Aucun roadbook calculé. Lance un recalcul.</p>'}
+          </table></div>` : '<p class="strategy-muted">Aucun roadbook calculé pour le moment.</p>'}
           <p class="strategy-muted" style="margin-top:10px">Document généré par ForgeAI (estimation). Vérifier barrières horaires, météo, matériel et autonomie avant départ. Nutrition = référence/estimation, pas prescription médicale.</p>
         </div></div>
 
         <div class="card" data-course-section="params" style="margin-bottom:16px">
           <div class="card-body">
             <div class="sport-eyebrow">Paramètres de course (base de calcul)</div>
-            <h3 style="margin:4px 0 6px">Allures communes + paramètres par stratégie</h3>
             ${(() => {
               const DEFAULT_COEFFS = { lt3: 6.75, lt5: 7.25, le9: 9.0, gt9: 12.0 };
               const DEFAULTS = {
@@ -504,7 +500,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
                         <div>
                           <div style="font-weight:700;color:inherit">${esc(title)}</div>
-                          <div class="strategy-muted">${esc(name)} ${sid ? `· stratégie #${sid}` : '· (stratégie non initialisée)'}</div>
                         </div>
                         <button type="button" class="btn btn-secondary btn-sm" data-param-reset="${esc(name)}">Réinitialiser défauts</button>
                       </div>
@@ -537,7 +532,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   ${stratCard('ambitieux','Ambitieux')}
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px">
-                  <span class="strategy-muted" id="params-editor-msg">${esc(state.paramsMsg || 'Modifications enregistrées automatiquement.')}</span>
+                  <span class="strategy-muted" id="params-editor-msg">${esc(state.paramsMsg || '')}</span>
                 </div>`;
             })()}
           </div>
@@ -564,25 +559,32 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const isParams = tab === 'params';
     root.querySelectorAll('[data-course-main]').forEach(el => { el.style.display = isParams ? 'none' : ''; });
     // le premier bloc KPI (strategy-grid) est géré par data-course-section si présent
-    root.querySelector('[data-strategy-refresh]')?.addEventListener('click', () => load(Boolean(state.comparison)));
     root.querySelector('[data-strategy-print]')?.addEventListener('click', () => window.print());
-    root.querySelector('[data-strategy-recalc]')?.addEventListener('click', async () => {
-      if (state.busy) return;
+
+    const autoMsg = () => root.querySelector('#auto-calc-msg');
+    const doRecalc = async (reason = 'modification') => {
+      if (state.busy) { state._recalcPending = true; return; }
       state.busy = true;
-      const btn = root.querySelector('[data-strategy-recalc]');
-      if (btn) { btn.disabled = true; btn.textContent = 'Calcul…'; }
+      if (autoMsg()) autoMsg().textContent = 'Recalcul automatique…';
       try {
         state.comparison = await recalculateRoadbook(roadbook.id, { persist: true });
         state.selectedScenario = state.comparison?.selected_scenario || state.selectedScenario;
-        state.segmentMsg = 'Recalcul terminé.';
+        state.segmentMsg = 'Recalcul automatique terminé.';
         await load(true);
         if (onChanged) await onChanged();
       } catch (e) {
         state.error = e?.data?.detail || e?.message || 'Erreur de recalcul';
         state.loading = false;
         render();
-      } finally { state.busy = false; }
-    });
+      } finally {
+        state.busy = false;
+        if (state._recalcPending) { state._recalcPending = false; scheduleRecalc(300); }
+      }
+    };
+    const scheduleRecalc = (delay = 1200) => {
+      if (state._recalcTimer) clearTimeout(state._recalcTimer);
+      state._recalcTimer = setTimeout(() => { state._recalcTimer = null; doRecalc(); }, delay);
+    };
 
     root.querySelectorAll('[data-strategy-select]').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -638,9 +640,10 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           barrier_time_at: c.barrier_time_at ?? null, ord_idx: i, notes: c.notes ?? null,
         }));
         await createCheckpoint(roadbook.id, full);
-        if (cpMsg()) cpMsg().textContent = 'Checkpoint ajouté. Ajuste les valeurs puis recalcule.';
+        if (cpMsg()) cpMsg().textContent = 'Checkpoint ajouté.';
         state.focusLastCheckpoint = true;
         await load(Boolean(state.comparison));
+        scheduleRecalc(800);
       } catch (e) {
         if (cpMsg()) cpMsg().textContent = `Erreur ajout: ${e?.data?.detail || e?.message || 'inconnue'}`;
         if (btn) btn.disabled = false;
@@ -655,7 +658,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       try {
         await updateCheckpoint(roadbook.id, id, readCpRow(row));
         if (status) status.textContent = 'Enregistré';
-        if (cpMsg()) cpMsg().textContent = 'Checkpoint enregistré. Lance un recalcul pour mettre à jour les temps.';
+        if (cpMsg()) cpMsg().textContent = 'Checkpoint enregistré.';
+        scheduleRecalc(1200);
       } catch (e) {
         if (status) status.textContent = 'Erreur';
         if (cpMsg()) cpMsg().textContent = `Erreur sauvegarde: ${e?.data?.detail || e?.message || 'inconnue'}`;
@@ -684,8 +688,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         btn.disabled = true;
         try {
           await deleteCheckpoint(roadbook.id, id);
-          if (cpMsg()) cpMsg().textContent = 'Checkpoint supprimé. Recalcule la stratégie.';
+          if (cpMsg()) cpMsg().textContent = 'Checkpoint supprimé.';
           await load(Boolean(state.comparison));
+          scheduleRecalc(800);
         } catch (e) {
           if (cpMsg()) cpMsg().textContent = `Erreur suppression: ${e?.data?.detail || e?.message || 'inconnue'}`;
           btn.disabled = false;
@@ -711,45 +716,35 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       };
     };
 
-    root.querySelectorAll('[data-seg-save]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const id = Number(btn.getAttribute('data-seg-save'));
-        const row = root.querySelector(`[data-seg-row="${id}"]`);
-        if (!row) return;
-        btn.disabled = true;
-        try {
-          await updateSegment(roadbook.id, id, readSegRow(row));
-          state.segmentMsg = 'Segment enregistré (métadonnées). Recalcule si nécessaire.';
-          await load(Boolean(state.comparison));
-        } catch (e) {
-          if (segMsg()) segMsg().textContent = `Erreur sauvegarde segment: ${e?.data?.detail || e?.message || 'inconnue'}`;
-          btn.disabled = false;
-        }
-      });
-    });
-
-    root.querySelector('[data-save-segments-recalc]')?.addEventListener('click', async () => {
-      const btn = root.querySelector('[data-save-segments-recalc]');
-      if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement…'; }
+    // Auto-save segments on change (debounced) + auto recalc
+    const segTimers = new Map();
+    const saveSegmentRow = async (id, row) => {
+      const status = root.querySelector(`[data-seg-status="${id}"]`);
+      if (status) status.textContent = '…';
       try {
-        const rows = Array.from(root.querySelectorAll('[data-seg-row]'));
-        for (const row of rows) {
-          const id = Number(row.getAttribute('data-seg-row'));
-          if (!id) continue;
-          await updateSegment(roadbook.id, id, readSegRow(row));
-        }
-        state.comparison = await recalculateRoadbook(roadbook.id, { persist: true });
-        state.selectedScenario = state.comparison?.selected_scenario || state.selectedScenario;
-        state.segmentMsg = 'Segments enregistrés et recalcul terminés.';
-        await load(true);
-        if (onChanged) await onChanged();
+        await updateSegment(roadbook.id, id, readSegRow(row));
+        if (status) status.textContent = 'OK';
+        if (segMsg()) segMsg().textContent = 'Segment enregistré.';
+        scheduleRecalc(1500);
       } catch (e) {
-        state.error = e?.data?.detail || e?.message || 'Erreur enregistrement/recalcul segments';
-        state.loading = false;
-        render();
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Enregistrer segments + recalculer'; }
+        if (status) status.textContent = 'Erreur';
+        if (segMsg()) segMsg().textContent = `Erreur sauvegarde segment: ${e?.data?.detail || e?.message || 'inconnue'}`;
       }
+    };
+    const scheduleSegmentSave = (id, row, delay = 600) => {
+      const prev = segTimers.get(id);
+      if (prev) clearTimeout(prev);
+      segTimers.set(id, setTimeout(() => { segTimers.delete(id); saveSegmentRow(id, row); }, delay));
+    };
+    root.querySelectorAll('[data-seg-row]').forEach((row) => {
+      const id = Number(row.getAttribute('data-seg-row'));
+      if (!id) return;
+      row.querySelectorAll('[data-seg-field]').forEach((input) => {
+        input.addEventListener('change', () => {
+          if (segMsg()) segMsg().textContent = '';
+          scheduleSegmentSave(id, row, 0);
+        });
+      });
     });
 
     const nutMsg = () => root.querySelector('[data-nut-editor-msg]');
@@ -911,7 +906,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           };
           await updateStrategy(roadbook.id, strat.id, payload);
         }
-        if (msg) msg.textContent = 'Paramètres enregistrés automatiquement. Clique “Recalculer / comparer” pour appliquer au calcul.';
+        if (msg) msg.textContent = 'Paramètres enregistrés.';
+        scheduleRecalc(1200);
       } catch (e) {
         if (msg) msg.textContent = `Erreur paramètres: ${e?.data?.detail || e?.message || 'inconnue'}`;
       }

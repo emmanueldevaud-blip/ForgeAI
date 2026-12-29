@@ -257,6 +257,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         </div>
 
         <div class="strategy-actions strategy-no-print" data-course-main="1">
+          <button type="button" class="btn btn-primary btn-sm" data-strategy-refresh>Actualiser</button>
           <button type="button" class="btn btn-secondary btn-sm" data-strategy-print>Imprimer / Export PDF</button>
           <span class="strategy-muted" id="auto-calc-msg">${esc(state.segmentMsg || 'Modifications et recalcul automatiques.')}</span>
         </div>
@@ -579,6 +580,12 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const isParams = tab === 'params';
     root.querySelectorAll('[data-course-main]').forEach(el => { el.style.display = isParams ? 'none' : ''; });
     // le premier bloc KPI (strategy-grid) est géré par data-course-section si présent
+    root.querySelector('[data-strategy-refresh]')?.addEventListener('click', async () => {
+      const btn = root.querySelector('[data-strategy-refresh]');
+      if (btn) { btn.disabled = true; btn.textContent = 'Actualisation...'; }
+      try { await doRecalc('actualisation manuelle'); }
+      catch (_) { /* doRecalc handles state */ }
+    });
     root.querySelector('[data-strategy-print]')?.addEventListener('click', () => window.print());
 
     const autoMsg = () => root.querySelector('#auto-calc-msg');

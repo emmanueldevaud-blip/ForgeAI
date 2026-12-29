@@ -395,60 +395,52 @@ class StrategyService:
                 from datetime import timedelta
                 roadbook.heure_arrivee_estimee = _utc(course.start_time) + timedelta(minutes=float(selected_result["total_time_min"]))
 
-            # Apply global hourly targets to nutrition segment rows (create missing rows, update targets/quantities).
-            if water_ml_per_h is not None or carbs_g_per_h is not None or sodium_mg_per_h is not None:
-                segs_for_nut = (await self.db.execute(
-                    select(Segment).where(Segment.roadbook_id == roadbook.id).order_by(Segment.ord_idx.asc(), Segment.id.asc())
-                )).scalars().all()
-                nut_rows = (await self.db.execute(
-                    select(NutritionSegment).join(Segment, Segment.id == NutritionSegment.segment_id).where(Segment.roadbook_id == roadbook.id)
-                )).scalars().all()
-                nut_by_seg = {int(n.segment_id): n for n in nut_rows if n.segment_id is not None}
-                for seg in segs_for_nut:
-                    nut = nut_by_seg.get(int(seg.id))
-                    if nut is None:
-                        nut = NutritionSegment(segment_id=seg.id)
-                        self.db.add(nut)
-                        nut_rows.append(nut)
-                        nut_by_seg[int(seg.id)] = nut
-                    if water_ml_per_h is not None:
-                        nut.target_water_ml_per_h = water_ml_per_h
-                    if carbs_g_per_h is not None:
-                        nut.target_carbs_g_per_h = carbs_g_per_h
-                    if sodium_mg_per_h is not None:
-                        nut.target_sodium_mg_per_h = sodium_mg_per_h
-                    duration_min = None
-                    if nut.duree_estimee_min is not None:
-                        duration_min = float(nut.duree_estimee_min)
-                    elif seg.duree_totale_min is not None:
-                        duration_min = float(seg.duree_totale_min)
-                    if duration_min is not None and duration_min >= 0:
-                        hours = duration_min / 60.0
-                        if water_ml_per_h is not None:
-                            nut.eau_ml = round(hours * water_ml_per_h, 1)
-                        if carbs_g_per_h is not None:
-                            nut.glucides_g = round(hours * carbs_g_per_h, 1)
-                        if sodium_mg_per_h is not None:
-                            nut.sodium_mg = round(hours * sodium_mg_per_h, 1)
+            # Sync nutrition segments: apply global targets when provided, and always recalculate quantities from duration + targets.
+            segs_for_nut = (await self.db.execute(
+                select(Segment).where(Segment.roadbook_id == roadbook.id).order_by(Segment.ord_idx.asc(), Segment.id.asc())
+            )).scalars().all()
+            nut_rows = (await self.db.execute(
+                select(NutritionSegment).join(Segment, Segment.id == NutritionSegment.segment_id).where(Segment.roadbook_id == roadbook.id)
+            )).scalars().all()
+            nut_by_seg = {int(n.segment_id): n for n in nut_rows if n.segment_id is not None}
+            has_global_targets = (water_ml_per_h is not None or carbs_g_per_h is not None or sodium_mg_per_h is not None)
+            for seg in segs_for_nut:
+                nut = nut_by_seg.get(int(seg.id))
+                if nut is None:
+                    if not has_global_targets:
+                        continue
+                    nut = NutritionSegment(segment_id=seg.id)
+                    self.db.add(nut)
+                    nut_rows.append(nut)
+                    nut_by_seg[int(seg.id)] = nut
+                # Apply global targets when provided; otherwise keep per-row targets.
+                if water_ml_per_h is not None:
+                    nut.target_water_ml_per_h = water_ml_per_h
+                if carbs_g_per_h is not None:
+                    nut.target_carbs_g_per_h = carbs_g_per_h
+                if sodium_mg_per_h is not None:
+                    nut.target_sodium_mg_per_h = sodium_mg_per_h
+
+                duration_min = None
+                if nut.duree_estimee_min is not None:
+                    duration_min = float(nut.duree_estimee_min)
+                elif seg.duree_totale_min is not None:
+                    duration_min = float(seg.duree_totale_min)
+                if duration_min is not None and duration_min >= 0:
+                    hours = duration_min / 60.0
+                    w = water_ml_per_h if water_ml_per_h is not None else _pnum(nut.target_water_ml_per_h)
+                    c = carbs_g_per_h if carbs_g_per_h is not None else _pnum(nut.target_carbs_g_per_h)
+                    s = sodium_mg_per_h if sodium_mg_per_h is not None else _pnum(nut.target_sodium_mg_per_h)
+                    if w is not None:
+                        nut.eau_ml = round(hours * w, 1)
+                    if c is not None:
+                        nut.glucides_g = round(hours * c, 1)
+                    if s is not None:
+                        nut.sodium_mg = round(hours * s, 1)
 
             await self.db.flush()
             await self.db.commit()
 
-        # Nutrition targets (global): prefer selected strategy parameters_json, fallback to defaults.
-        selected_strat = next((s for s in strategies if s.is_selected and s.scenario_type in SCENARIO_ORDER), None)
-        if selected_strat is None:
-            selected_strat = next((s for s in strategies if s.scenario_type == "equilibre"), (strategies[0] if strategies else None))
-        strat_params = (selected_strat.parameters_json if selected_strat and isinstance(selected_strat.parameters_json, dict) else {})
-        def _pnum(v):
-            try:
-                n = float(v)
-                return n if n >= 0 else None
-            except Exception:
-                return None
-        water_ml_per_h = _pnum(strat_params.get("target_water_ml_per_h"))
-        carbs_g_per_h = _pnum(strat_params.get("target_carbs_g_per_h"))
-        sodium_mg_per_h = _pnum(strat_params.get("target_sodium_mg_per_h"))
-        sodium_g_per_h = (sodium_mg_per_h / 1000.0) if sodium_mg_per_h is not None else None
         nutrition = compute_bourbon_nutrition(
             reference["total_time_min"],
             water_ml_per_h=water_ml_per_h if water_ml_per_h is not None else 500.0,

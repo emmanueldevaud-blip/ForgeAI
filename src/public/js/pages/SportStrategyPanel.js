@@ -779,6 +779,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             <div class="sport-eyebrow"></div>
             ${(() => {
               const DEFAULT_COEFFS = { lt3: 6.75, lt5: 7.25, le9: 9.0, gt9: 12.0 };
+              const DEFAULT_COEFFS_DESC = { lt3: 5.5, lt5: 6.0, le9: 7.0, gt9: 9.0 };
               const DEFAULTS = {
                 prudent:   { pace_multiplier:1.10, fatigue_base_pct_per_hour:2.0, fatigue_dplus_pct_per_1000m:1.0, night_slowdown_pct:8.0, night_start_hour:21, night_end_hour:6, walk_grade_up_pct_threshold:12.0, walk_speed_kmh:4.0, stop_multiplier:1.15 },
                 equilibre: { pace_multiplier:1.00, fatigue_base_pct_per_hour:1.2, fatigue_dplus_pct_per_1000m:0.6, night_slowdown_pct:5.0, night_start_hour:21, night_end_hour:6, walk_grade_up_pct_threshold:15.0, walk_speed_kmh:4.2, stop_multiplier:1.00 },
@@ -800,7 +801,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   }
                 }
                 const coeffs = (p.coeffs_min_per_km && typeof p.coeffs_min_per_km === 'object') ? { ...DEFAULT_COEFFS, ...p.coeffs_min_per_km } : { ...DEFAULT_COEFFS };
-                return { strat, p, coeffs, defs };
+                const coeffsDesc = (p.coeffs_desc_min_per_km && typeof p.coeffs_desc_min_per_km === 'object') ? { ...DEFAULT_COEFFS_DESC, ...p.coeffs_desc_min_per_km } : { ...DEFAULT_COEFFS_DESC };
+                return { strat, p, coeffs, coeffsDesc, defs };
               };
               const numVal = (v) => (v == null || v === '' || !Number.isFinite(Number(v))) ? '' : Number(v);
                             const coeffRows = [

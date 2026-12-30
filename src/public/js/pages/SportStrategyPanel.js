@@ -332,7 +332,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const goalDate = state.goal?.target_date || (state.roadbook?.date_heure_depart || '').slice(0,10) || null;
     const activities = Array.isArray(aState.activities) ? aState.activities : [];
     const selected = activities.find(a => Number(a.id) === Number(aState.selectedActivityId)) || null;
-    const planned = (state.comparison?.scenarios || []).find(s => s.scenario === (state.comparison?.selected_scenario || state.selectedScenario)) || (state.comparison?.scenarios || [])[0] || null;
+    const planned = (state.comparison?.comparison?.scenarios || []).find(s => s.scenario === (state.comparison?.selected_scenario || state.selectedScenario)) || (state.comparison?.comparison?.scenarios || [])[0] || null;
     const realPace = _activityPaceMinPerKm(selected);
     const realDistKm = selected?.distance_m != null ? Number(selected.distance_m) / 1000 : null;
     const realDurMin = selected?.duration_seconds != null ? Number(selected.duration_seconds) / 60 : null;

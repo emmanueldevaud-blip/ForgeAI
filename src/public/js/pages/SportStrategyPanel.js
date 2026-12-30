@@ -129,7 +129,7 @@ function paceMinSec(v) {
   const s = abs % 60;
   return `${sign}${m}:${String(s).padStart(2,'0')}`;
 }
-function pace(v) { return v == null ? '-' : `${paceMinSec(v)} /km`; }
+function pace(v) { return v == null ? '-' : `${paceMinSec(v)} min/km`; }
 function fmtPaceDelta(v) {
   if (v == null || !Number.isFinite(Number(v))) return '-';
   const totalSec = Math.round(Number(v) * 60);
@@ -137,7 +137,7 @@ function fmtPaceDelta(v) {
   const abs = Math.abs(totalSec);
   const m = Math.floor(abs / 60);
   const s = abs % 60;
-  return m > 0 ? `${sign}${m}:${String(s).padStart(2,'0')} /km` : `${sign}${s} s/km`;
+  return `${sign}${m}:${String(s).padStart(2,'0')} min/km`;
 }
 function pct(v) { return v == null ? '-' : `${num(v, 2)} %`; }
 function valOrNull(v) { if (v === '' || v === null || v === undefined) return null; const n = Number(v); return Number.isFinite(n) ? n : null; }
@@ -367,7 +367,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         const pace = _activityPaceMinPerKm(a);
         const dist = a.distance_m != null ? (Number(a.distance_m)/1000).toFixed(1) + ' km' : '-';
         const when = a.started_at ? fmtDateTime(a.started_at) : '-';
-        const label = `${when} — ${esc(a.sport_type || 'activité')} — ${dist}${pace ? ' — ' + paceMinSec(pace) + ' /km' : ''}`;
+        const label = `${when} — ${esc(a.sport_type || 'activité')} — ${dist}${pace ? ' — ' + paceMinSec(pace) + ' min/km' : ''}`;
         return `<option value="${esc(a.id)}" ${Number(a.id)===Number(aState.selectedActivityId)?'selected':''}>${label}</option>`;
       }).join('');
 
@@ -445,11 +445,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   <td>${r.km_cum!=null ? Number(r.km_cum).toFixed(2) : '-'}</td>
                   <td>${r.dplus_m!=null ? '+'+Math.round(Number(r.dplus_m))+'m' : '-'} / ${r.dminus_m!=null ? '-'+Math.round(Number(r.dminus_m))+'m' : '-'}</td>
                   <td>${esc(slopeLabel)}</td>
-                  <td style="border-left:2px solid #e2e8f0">${r.planned_pace_min_per_km!=null ? paceMinSec(r.planned_pace_min_per_km)+' /km' : '-'}</td>
+                  <td style="border-left:2px solid #e2e8f0">${r.planned_pace_min_per_km!=null ? paceMinSec(r.planned_pace_min_per_km)+' min/km' : '-'}</td>
                   <td>${r.planned_seg_min!=null ? minToHhmm(r.planned_seg_min) : '-'}</td>
                   <td>${plannedStop!=null && plannedStop>0 ? Math.round(plannedStop)+' min' : '-'}</td>
                   <td>${r.planned_cum_min!=null ? minToHhmm(r.planned_cum_min) : '-'}</td>
-                  <td style="border-left:2px solid #e2e8f0" title="${r.real_pace_min_per_km!=null ? 'Allure avec arrêts: '+paceMinSec(r.real_pace_min_per_km)+' /km' : ''}">${(r.real_moving_pace_min_per_km ?? r.real_pace_min_per_km)!=null ? paceMinSec(r.real_moving_pace_min_per_km ?? r.real_pace_min_per_km)+' /km' : '-'}</td>
+                  <td style="border-left:2px solid #e2e8f0" title="${r.real_pace_min_per_km!=null ? 'Allure avec arrêts: '+paceMinSec(r.real_pace_min_per_km)+' min/km' : ''}">${(r.real_moving_pace_min_per_km ?? r.real_pace_min_per_km)!=null ? paceMinSec(r.real_moving_pace_min_per_km ?? r.real_pace_min_per_km)+' min/km' : '-'}</td>
                   <td>${r.real_seg_min!=null ? minToHhmm(r.real_seg_min) : '-'}</td>
                   <td style="${realStop!=null && realStop>0 ? 'background:#fff7ed;color:#9a3412;font-weight:600' : ''}">${realStop!=null ? Math.round(realStop)+' min' : '-'}</td>
                   <td>${r.real_cum_min!=null ? minToHhmm(r.real_cum_min) : '-'}</td>
@@ -479,8 +479,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           <tr><td>D+</td><td>${realDplus!=null ? Math.round(realDplus)+' m' : '-'}</td><td>${planned?.dplus_m!=null ? Math.round(planned.dplus_m)+' m' : '-'}</td><td>${(realDplus!=null && planned?.dplus_m!=null) ? ((realDplus-planned.dplus_m)>=0?'+':'') + Math.round(realDplus-planned.dplus_m)+' m' : '-'}</td></tr>
           <tr><td>Temps total</td><td>${realDurMin!=null ? minToHhmm(realDurMin) : '-'}</td><td>${planned?.total_time_min!=null ? minToHhmm(planned.total_time_min) : '-'}</td><td>${(realDurMin!=null && planned?.total_time_min!=null) ? ((realDurMin-planned.total_time_min)>=0?'+':'') + Math.round(realDurMin-planned.total_time_min)+' min' : '-'}</td></tr>
           <tr style="${stopRowStyle}"><td>Arrêts ravito${stopNote}</td><td>${realStopMin!=null ? minToHhmm(realStopMin) : '-'}</td><td>${plannedStopMin!=null ? minToHhmm(plannedStopMin) : '-'}</td><td style="${stopDeltaStyle}">${stopDelta!=null ? ((stopDelta>=0?'+':'') + Math.round(stopDelta)+' min') : '-'}</td></tr>
-          <tr><td>Allure moyenne</td><td>${realPace!=null ? paceMinSec(realPace)+' /km' : '-'}</td><td>${plannedPace!=null ? paceMinSec(plannedPace)+' /km' : '-'}</td><td>${paceDelta!=null ? fmtPaceDelta(paceDelta) : '-'}</td></tr>
-          <tr style="background:#f0fdf4;color:#166534"><td>Allure moyenne mouvement${stopNote}</td><td>${(realPace!=null && realDurMin!=null && realStopMin!=null && realDistKm>0) ? paceMinSec((realDurMin-realStopMin)/realDistKm)+' /km' : '-'}</td><td>${plannedPace!=null ? paceMinSec(plannedPace)+' /km' : '-'}</td><td>${(realPace!=null && realDurMin!=null && realStopMin!=null && realDistKm>0 && plannedPace!=null) ? fmtPaceDelta(((realDurMin-realStopMin)/realDistKm)-plannedPace) : '-'}</td></tr>
+          <tr><td>Allure moyenne</td><td>${realPace!=null ? paceMinSec(realPace)+' min/km' : '-'}</td><td>${plannedPace!=null ? paceMinSec(plannedPace)+' min/km' : '-'}</td><td>${paceDelta!=null ? fmtPaceDelta(paceDelta) : '-'}</td></tr>
+          <tr style="background:#f0fdf4;color:#166534"><td>Allure moyenne mouvement${stopNote}</td><td>${(realPace!=null && realDurMin!=null && realStopMin!=null && realDistKm>0) ? paceMinSec((realDurMin-realStopMin)/realDistKm)+' min/km' : '-'}</td><td>${plannedPace!=null ? paceMinSec(plannedPace)+' min/km' : '-'}</td><td>${(realPace!=null && realDurMin!=null && realStopMin!=null && realDistKm>0 && plannedPace!=null) ? fmtPaceDelta(((realDurMin-realStopMin)/realDistKm)-plannedPace) : '-'}</td></tr>
         </tbody>
       </table></div>
 ` : '<p class="strategy-muted" style="margin-top:8px">Sélectionne une activité Garmin pour voir la comparaison.</p>';
@@ -512,7 +512,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             const cur = curObj[key];
             const real = realObj ? realObj[key] : null;
             const prop = propObj ? propObj[key] : cur;
-            const realTxt = real!=null ? paceMinSec(real)+' /km' : '<span class="strategy-muted">pas assez de données</span>';
+            const realTxt = real!=null ? paceMinSec(real)+' min/km' : '<span class="strategy-muted">pas assez de données</span>';
             return `<tr><td>${label}</td><td>${paceMinSec(cur)} /km</td><td>${realTxt}</td><td><strong>${paceMinSec(prop)} /km</strong>${real==null && propObj ? ' <span class="strategy-muted">(inchangé)</span>' : ''}</td></tr>`;
           }).join('')}
         </tbody>

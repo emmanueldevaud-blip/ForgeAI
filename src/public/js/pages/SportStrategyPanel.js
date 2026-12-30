@@ -469,6 +469,44 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         </table></div></details>` : ''}
       ${segTable}` : '<p class="strategy-muted" style="margin-top:8px">Sélectionne une activité Garmin pour voir la comparaison.</p>';
 
+    const currentCoeffs = (() => {
+      const s = (state.strategies || []).find(x => x.scenario_type === (state.selectedScenario || 'equilibre')) || (state.strategies || [])[0] || null;
+      const p = (s?.parameters_json && typeof s.parameters_json === 'object') ? s.parameters_json : {};
+      const c = (p.coeffs_min_per_km && typeof p.coeffs_min_per_km === 'object') ? p.coeffs_min_per_km : {};
+      const d = (p.coeffs_desc_min_per_km && typeof p.coeffs_desc_min_per_km === 'object') ? p.coeffs_desc_min_per_km : {};
+      const defUp = {lt3:6.75,b3_6:7.5,b6_10:9.5,b10_15:12.0,b15_plus:15.0};
+      const defDesc = {lt3:5.5,b3_6:6.0,b6_10:7.0,b10_15:9.0,b15_plus:11.0};
+      const pick = (src, key, def) => Number(src[key] ?? (key==='b3_6'?src.lt5:(key==='b6_10'?src.le9:(key==='b10_15'?src.gt9:(key==='b15_plus'?(src.gt15 ?? src.gt9):def)))) ?? def);
+      return {
+        up: Object.fromEntries(SLOPE_KEYS.map(k => [k, pick(c,k,defUp[k])])),
+        desc: Object.fromEntries(SLOPE_KEYS.map(k => [k, pick(d,k,defDesc[k])])),
+      };
+    })();
+    const suggestedCoeffs = slopeSuggestions ? {
+      up: Object.fromEntries(SLOPE_KEYS.map(k => [k, slopeSuggestions.up[k] != null ? Math.round(slopeSuggestions.up[k] * 100) / 100 : currentCoeffs.up[k]])),
+      desc: Object.fromEntries(SLOPE_KEYS.map(k => [k, slopeSuggestions.desc[k] != null ? Math.round(slopeSuggestions.desc[k] * 100) / 100 : currentCoeffs.desc[k]])),
+    } : null;
+    const slopeTable = (title, curObj, realObj, propObj) => `
+      <div style="margin-top:10px;overflow:auto"><div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">${title}</div>
+      <table class="strategy-table" style="max-width:820px">
+        <thead><tr><th>Pente</th><th>Allure prévue actuelle</th><th>Allure réelle mesurée (mouvement)</th><th>Proposition</th></tr></thead>
+        <tbody>
+          ${SLOPE_KEYS.map((key) => {
+            const label = SLOPE_LABELS[key];
+            const cur = curObj[key];
+            const real = realObj ? realObj[key] : null;
+            const prop = propObj ? propObj[key] : cur;
+            const realTxt = real!=null ? Number(real).toFixed(2)+' min/km' : '<span class="strategy-muted">pas assez de données</span>';
+            return `<tr><td>${label}</td><td>${Number(cur).toFixed(2)} min/km</td><td>${realTxt}</td><td><strong>${Number(prop).toFixed(2)} min/km</strong>${real==null && propObj ? ' <span class="strategy-muted">(inchangé)</span>' : ''}</td></tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>`;
+    const slopeRows = slopeTable('Montée (D+%)', currentCoeffs.up, slopeSuggestions?.up || null, suggestedCoeffs?.up || null)
+      + slopeTable('Descente (D-% dominant)', currentCoeffs.desc, slopeSuggestions?.desc || null, suggestedCoeffs?.desc || null)
+      + `<p class="strategy-muted" style="margin-top:6px">${slopeSuggestions
+        ? 'Proposition calculée sur l\'allure de mouvement (hors arrêts estimés GPS), par pente (D+%/D-%), pondérée par distance. 5 seaux : <3 / 3-6 / 6-10 / 10-15 / >15%. Montée/descente déterminée comme dans le moteur (descente si D-% >= 3% et D-% > D+%). Les pentes sans données réelles conservent la valeur actuelle.'
+        : 'Analyse segment par segment indisponible : les 5 allures montée/descente ne peuvent pas être mesurées sans trackpoints GPS horodatés (proposition = allure de base globale uniquement).'}</p>`;
+
     const suggestionBlock = (selected && suggestedBasePace != null) ? `
       <div class="card" style="margin-top:12px;border:1px solid #dbeafe;background:#f8fbff"><div class="card-body">
         <div class="sport-eyebrow">Ajustement proposé (appliqué aux 2 scénarios)</div>

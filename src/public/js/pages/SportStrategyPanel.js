@@ -760,13 +760,13 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           <div class="sport-eyebrow">Segments calculés (détail moteur — scénario ${esc(scenarioLabel(selected?.scenario || state.selectedScenario))})</div>
           ${(selected?.segments||[]).length ? `
           <div style="overflow:auto;margin-top:10px"><table class="strategy-table">
-            <thead><tr><th>Segment</th><th>Km</th><th>D+/D-</th><th>Pente D+</th><th>Allure</th><th>Mode</th><th>Temps mouv.</th><th>Arrêt</th><th>Total seg.</th><th>Cumul</th><th>ETA</th><th>Barrière</th><th>Fatigue</th><th>Nuit</th></tr></thead>
+            <thead><tr><th>Segment</th><th>Km cum.</th><th>D+/D-</th><th>Pente D+</th><th>Allure</th><th>Temps seg.</th><th>Arrêt</th><th>Temps cum.</th><th>ETA</th><th>Barrière</th><th>Mode</th><th>Fatigue</th><th>Nuit</th></tr></thead>
             <tbody>${selected.segments.map((s)=>`<tr>
-              <td>${esc(s.name||'—')}</td><td>${km(s.distance_km)}</td><td>${m(s.dplus_m)} / ${m(s.dminus_m)}</td><td>${pct(s.grade_up_pct)}</td><td>${pace(s.pace_min_per_km)}</td>
-              <td>${esc(s.mode||'-')}</td><td>${minToHhmm(s.adjusted_moving_time_min)}</td><td>${minToHhmm(s.stop_min)}</td><td>${minToHhmm(s.segment_total_min)}</td>
-              <td>${minToHhmm(s.cum_time_min)}</td><td>${esc(fmtEtaClock(s.eta) || s.eta_hhmm_from_start || '-')}</td>
+              <td>${esc(s.name||'-')}</td><td>${s.cum_distance_km!=null ? Number(s.cum_distance_km).toFixed(2) : '-'}</td><td>${m(s.dplus_m)} / ${m(s.dminus_m)}</td><td>${pct(s.grade_up_pct)}</td><td>${pace(s.pace_min_per_km)}</td>
+              <td>${minToHhmm(s.segment_total_min)}</td><td>${(s.stop_min!=null && Number(s.stop_min)>0) ? Math.round(Number(s.stop_min))+' min' : '-'}</td><td>${minToHhmm(s.cum_time_min)}</td>
+              <td>${esc(fmtEtaClock(s.eta) || s.eta_hhmm_from_start || '-')}</td>
               <td>${s.barrier_margin_min == null ? '-' : `<span class="strategy-pill ${s.barrier_margin_min >= 0 ? 'ok' : 'bad'}">${s.barrier_margin_min >= 0 ? '+' : ''}${Math.round(s.barrier_margin_min)} min</span>`}</td>
-              <td>${num(s.fatigue_factor,3)}x</td><td>${num(s.night_factor,2)}x</td>
+              <td>${esc(s.mode||'-')}</td><td>${num(s.fatigue_factor,3)}x</td><td>${num(s.night_factor,2)}x</td>
             </tr>`).join('')}</tbody>
           </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun détail calculé pour le moment.</p>'}
         </div></div>

@@ -173,6 +173,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     comparison: null, loading: true, error: null, busy: false,
     selectedScenario: null, segmentMsg: null, nutritionMsg: null,
     activeTab: (['strategie','nutrition','params','analyse'].includes(initialTab)) ? initialTab : 'roadbook',
+    productSelectionDirty: false,
+    analysis: { loading: false, error: null, activities: [], selectedActivityId: null, applied: '', segmentLoading: false, segmentError: null, segmentAnalysis: null, segmentActivityId: null },
   };
 
   const modal = document.createElement('div');
@@ -325,6 +327,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
   }
 
   function analysisSectionHtml() {
+    if (!state.analysis) state.analysis = { loading:false,error:null,activities:[],selectedActivityId:null,applied:'',segmentLoading:false,segmentError:null,segmentAnalysis:null,segmentActivityId:null };
     const aState = state.analysis;
     const goalDate = state.goal?.target_date || (state.roadbook?.date_heure_depart || '').slice(0,10) || null;
     const activities = Array.isArray(aState.activities) ? aState.activities : [];

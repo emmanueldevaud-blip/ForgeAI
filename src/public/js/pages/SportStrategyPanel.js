@@ -1689,15 +1689,23 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       const msg = paramsMsg();
       if (msg) msg.textContent = 'Enregistrement…';
       try {
-        const getCommon = (key) => {
+        const existingEq = getScenario('equilibre');
+        const existingP = (existingEq?.parameters_json && typeof existingEq.parameters_json === 'object') ? existingEq.parameters_json : {};
+        const existingCoeffs = (existingP.coeffs_min_per_km && typeof existingP.coeffs_min_per_km === 'object') ? existingP.coeffs_min_per_km : {};
+        const existingCoeffsDesc = (existingP.coeffs_desc_min_per_km && typeof existingP.coeffs_desc_min_per_km === 'object') ? existingP.coeffs_desc_min_per_km : {};
+        const _fbNum = (obj, k, def) => { const v = obj?.[k]; return (v != null && Number.isFinite(Number(v)) && Number(v) > 0) ? Number(v) : def; };
+        const getCommon = (key, fallback = null) => {
           const input = root.querySelector(`[data-param-input="__common__"][data-param-key="${key}"]`);
-          if (!input || input.value === '') return null;
+          if (!input) return fallback;
+          const raw = String(input.value ?? '').trim();
+          if (raw === '') return fallback;
           const isPace = input.getAttribute('data-pace-input') === '1';
-          const n = isPace ? parsePaceMinSec(input.value) : Number(input.value);
-          return Number.isFinite(n) ? n : null;
+          const n = isPace ? parsePaceMinSec(raw) : Number(raw);
+          return Number.isFinite(n) ? n : fallback;
         };
-        const commonCoeffs = Object.fromEntries(Object.keys(DEFAULT_COEFFS).map(k => [k, getCommon('coeff_'+k)]));
-        const commonCoeffsDesc = Object.fromEntries(Object.keys((typeof DEFAULT_COEFFS_DESC!=='undefined'?DEFAULT_COEFFS_DESC:DEFAULT_COEFFS)).map(k => [k, getCommon('coeff_desc_'+k)]));
+        const commonCoeffs = Object.fromEntries(Object.keys(DEFAULT_COEFFS).map(k => [k, getCommon('coeff_'+k, _fbNum(existingCoeffs, k, DEFAULT_COEFFS[k]))]));
+        const _descDefs = (typeof DEFAULT_COEFFS_DESC !== 'undefined' ? DEFAULT_COEFFS_DESC : DEFAULT_COEFFS);
+        const commonCoeffsDesc = Object.fromEntries(Object.keys(_descDefs).map(k => [k, getCommon('coeff_desc_'+k, _fbNum(existingCoeffsDesc, k, _descDefs[k]))]));
         const commonNutrition = {
           target_water_ml_per_h: getCommon('target_water_ml_per_h'),
           target_carbs_g_per_h: getCommon('target_carbs_g_per_h'),
@@ -1757,8 +1765,13 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       paramsTimer = setTimeout(() => { paramsTimer = null; saveParams(); }, delay);
     };
     root.querySelectorAll('[data-param-input]').forEach((input) => {
+      const isPace = input.getAttribute('data-pace-input') === '1';
       input.addEventListener('change', () => scheduleParamsSave(0));
-      input.addEventListener('input', () => scheduleParamsSave(800));
+      // Pace fields are text "m:ss": saving on every keystroke captures partial values
+      // and the recalc re-render resets the field mid-edit. Save on blur/change only.
+      if (!isPace) {
+        input.addEventListener('input', () => scheduleParamsSave(800));
+      }
     });
     root.querySelectorAll('[data-nut-product-id]').forEach((input) => {
       input.addEventListener('change', () => scheduleParamsSave(0));

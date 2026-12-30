@@ -901,7 +901,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
   function bind() {
     if (!root) return;
-    const tab = (state.activeTab === 'strategie' || state.activeTab === 'nutrition' || state.activeTab === 'params') ? state.activeTab : 'roadbook';
+    const tab = (['strategie','nutrition','params','analyse'].includes(state.activeTab)) ? state.activeTab : 'roadbook';
     root.querySelectorAll('[data-course-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-course-tab');

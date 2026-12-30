@@ -236,30 +236,29 @@ class StrategyService:
                 setattr(base, field, float(val))
         params_json = strategy.parameters_json or {}
         if isinstance(params_json, dict):
+            def _merge_coeffs(raw, defaults, legacy_map):
+                cleaned = dict(defaults)
+                if not isinstance(raw, dict):
+                    return cleaned
+                # new keys
+                for k in ("lt3", "b3_6", "b6_10", "b10_15", "b15_plus"):
+                    v = raw.get(k)
+                    if v is None and k in legacy_map:
+                        v = raw.get(legacy_map[k])
+                    if v is None:
+                        continue
+                    try:
+                        fv = float(v)
+                        if fv > 0:
+                            cleaned[k] = fv
+                    except Exception:
+                        pass
+                return cleaned
+            legacy_up = {"b3_6": "lt5", "b6_10": "le9", "b10_15": "gt9", "b15_plus": "gt9"}
             coeffs = params_json.get("coeffs_min_per_km")
-            if isinstance(coeffs, dict):
-                cleaned = dict(base.coeffs_min_per_km)
-                for k in ("lt3", "lt5", "le9", "gt9"):
-                    if k in coeffs and coeffs[k] is not None:
-                        try:
-                            v = float(coeffs[k])
-                            if v > 0:
-                                cleaned[k] = v
-                        except Exception:
-                            pass
-                base.coeffs_min_per_km = cleaned
+            base.coeffs_min_per_km = _merge_coeffs(coeffs, base.coeffs_min_per_km, legacy_up)
             coeffs_desc = params_json.get("coeffs_desc_min_per_km")
-            if isinstance(coeffs_desc, dict):
-                cleaned_d = dict(base.coeffs_desc_min_per_km)
-                for k in ("lt3", "lt5", "le9", "gt9"):
-                    if k in coeffs_desc and coeffs_desc[k] is not None:
-                        try:
-                            v = float(coeffs_desc[k])
-                            if v > 0:
-                                cleaned_d[k] = v
-                        except Exception:
-                            pass
-                base.coeffs_desc_min_per_km = cleaned_d
+            base.coeffs_desc_min_per_km = _merge_coeffs(coeffs_desc, base.coeffs_desc_min_per_km, legacy_up)
             if params_json.get("night_enabled") is not None:
                 base.night_enabled = bool(params_json.get("night_enabled"))
             nw = params_json.get("night_window")

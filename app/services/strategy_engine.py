@@ -63,37 +63,65 @@ def grade_pct_down(distance_km: float, dminus_m: float) -> float:
     return (float(dminus_m) / float(distance_km)) * 100.0 / 1000.0
 
 
-def utpma_gta_coeff_min_per_km(grade_up_pct_value: float, coeffs: Optional[dict[str, float]] = None) -> float:
-    """Return min/km coefficient using observed UTPMA/GTA formula thresholds.
+SLOPE_BUCKET_KEYS = ("lt3", "b3_6", "b6_10", "b10_15", "b15_plus")
+SLOPE_BUCKET_LABELS = {
+    "lt3": "< 3%",
+    "b3_6": "3-6%",
+    "b6_10": "6-10%",
+    "b10_15": "10-15%",
+    "b15_plus": "> 15%",
+}
+DEFAULT_COEFFS_UP = {"lt3": 6.75, "b3_6": 7.5, "b6_10": 9.5, "b10_15": 12.0, "b15_plus": 15.0}
+DEFAULT_COEFFS_DESC = {"lt3": 5.5, "b3_6": 6.0, "b6_10": 7.0, "b10_15": 9.0, "b15_plus": 11.0}
 
-    Formula uses: <3, <5, <=9, else. Labels say <2,<5,5<>10,>10 (documented mismatch).
-    """
-    c = {"lt3": 6.75, "lt5": 7.25, "le9": 9.0, "gt9": 12.0}
-    if coeffs:
-        c.update(coeffs)
-    g = float(grade_up_pct_value)
+
+def _normalize_slope_coeffs(raw: Optional[dict[str, float]], defaults: dict[str, float]) -> dict[str, float]:
+    c = dict(defaults)
+    if not raw:
+        return c
+    # migration douce depuis anciens seaux (<3,3-5,5-9,>9)
+    legacy = {
+        "lt3": raw.get("lt3"),
+        "b3_6": raw.get("b3_6", raw.get("lt5")),
+        "b6_10": raw.get("b6_10", raw.get("le9")),
+        "b10_15": raw.get("b10_15", raw.get("gt9")),
+        "b15_plus": raw.get("b15_plus", raw.get("gt15", raw.get("gt9"))),
+    }
+    for k, v in legacy.items():
+        if v is None:
+            continue
+        try:
+            fv = float(v)
+            if fv > 0:
+                c[k] = fv
+        except Exception:
+            pass
+    return c
+
+
+def _slope_bucket(grade_pct_value: float) -> str:
+    g = float(grade_pct_value)
     if g < 3:
-        return float(c["lt3"])
-    if g < 5:
-        return float(c["lt5"])
-    if g <= 9:
-        return float(c["le9"])
-    return float(c["gt9"])
+        return "lt3"
+    if g < 6:
+        return "b3_6"
+    if g < 10:
+        return "b6_10"
+    if g < 15:
+        return "b10_15"
+    return "b15_plus"
+
+
+def utpma_gta_coeff_min_per_km(grade_up_pct_value: float, coeffs: Optional[dict[str, float]] = None) -> float:
+    """Return min/km coefficient using 5 slope buckets (<3,3-6,6-10,10-15,>15)."""
+    c = _normalize_slope_coeffs(coeffs, DEFAULT_COEFFS_UP)
+    return float(c[_slope_bucket(grade_up_pct_value)])
 
 
 def utpma_gta_coeff_desc_min_per_km(grade_down_pct_value: float, coeffs: Optional[dict[str, float]] = None) -> float:
-    """Return min/km coefficient for downhill using same threshold buckets (D-%)."""
-    c = {"lt3": 5.5, "lt5": 6.0, "le9": 7.0, "gt9": 9.0}
-    if coeffs:
-        c.update(coeffs)
-    g = float(grade_down_pct_value)
-    if g < 3:
-        return float(c["lt3"])
-    if g < 5:
-        return float(c["lt5"])
-    if g <= 9:
-        return float(c["le9"])
-    return float(c["gt9"])
+    """Return min/km coefficient for downhill using 5 slope buckets (D-%)."""
+    c = _normalize_slope_coeffs(coeffs, DEFAULT_COEFFS_DESC)
+    return float(c[_slope_bucket(grade_down_pct_value)])
 
 
 def select_slope_coeff(grade_up: float, grade_down: float, coeffs_up: Optional[dict[str, float]] = None, coeffs_desc: Optional[dict[str, float]] = None) -> tuple[float, str, str]:
@@ -106,12 +134,10 @@ def select_slope_coeff(grade_up: float, grade_down: float, coeffs_up: Optional[d
     up = float(grade_up)
     down = float(grade_down)
     if down >= 3 and down > up:
-        g = down
-        bucket = "lt3" if g < 3 else "lt5" if g < 5 else "le9" if g <= 9 else "gt9"
-        return utpma_gta_coeff_desc_min_per_km(g, coeffs_desc), "desc", bucket
-    g = up
-    bucket = "lt3" if g < 3 else "lt5" if g < 5 else "le9" if g <= 9 else "gt9"
-    return utpma_gta_coeff_min_per_km(g, coeffs_up), "up", bucket
+        bucket = _slope_bucket(down)
+        return utpma_gta_coeff_desc_min_per_km(down, coeffs_desc), "desc", bucket
+    bucket = _slope_bucket(up)
+    return utpma_gta_coeff_min_per_km(up, coeffs_up), "up", bucket
 
 
 @dataclass
@@ -145,8 +171,8 @@ class CourseInput:
 class ScenarioParams:
     name: ScenarioName = "equilibre"
     # A/reference
-    coeffs_min_per_km: dict[str, float] = field(default_factory=lambda: {"lt3": 6.75, "lt5": 7.25, "le9": 9.0, "gt9": 12.0})
-    coeffs_desc_min_per_km: dict[str, float] = field(default_factory=lambda: {"lt3": 5.5, "lt5": 6.0, "le9": 7.0, "gt9": 9.0})
+    coeffs_min_per_km: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_COEFFS_UP))
+    coeffs_desc_min_per_km: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_COEFFS_DESC))
     pace_multiplier: float = 1.0  # 1.0 = reference; >1 slower, <1 faster
     use_explicit_time_when_present: bool = True
     # B/enriched

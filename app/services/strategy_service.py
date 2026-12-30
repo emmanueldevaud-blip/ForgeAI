@@ -336,32 +336,78 @@ class StrategyService:
         # fallback: if no timestamps but we have points, use speed? skip
         has_time = any(e is not None for _, e, _ in profile)
 
-        def estimate_stop_minutes_at_km(target_km: float, window_km: float = 0.20, slow_kmh: float = 1.2, min_stop_sec: float = 45.0):
-            # Estimate stop time near a checkpoint by summing slow/stationary segments
-            # within a distance window around target_km. Approximate (GPS noise possible).
-            if not profile or not has_time or target_km is None:
-                return None
-            # Build timed sequence
-            timed = [(km, elapsed) for (km, elapsed, _ele) in profile if elapsed is not None]
-            if len(timed) < 2:
-                return 0.0
-            total_min = 0.0
-            # pass 1: slow segments overlapping window
-            for i in range(1, len(timed)):
-                km0, t0 = timed[i-1]
-                km1, t1 = timed[i]
-                dt_min = max(0.0, t1 - t0)
+        # Build stop mask using TRUE displacement over a rolling window (robust to GPS jitter).
+        # Profile points align 1:1 with filtered pts (same loop / same filter).
+        stop_mask = [False] * len(profile)
+        if has_time and len(profile) >= 2:
+            # collect aligned lat/lon/timestamp for profile points
+            aligned = []
+            t0_ts = None
+            cum_tmp = 0.0
+            prev_p = None
+            for p in pts:
+                if p.latitude is None or p.longitude is None:
+                    continue
+                elapsed_min = None
+                if p.recorded_at is not None:
+                    if t0_ts is None:
+                        t0_ts = p.recorded_at
+                    elapsed_min = max(0.0, (p.recorded_at - t0_ts).total_seconds() / 60.0)
+                aligned.append((p.latitude, p.longitude, elapsed_min))
+                prev_p = p
+            # aligned length should match profile length
+            n = min(len(aligned), len(profile))
+            timed_idx = [(i, aligned[i][0], aligned[i][1], aligned[i][2]) for i in range(n) if aligned[i][2] is not None]
+            j = 0
+            for ii in range(len(timed_idx)):
+                i, lat_i, lon_i, t_i = timed_idx[ii]
+                while j + 1 < len(timed_idx) and (timed_idx[j][3] - t_i) < 1.0:
+                    j += 1
+                if j <= ii:
+                    continue
+                _, lat_j, lon_j, t_j = timed_idx[j]
+                dt_min = t_j - t_i
+                if dt_min < 0.75:
+                    continue
+                disp_m = haversine_km(lat_i, lon_i, lat_j, lon_j) * 1000.0
+                # stopped/jitter: <30m displacement over ~1min
+                if disp_m < 30.0:
+                    for kk in range(ii, j + 1):
+                        stop_mask[timed_idx[kk][0]] = True
+            # also mark very slow segments by cum-distance speed (gaps / true slow)
+            timed_idx2 = [(i, profile[i][0], profile[i][1]) for i in range(len(profile)) if profile[i][1] is not None]
+            for ii in range(1, len(timed_idx2)):
+                i0, km0, t0s = timed_idx2[ii-1]
+                i1, km1, t1s = timed_idx2[ii]
+                dt_min = t1s - t0s
                 if dt_min <= 0:
                     continue
                 dk = max(0.0, km1 - km0)
-                speed_kmh = (dk / dt_min) * 60.0 if dt_min > 0 else 999.0
-                # overlap with window
-                if km1 < (target_km - window_km) or km0 > (target_km + window_km):
+                speed_kmh = (dk / dt_min) * 60.0
+                if speed_kmh <= 0.8 and dt_min * 60.0 >= 30:
+                    stop_mask[i0] = True
+                    stop_mask[i1] = True
+
+        def estimate_stop_minutes_at_km(target_km: float, window_km: float = 1.5):
+            # Estimate stop time near a checkpoint by summing stopped-mask time
+            # within a distance window around target_km. Approximate (GPS noise possible).
+            if not profile or not has_time or target_km is None:
+                return None
+            timed = [(profile[i][0], profile[i][1], stop_mask[i]) for i in range(len(profile)) if profile[i][1] is not None]
+            if len(timed) < 2:
+                return 0.0
+            total_min = 0.0
+            for i in range(1, len(timed)):
+                km0, t0, _s0 = timed[i-1]
+                km1, t1, s1 = timed[i]
+                dt_min = max(0.0, t1 - t0)
+                if dt_min <= 0:
                     continue
-                if speed_kmh <= slow_kmh and (dt_min * 60.0) >= min_stop_sec:
+                mid_km = (km0 + km1) / 2.0
+                if mid_km < (target_km - window_km) or mid_km > (target_km + window_km):
+                    continue
+                if s1 or _s0:
                     total_min += dt_min
-            # also catch fully stationary duplicates (same km)
-            # (already covered by speed_kmh ~ 0)
             return round(total_min, 2)
 
         def elapsed_at_km(target_km):
@@ -493,12 +539,12 @@ class StrategyService:
         total_real_stop = 0.0
         for cp in checkpoints:
             planned_stop = float(cp.temps_arret_prevu_min or cp.stop_duration_min or 0)
-            if not (cp.has_ravitaillement or planned_stop > 0):
-                # still compute nothing
-                pass
+            is_ravito = bool(cp.has_ravitaillement or planned_stop > 0)
             real_stop = None
-            if real_available and cp.km_cumule is not None and (cp.has_ravitaillement or planned_stop > 0):
-                real_stop = estimate_stop_minutes_at_km(float(cp.km_cumule))
+            if real_available and cp.km_cumule is not None:
+                # compute for ravitos and also for named P-points to surface detected stops
+                if is_ravito or (cp.nom and str(cp.nom).strip().upper().startswith('P')):
+                    real_stop = estimate_stop_minutes_at_km(float(cp.km_cumule))
             row = {
                 'checkpoint_id': cp.id,
                 'name': cp.nom,
@@ -508,7 +554,7 @@ class StrategyService:
                 'delta_stop_min': (real_stop - planned_stop) if (real_stop is not None) else None,
             }
             stop_by_checkpoint_id[cp.id] = row
-            if cp.has_ravitaillement or planned_stop > 0:
+            if is_ravito or (real_stop is not None and real_stop >= 1.0):
                 total_planned_stop += planned_stop
                 if real_stop is not None:
                     total_real_stop += real_stop

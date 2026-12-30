@@ -224,7 +224,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         listStrategies(roadbook.id).catch(() => []),
         listNutritionSegments(roadbook.id).catch(() => []),
         compare ? compareRoadbookStrategies(roadbook.id).catch(() => null) : Promise.resolve(state.comparison),
-        listNutritionProducts().catch(() => []),
+        (state.nutritionProducts && state.nutritionProducts.length) ? Promise.resolve(state.nutritionProducts) : listNutritionProducts().catch(() => []),
       ]);
       state.checkpoints = Array.isArray(cps) ? cps : (cps?.items || []);
       state.segments = Array.isArray(segs) ? segs : (segs?.items || []);

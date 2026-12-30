@@ -1,6 +1,6 @@
 import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi, listStrategies, updateStrategy, recalculateRoadbook } from '../services/sportApi.js?v=28';
 import { openModal } from '../components/Modal.js';
-import { openStrategyPanel } from './SportStrategyPanel.js?v=25';
+import { openStrategyPanel } from './SportStrategyPanel.js?v=26';
 
 const GOAL_TYPES = [
   { value: 'race', label: 'Course trail/ultra', unit: 'km' },
@@ -45,21 +45,24 @@ export class SportGoalsPage {
     this.error = null;
     this.loading = true;
     try {
-      // Load goals + season first (main content), roadbooks in background.
+      // Load goals + season in parallel (roadbooks are embedded in goals).
       const [goals, season] = await Promise.all([
         listSportGoals(),
         getSportSeason(this.year),
       ]);
       this.goals = Array.isArray(goals) ? goals : [];
       this.season = season || null;
+      this.roadbooks = this.goals.flatMap(g => Array.isArray(g.roadbooks) ? g.roadbooks : []);
       this._loaded = true;
       this.loading = false;
       if (this.element) this._renderContent();
-      // Roadbooks can arrive after first paint.
-      listRoadbooks().then((roadbooks) => {
-        this.roadbooks = Array.isArray(roadbooks) ? roadbooks : [];
-        if (this.element) this._renderContent();
-      }).catch((e) => console.warn('Roadbooks load failed:', e));
+      // Fallback: only fetch roadbooks separately if goals payload had none embedded.
+      if (!this.roadbooks.length) {
+        listRoadbooks().then((roadbooks) => {
+          this.roadbooks = Array.isArray(roadbooks) ? roadbooks : [];
+          if (this.element && this.roadbooks.length) this._renderContent();
+        }).catch((e) => console.warn('Roadbooks load failed:', e));
+      }
     } catch (error) {
       console.error('Erreur chargement objectifs/roadbooks:', error);
       this.error = error;
@@ -209,6 +212,9 @@ export class SportGoalsPage {
     const hasStrategy = !!(rb && ((rb.strategies_count || 0) > 0 || rb.selected_strategy_name));
     const status = String(g.status || 'planned').toLowerCase();
     const statusLabel = ({done:'Terminée', completed:'Terminée', achieved:'Atteinte', active:'Active', in_progress:'En cours', planned:'Planifiée', cancelled:'Annulée', missed:'Annulée'})[status] || g.status || 'Planifiée';
+    const isDone = (status === 'achieved' || status === 'done' || status === 'completed');
+    const isMissed = (status === 'missed' || status === 'cancelled');
+    const isPast = (() => { if (!g.target_date) return false; const d = new Date(String(g.target_date).slice(0,10)+'T00:00:00'); const now=new Date(); now.setHours(0,0,0,0); return d < now; })();
     const priority = g.priority ? `Priorité ${this._esc(g.priority)}` : 'Priorité —';
     const date = g.target_date ? this._esc(String(g.target_date).slice(0,10)) : 'Date non définie';
     const dist = g.distance_km != null ? `${Number(g.distance_km).toLocaleString('fr-FR')} km` : 'Distance —';

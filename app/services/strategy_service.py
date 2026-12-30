@@ -336,6 +336,34 @@ class StrategyService:
         # fallback: if no timestamps but we have points, use speed? skip
         has_time = any(e is not None for _, e, _ in profile)
 
+        def estimate_stop_minutes_at_km(target_km: float, window_km: float = 0.20, slow_kmh: float = 1.2, min_stop_sec: float = 45.0):
+            # Estimate stop time near a checkpoint by summing slow/stationary segments
+            # within a distance window around target_km. Approximate (GPS noise possible).
+            if not profile or not has_time or target_km is None:
+                return None
+            # Build timed sequence
+            timed = [(km, elapsed) for (km, elapsed, _ele) in profile if elapsed is not None]
+            if len(timed) < 2:
+                return 0.0
+            total_min = 0.0
+            # pass 1: slow segments overlapping window
+            for i in range(1, len(timed)):
+                km0, t0 = timed[i-1]
+                km1, t1 = timed[i]
+                dt_min = max(0.0, t1 - t0)
+                if dt_min <= 0:
+                    continue
+                dk = max(0.0, km1 - km0)
+                speed_kmh = (dk / dt_min) * 60.0 if dt_min > 0 else 999.0
+                # overlap with window
+                if km1 < (target_km - window_km) or km0 > (target_km + window_km):
+                    continue
+                if speed_kmh <= slow_kmh and (dt_min * 60.0) >= min_stop_sec:
+                    total_min += dt_min
+            # also catch fully stationary duplicates (same km)
+            # (already covered by speed_kmh ~ 0)
+            return round(total_min, 2)
+
         def elapsed_at_km(target_km):
             if not profile or not has_time:
                 return None
@@ -425,6 +453,56 @@ class StrategyService:
                 if km_cum is not None:
                     prev_km = float(km_cum)
 
+        # Ravito stop estimate (approx) from GPS slow periods near checkpoint km
+        stop_rows = []
+        stop_by_checkpoint_id = {}
+        total_planned_stop = 0.0
+        total_real_stop = 0.0
+        for cp in checkpoints:
+            planned_stop = float(cp.temps_arret_prevu_min or cp.stop_duration_min or 0)
+            if not (cp.has_ravitaillement or planned_stop > 0):
+                # still compute nothing
+                pass
+            real_stop = None
+            if real_available and cp.km_cumule is not None and (cp.has_ravitaillement or planned_stop > 0):
+                real_stop = estimate_stop_minutes_at_km(float(cp.km_cumule))
+            row = {
+                'checkpoint_id': cp.id,
+                'name': cp.nom,
+                'km_cum': float(cp.km_cumule) if cp.km_cumule is not None else None,
+                'planned_stop_min': planned_stop,
+                'real_stop_min': real_stop,
+                'delta_stop_min': (real_stop - planned_stop) if (real_stop is not None) else None,
+            }
+            stop_by_checkpoint_id[cp.id] = row
+            if cp.has_ravitaillement or planned_stop > 0:
+                total_planned_stop += planned_stop
+                if real_stop is not None:
+                    total_real_stop += real_stop
+                stop_rows.append(row)
+
+        # Enrich segments with stop + moving pace (moving pace excludes estimated stops)
+        for row, seg in zip(planned_rows, segments):
+            stop_info = stop_by_checkpoint_id.get(seg.checkpoint_aval_id) or {}
+            est_stop = stop_info.get('real_stop_min')
+            row['real_stop_min'] = est_stop
+            row['planned_stop_min'] = stop_info.get('planned_stop_min')
+            if row.get('real_seg_min') is not None:
+                moving_min = row['real_seg_min'] - (float(est_stop) if est_stop is not None else 0.0)
+                row['real_moving_seg_min'] = max(0.0, moving_min)
+                seg_dist = row.get('distance_km')
+                if seg_dist is None and row.get('km_cum') is not None:
+                    # fallback compute
+                    pass
+                seg_dist_f = float(seg_dist) if seg_dist is not None else None
+                if seg_dist_f and seg_dist_f > 0.05:
+                    row['real_moving_pace_min_per_km'] = row['real_moving_seg_min'] / seg_dist_f
+                else:
+                    row['real_moving_pace_min_per_km'] = row.get('real_pace_min_per_km')
+            else:
+                row['real_moving_seg_min'] = None
+                row['real_moving_pace_min_per_km'] = None
+
         return {
             'roadbook_id': roadbook.id,
             'activity': {
@@ -440,6 +518,14 @@ class StrategyService:
             'has_timestamps': has_time,
             'track_points_count': len(profile),
             'segments': planned_rows,
+            'stops': {
+                'available': real_available,
+                'estimated': True,
+                'total_planned_stop_min': round(total_planned_stop, 2),
+                'total_real_stop_min': round(total_real_stop, 2) if real_available else None,
+                'rows': stop_rows,
+                'note': "Estimation basée sur les périodes lentes/immobiles (GPS) autour du km du checkpoint. À valider.",
+            },
             'message': None if real_available else ("Aucun point GPS horodaté exploitable sur cette activité (comparaison segment par segment indisponible)." if not profile else "Points GPS sans horodatage exploitable."),
         }
 

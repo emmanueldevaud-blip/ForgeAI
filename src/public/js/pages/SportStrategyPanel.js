@@ -968,18 +968,22 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               };
 
               return `
-                <div class="card" style="border:1px solid #e2e8f0;box-shadow:none;margin-bottom:12px">
+                                <div class="card" style="border:1px solid #e2e8f0;box-shadow:none;margin-bottom:12px">
                   <div class="card-body">
-                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
                       <div>
-                        <div style="font-weight:700;color:inherit">Allures communes (pente)</div>
-                        <div class="strategy-muted"></div>
+                        <div style="font-weight:700;color:inherit">Allures par pente</div>
+                        <div class="strategy-muted">Réglage des allures montée et descente (min/km).</div>
                       </div>
                       <button type="button" class="btn btn-secondary btn-sm" data-param-reset="__common__">Réinitialiser défauts</button>
                     </div>
                     <div data-param-card="__common__">
+                      <div style="margin:2px 0 6px;font-size:13px;font-weight:700;color:#0f172a">Allures montées</div>
+                      <div class="strategy-muted" style="margin-bottom:6px">Selon la pente de montée (D+%).</div>
                       ${coeffRows.map(row => field('__common__', row, commonCoeffs[row.key.replace('coeff_','')])).join('')}
-                      <div style="margin:10px 0 4px;font-size:12px;font-weight:700;color:#334155">Descente (quand D-% >= 3% et D-% > D+%)</div>
+
+                      <div style="margin:16px 0 6px;font-size:13px;font-weight:700;color:#0f172a;border-top:1px solid #e2e8f0;padding-top:14px">Allures descentes</div>
+                      <div class="strategy-muted" style="margin-bottom:6px">Selon la pente de descente (D-%), quand la descente est dominante.</div>
                       ${coeffDescRows.map(row => field('__common__', row, commonCoeffsDesc[row.key.replace('coeff_desc_','')])).join('')}
                     </div>
                   </div>

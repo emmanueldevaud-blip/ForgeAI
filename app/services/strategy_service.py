@@ -325,6 +325,15 @@ class StrategyService:
                 elapsed_min = None
             profile.append((cum_km, elapsed_min, p.elevation_m))
             prev = p
+        # Calibrate GPS cum distance to activity official distance to avoid noisy-GPS inflation.
+        gps_total_km = cum_km
+        activity_km = (float(activity.distance_m) / 1000.0) if activity.distance_m else None
+        if activity_km and gps_total_km > 0:
+            scale = activity_km / gps_total_km
+            # only apply when drift is meaningful but not absurd
+            if 0.5 <= scale <= 1.0 or (1.0 < scale <= 1.2):
+                profile = [(km * scale, elapsed, ele) for (km, elapsed, ele) in profile]
+                gps_total_km = gps_total_km * scale
         # fallback: if no timestamps but we have points, use speed? skip
         has_time = any(e is not None for _, e, _ in profile)
 

@@ -248,6 +248,18 @@ class StrategyService:
                         except Exception:
                             pass
                 base.coeffs_min_per_km = cleaned
+            coeffs_desc = params_json.get("coeffs_desc_min_per_km")
+            if isinstance(coeffs_desc, dict):
+                cleaned_d = dict(base.coeffs_desc_min_per_km)
+                for k in ("lt3", "lt5", "le9", "gt9"):
+                    if k in coeffs_desc and coeffs_desc[k] is not None:
+                        try:
+                            v = float(coeffs_desc[k])
+                            if v > 0:
+                                cleaned_d[k] = v
+                        except Exception:
+                            pass
+                base.coeffs_desc_min_per_km = cleaned_d
             if params_json.get("night_enabled") is not None:
                 base.night_enabled = bool(params_json.get("night_enabled"))
             nw = params_json.get("night_window")
@@ -363,6 +375,7 @@ class StrategyService:
         cp_by_id = {c.id: c for c in checkpoints}
         for row, seg in zip(planned_rows, segments):
             cp = cp_by_id.get(seg.checkpoint_aval_id)
+            row['distance_km'] = float(seg.distance_km) if seg.distance_km is not None else None
             if cp:
                 row['dplus_m'] = float(cp.dplus_depuis_precedent) if cp.dplus_depuis_precedent is not None else None
                 row['dminus_m'] = float(cp.dminus_depuis_precedent) if cp.dminus_depuis_precedent is not None else None

@@ -225,7 +225,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         listSegments(roadbook.id).catch(() => []),
         listStrategies(roadbook.id).catch(() => []),
         listNutritionSegments(roadbook.id).catch(() => []),
-        compare ? compareRoadbookStrategies(roadbook.id).catch(() => null) : Promise.resolve(state.comparison),
+        (compare || !state.comparison) ? compareRoadbookStrategies(roadbook.id).catch(() => null) : Promise.resolve(state.comparison),
         (state.nutritionProducts && state.nutritionProducts.length) ? Promise.resolve(state.nutritionProducts) : listNutritionProducts().catch(() => []),
       ]);
       state.checkpoints = Array.isArray(cps) ? cps : (cps?.items || []);
@@ -355,6 +355,30 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
     const segA = state.analysis.segmentAnalysis;
     const segRows = (segA && Array.isArray(segA.segments)) ? segA.segments : [];
+    const slopeSuggestions = (() => {
+      const up = { lt3:[], lt5:[], le9:[], gt9:[] };
+      const desc = { lt3:[], lt5:[], le9:[], gt9:[] };
+      for (const r of segRows) {
+        const dist = Number(r.distance_km || 0);
+        const dplus = Number(r.dplus_m || 0);
+        const dminus = Number(r.dminus_m || 0);
+        const pace = Number(r.real_pace_min_per_km);
+        if (!Number.isFinite(dist) || dist <= 0.05 || !Number.isFinite(pace) || pace <= 0) continue;
+        const gradeUp = (dplus / dist) * 100.0 / 1000.0; // same formula as strategy_engine
+        const gradeDown = (dminus / dist) * 100.0 / 1000.0;
+        const isDesc = gradeDown >= 3 && gradeDown > gradeUp;
+        const grade = isDesc ? gradeDown : gradeUp;
+        const key = grade < 3 ? 'lt3' : grade < 5 ? 'lt5' : grade <= 9 ? 'le9' : 'gt9';
+        (isDesc ? desc : up)[key].push({ pace, dist });
+      }
+      const avg = (arr) => arr.length ? (arr.reduce((s,x)=>s+x.pace*x.dist,0) / arr.reduce((s,x)=>s+x.dist,0)) : null;
+      const out = {
+        up: { lt3: avg(up.lt3), lt5: avg(up.lt5), le9: avg(up.le9), gt9: avg(up.gt9) },
+        desc: { lt3: avg(desc.lt3), lt5: avg(desc.lt5), le9: avg(desc.le9), gt9: avg(desc.gt9) },
+      };
+      const hasAny = [...Object.values(out.up), ...Object.values(out.desc)].some(v => v!=null);
+      return hasAny ? out : null;
+    })();
     const segTable = (selected && state.analysis.segmentLoading) ? '<p class="strategy-muted" style="margin-top:10px">Chargement analyse segment par segment…</p>'
       : (selected && state.analysis.segmentError) ? `<p style="margin-top:10px;color:#b91c1c;font-size:13px">${esc(state.analysis.segmentError)}</p>`
       : (selected && segRows.length && Number(state.analysis.segmentActivityId) === Number(selected.id)) ? `
@@ -362,22 +386,34 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           <div class="sport-eyebrow">Comparaison segment par segment</div>
           ${segA?.message ? `<p class="strategy-muted" style="margin:6px 0 0">${esc(segA.message)}</p>` : `<p class="strategy-muted" style="margin:6px 0 0">Basé sur les points GPS horodatés de l'activité (distance cumulée).</p>`}
           <div style="overflow:auto;margin-top:8px"><table class="strategy-table">
-            <thead><tr><th>Segment</th><th>Km cum.</th><th>Prévu seg.</th><th>Réel seg.</th><th>Écart seg.</th><th>Prévu cum.</th><th>Réel cum.</th><th>Écart cum.</th><th>Allure réelle</th></tr></thead>
+            <thead><tr><th>Segment</th><th>Km cum.</th><th>D+ / D-</th><th>Pente</th><th>Prévu seg.</th><th>Allure prévue</th><th>Réel seg.</th><th>Allure réelle</th><th>Écart seg.</th><th>Prévu cum.</th><th>Réel cum.</th><th>Écart cum.</th></tr></thead>
             <tbody>
               ${segRows.map(r => {
                 const dSeg = (r.delta_seg_min!=null) ? ((r.delta_seg_min>=0?'+':'') + Math.round(r.delta_seg_min) + ' min') : '-';
                 const dCum = (r.delta_cum_min!=null) ? ((r.delta_cum_min>=0?'+':'') + Math.round(r.delta_cum_min) + ' min') : '-';
                 const style = (r.delta_cum_min!=null && r.delta_cum_min>0) ? 'color:#b91c1c' : (r.delta_cum_min!=null && r.delta_cum_min<0 ? 'color:#166534' : '');
+                const paceDeltaSeg = (r.real_pace_min_per_km!=null && r.planned_pace_min_per_km!=null) ? (r.real_pace_min_per_km - r.planned_pace_min_per_km) : null;
+                const paceStyle = paceDeltaSeg!=null ? (paceDeltaSeg>0 ? 'color:#b91c1c' : (paceDeltaSeg<0 ? 'color:#166534' : '')) : '';
+                const dist = Number(r.distance_km || 0);
+                const dplus = Number(r.dplus_m || 0);
+                const dminus = Number(r.dminus_m || 0);
+                const gradeUp = dist > 0 ? (dplus / dist) * 100.0 / 1000.0 : null;
+                const gradeDown = dist > 0 ? (dminus / dist) * 100.0 / 1000.0 : null;
+                const isDesc = gradeDown != null && gradeUp != null && gradeDown >= 3 && gradeDown > gradeUp;
+                const slopeLabel = (gradeUp==null && gradeDown==null) ? '-' : (isDesc ? `Desc ${gradeDown.toFixed(1)}%` : `Mont ${ (gradeUp??0).toFixed(1)}%`);
                 return `<tr>
                   <td>${esc(r.name || r.checkpoint_name || ('Segment '+((r.ord_idx??0)+1)))}</td>
                   <td>${r.km_cum!=null ? Number(r.km_cum).toFixed(2) : '-'}</td>
+                  <td>${r.dplus_m!=null ? '+'+Math.round(Number(r.dplus_m))+'m' : '-'} / ${r.dminus_m!=null ? '-'+Math.round(Number(r.dminus_m))+'m' : '-'}</td>
+                  <td>${esc(slopeLabel)}</td>
                   <td>${r.planned_seg_min!=null ? minToHhmm(r.planned_seg_min) : '-'}</td>
+                  <td>${r.planned_pace_min_per_km!=null ? Number(r.planned_pace_min_per_km).toFixed(2)+' min/km' : '-'}</td>
                   <td>${r.real_seg_min!=null ? minToHhmm(r.real_seg_min) : '-'}</td>
+                  <td style="${paceStyle}">${r.real_pace_min_per_km!=null ? Number(r.real_pace_min_per_km).toFixed(2)+' min/km' : '-'}</td>
                   <td style="${style}">${dSeg}</td>
                   <td>${r.planned_cum_min!=null ? minToHhmm(r.planned_cum_min) : '-'}</td>
                   <td>${r.real_cum_min!=null ? minToHhmm(r.real_cum_min) : '-'}</td>
                   <td style="${style}">${dCum}</td>
-                  <td>${r.real_pace_min_per_km!=null ? r.real_pace_min_per_km.toFixed(2)+' min/km' : '-'}</td>
                 </tr>`;
               }).join('')}
             </tbody>
@@ -396,15 +432,60 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       </table></div>
       ${segTable}` : '<p class="strategy-muted" style="margin-top:8px">Sélectionne une activité Garmin pour voir la comparaison.</p>';
 
+    const currentCoeffs = (() => {
+      const s = (state.strategies || []).find(x => x.scenario_type === (state.selectedScenario || 'equilibre')) || (state.strategies || [])[0] || null;
+      const p = (s?.parameters_json && typeof s.parameters_json === 'object') ? s.parameters_json : {};
+      const c = (p.coeffs_min_per_km && typeof p.coeffs_min_per_km === 'object') ? p.coeffs_min_per_km : {};
+      const d = (p.coeffs_desc_min_per_km && typeof p.coeffs_desc_min_per_km === 'object') ? p.coeffs_desc_min_per_km : {};
+      return {
+        up: { lt3: Number(c.lt3 ?? 6.75), lt5: Number(c.lt5 ?? 7.25), le9: Number(c.le9 ?? 9.0), gt9: Number(c.gt9 ?? 12.0) },
+        desc: { lt3: Number(d.lt3 ?? 5.5), lt5: Number(d.lt5 ?? 6.0), le9: Number(d.le9 ?? 7.0), gt9: Number(d.gt9 ?? 9.0) },
+      };
+    })();
+    const suggestedCoeffs = slopeSuggestions ? {
+      up: {
+        lt3: slopeSuggestions.up.lt3 != null ? Math.round(slopeSuggestions.up.lt3 * 100) / 100 : currentCoeffs.up.lt3,
+        lt5: slopeSuggestions.up.lt5 != null ? Math.round(slopeSuggestions.up.lt5 * 100) / 100 : currentCoeffs.up.lt5,
+        le9: slopeSuggestions.up.le9 != null ? Math.round(slopeSuggestions.up.le9 * 100) / 100 : currentCoeffs.up.le9,
+        gt9: slopeSuggestions.up.gt9 != null ? Math.round(slopeSuggestions.up.gt9 * 100) / 100 : currentCoeffs.up.gt9,
+      },
+      desc: {
+        lt3: slopeSuggestions.desc.lt3 != null ? Math.round(slopeSuggestions.desc.lt3 * 100) / 100 : currentCoeffs.desc.lt3,
+        lt5: slopeSuggestions.desc.lt5 != null ? Math.round(slopeSuggestions.desc.lt5 * 100) / 100 : currentCoeffs.desc.lt5,
+        le9: slopeSuggestions.desc.le9 != null ? Math.round(slopeSuggestions.desc.le9 * 100) / 100 : currentCoeffs.desc.le9,
+        gt9: slopeSuggestions.desc.gt9 != null ? Math.round(slopeSuggestions.desc.gt9 * 100) / 100 : currentCoeffs.desc.gt9,
+      },
+    } : null;
+    const slopeTable = (title, curObj, realObj, propObj) => `
+      <div style="margin-top:10px;overflow:auto"><div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">${title}</div>
+      <table class="strategy-table" style="max-width:760px">
+        <thead><tr><th>Pente</th><th>Allure prévue actuelle</th><th>Allure réelle mesurée</th><th>Proposition</th></tr></thead>
+        <tbody>
+          ${[['lt3','< 3 %'],['lt5','3-5 %'],['le9','5-9 %'],['gt9','> 9 %']].map(([key,label]) => {
+            const cur = curObj[key];
+            const real = realObj ? realObj[key] : null;
+            const prop = propObj ? propObj[key] : cur;
+            const realTxt = real!=null ? Number(real).toFixed(2)+' min/km' : '<span class="strategy-muted">pas assez de données</span>';
+            return `<tr><td>${label}</td><td>${Number(cur).toFixed(2)} min/km</td><td>${realTxt}</td><td><strong>${Number(prop).toFixed(2)} min/km</strong>${real==null && propObj ? ' <span class="strategy-muted">(inchangé)</span>' : ''}</td></tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>`;
+    const slopeRows = slopeTable('Montée (D+%)', currentCoeffs.up, slopeSuggestions?.up || null, suggestedCoeffs?.up || null)
+      + slopeTable('Descente (D-% dominant)', currentCoeffs.desc, slopeSuggestions?.desc || null, suggestedCoeffs?.desc || null)
+      + `<p class="strategy-muted" style="margin-top:6px">${slopeSuggestions
+        ? 'Proposition calculée par pente (formule D+%/D-% = D+/km/1000*100), pondérée par distance des segments. Montée/descente déterminée comme dans le moteur (descente si D-% >= 3% et D-% > D+%). Les pentes sans données réelles conservent la valeur actuelle.'
+        : 'Analyse segment par segment indisponible : les 4 allures montée/descente ne peuvent pas être mesurées sans trackpoints GPS horodatés (proposition = allure de base globale uniquement).'}</p>`;
+
     const suggestionBlock = (selected && suggestedBasePace != null) ? `
       <div class="card" style="margin-top:12px;border:1px solid #dbeafe;background:#f8fbff"><div class="card-body">
-        <div class="sport-eyebrow">Ajustement proposé (base Équilibré → appliqué aux 2 scénarios)</div>
+        <div class="sport-eyebrow">Ajustement proposé (appliqué aux 2 scénarios)</div>
         <div style="font-size:13px;line-height:1.7;margin-top:6px">
-          <div><strong>Allure de base proposée :</strong> ${suggestedBasePace.toFixed(2)} min/km <span class="strategy-muted">(issue de l'allure réelle mesurée)</span></div>
-          <div class="strategy-muted">Les autres paramètres (fatigue, nuit, marche, nutrition) sont conservés. Le recalcul sera lancé après application.</div>
+          <div><strong>Allure de base proposée :</strong> ${suggestedBasePace.toFixed(2)} min/km <span class="strategy-muted">(allure réelle moyenne mesurée)</span></div>
+          ${slopeRows}
+          <div class="strategy-muted" style="margin-top:8px">Les autres paramètres (fatigue, nuit, marche, nutrition) sont conservés. Le recalcul sera lancé après application.</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
-          <button type="button" class="btn btn-primary btn-sm" data-analysis-apply data-pace="${esc(String(suggestedBasePace))}">Appliquer l'ajustement (Équilibré + Ambitieux)</button>
+          <button type="button" class="btn btn-primary btn-sm" data-analysis-apply data-pace="${esc(String(suggestedBasePace))}" data-coeffs="${esc(JSON.stringify(suggestedCoeffs?.up || {}))}" data-coeffs-desc="${esc(JSON.stringify(suggestedCoeffs?.desc || {}))}">Appliquer l'ajustement (Équilibré + Ambitieux)</button>
           <span class="strategy-muted" id="analysis-msg">${esc(aState.applied || '')}</span>
         </div>
       </div></div>` : '';
@@ -722,11 +803,17 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 return { strat, p, coeffs, defs };
               };
               const numVal = (v) => (v == null || v === '' || !Number.isFinite(Number(v))) ? '' : Number(v);
-              const coeffRows = [
-                { key:'coeff_lt3', label:'Pente < 3% (min/km)', step:0.05, min:1, max:30 },
-                { key:'coeff_lt5', label:'Pente 3–5% (min/km)', step:0.05, min:1, max:30 },
-                { key:'coeff_le9', label:'Pente 5–9% (min/km)', step:0.05, min:1, max:40 },
-                { key:'coeff_gt9', label:'Pente > 9% (min/km)', step:0.1, min:1, max:60 },
+                            const coeffRows = [
+                { key:'coeff_lt3', label:'Montée < 3% (min/km)', step:0.05, min:1, max:30 },
+                { key:'coeff_lt5', label:'Montée 3-5% (min/km)', step:0.05, min:1, max:30 },
+                { key:'coeff_le9', label:'Montée 5-9% (min/km)', step:0.05, min:1, max:40 },
+                { key:'coeff_gt9', label:'Montée > 9% (min/km)', step:0.1, min:1, max:60 },
+              ];
+              const coeffDescRows = [
+                { key:'coeff_desc_lt3', label:'Descente < 3% (min/km)', step:0.05, min:1, max:30 },
+                { key:'coeff_desc_lt5', label:'Descente 3-5% (min/km)', step:0.05, min:1, max:30 },
+                { key:'coeff_desc_le9', label:'Descente 5-9% (min/km)', step:0.05, min:1, max:40 },
+                { key:'coeff_desc_gt9', label:'Descente > 9% (min/km)', step:0.1, min:1, max:60 },
               ];
               const nutritionRows = [
                 { key:'target_water_ml_per_h', label:'Eau visée (ml/h)', step:50, min:0, max:2000 },
@@ -954,18 +1041,41 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       const btn = root.querySelector('[data-analysis-apply]');
       const pace = Number(btn?.getAttribute('data-pace'));
       if (!Number.isFinite(pace) || pace <= 0) return;
+      let coeffs = null;
+      let coeffsDesc = null;
+      try { const raw = btn?.getAttribute('data-coeffs'); if (raw) { const parsed = JSON.parse(raw); if (parsed && typeof parsed === 'object' && Object.keys(parsed).length) coeffs = parsed; } } catch {}
+      try { const raw = btn?.getAttribute('data-coeffs-desc'); if (raw) { const parsed = JSON.parse(raw); if (parsed && typeof parsed === 'object' && Object.keys(parsed).length) coeffsDesc = parsed; } } catch {}
       const msg = root.querySelector('#analysis-msg');
       if (btn) { btn.disabled = true; btn.textContent = 'Application...'; }
       try {
         const targets = (state.strategies || []).filter(s => ['equilibre','ambitieux'].includes(s.scenario_type));
         for (const st of targets) {
           const params = { ...(st.parameters_json || {}) };
-          // base Equilibre: set base pace from real measured activity
+          // base pace from real measured activity
           params.allure_base_min_per_km = Math.round(pace * 100) / 100;
+          // slope coefficients from segment-by-segment real pace (when available)
+          if (coeffs && coeffs.lt3 != null && coeffs.lt5 != null && coeffs.le9 != null && coeffs.gt9 != null) {
+            params.coeffs_min_per_km = {
+              lt3: Math.round(Number(coeffs.lt3) * 100) / 100,
+              lt5: Math.round(Number(coeffs.lt5) * 100) / 100,
+              le9: Math.round(Number(coeffs.le9) * 100) / 100,
+              gt9: Math.round(Number(coeffs.gt9) * 100) / 100,
+            };
+          }
+          if (coeffsDesc && coeffsDesc.lt3 != null && coeffsDesc.lt5 != null && coeffsDesc.le9 != null && coeffsDesc.gt9 != null) {
+            params.coeffs_desc_min_per_km = {
+              lt3: Math.round(Number(coeffsDesc.lt3) * 100) / 100,
+              lt5: Math.round(Number(coeffsDesc.lt5) * 100) / 100,
+              le9: Math.round(Number(coeffsDesc.le9) * 100) / 100,
+              gt9: Math.round(Number(coeffsDesc.gt9) * 100) / 100,
+            };
+          }
           // keep existing multipliers/fatigue/night etc as-is
           await updateStrategy(roadbook.id, st.id, { parameters_json: params, allure_cible_min_per_km: Math.round(pace * 100) / 100 });
         }
-        state.analysis.applied = `Appliqué: allure de base ${pace.toFixed(2)} min/km sur Équilibré + Ambitieux.`;
+        const coeffMsg = (coeffs && coeffs.lt3 != null) ? ` | montée <3%=${Number(coeffs.lt3).toFixed(2)} 3-5%=${Number(coeffs.lt5).toFixed(2)} 5-9%=${Number(coeffs.le9).toFixed(2)} >9%=${Number(coeffs.gt9).toFixed(2)}` : '';
+        const descMsg = (coeffsDesc && coeffsDesc.lt3 != null) ? ` | descente <3%=${Number(coeffsDesc.lt3).toFixed(2)} 3-5%=${Number(coeffsDesc.lt5).toFixed(2)} 5-9%=${Number(coeffsDesc.le9).toFixed(2)} >9%=${Number(coeffsDesc.gt9).toFixed(2)}` : '';
+        state.analysis.applied = `Appliqué: base ${pace.toFixed(2)} min/km${coeffMsg}${descMsg} (min/km) sur Équilibré + Ambitieux.`;
         await doRecalc('analyse post-course');
       } catch (e) {
         state.analysis.applied = '';
@@ -1384,6 +1494,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const paramsMsg = () => root.querySelector('#params-editor-msg');
     const getScenario = (name) => (state.strategies || []).find(s => s.scenario_type === name) || null;
     const DEFAULT_COEFFS = { lt3: 6.75, lt5: 7.25, le9: 9.0, gt9: 12.0 };
+    const DEFAULT_COEFFS_DESC = { lt3: 5.5, lt5: 6.0, le9: 7.0, gt9: 9.0 };
     const DEFAULTS = {
       prudent:   { pace_multiplier:1.10, fatigue_base_pct_per_hour:2.0, fatigue_dplus_pct_per_1000m:1.0, night_slowdown_pct:8.0, night_start_hour:21, night_end_hour:6, walk_grade_up_pct_threshold:12.0, walk_speed_kmh:4.0, stop_multiplier:1.15, coeffs_min_per_km:{...DEFAULT_COEFFS} },
       equilibre: { pace_multiplier:1.00, fatigue_base_pct_per_hour:1.2, fatigue_dplus_pct_per_1000m:0.6, night_slowdown_pct:5.0, night_start_hour:21, night_end_hour:6, walk_grade_up_pct_threshold:15.0, walk_speed_kmh:4.2, stop_multiplier:1.00, coeffs_min_per_km:{...DEFAULT_COEFFS} },
@@ -1422,6 +1533,10 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           setVal('__common__','coeff_lt5', DEFAULT_COEFFS.lt5);
           setVal('__common__','coeff_le9', DEFAULT_COEFFS.le9);
           setVal('__common__','coeff_gt9', DEFAULT_COEFFS.gt9);
+          setVal('__common__','coeff_desc_lt3', (typeof DEFAULT_COEFFS_DESC!=='undefined'?DEFAULT_COEFFS_DESC:{lt3:5.5,lt5:6.0,le9:7.0,gt9:9.0}).lt3);
+          setVal('__common__','coeff_desc_lt5', (typeof DEFAULT_COEFFS_DESC!=='undefined'?DEFAULT_COEFFS_DESC:{lt3:5.5,lt5:6.0,le9:7.0,gt9:9.0}).lt5);
+          setVal('__common__','coeff_desc_le9', (typeof DEFAULT_COEFFS_DESC!=='undefined'?DEFAULT_COEFFS_DESC:{lt3:5.5,lt5:6.0,le9:7.0,gt9:9.0}).le9);
+          setVal('__common__','coeff_desc_gt9', (typeof DEFAULT_COEFFS_DESC!=='undefined'?DEFAULT_COEFFS_DESC:{lt3:5.5,lt5:6.0,le9:7.0,gt9:9.0}).gt9);
           if (paramsMsg()) paramsMsg().textContent = 'Allures communes réinitialisées (non enregistrées).';
           return;
         }
@@ -1471,6 +1586,12 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           le9: getCommon('coeff_le9'),
           gt9: getCommon('coeff_gt9'),
         };
+        const commonCoeffsDesc = {
+          lt3: getCommon('coeff_desc_lt3'),
+          lt5: getCommon('coeff_desc_lt5'),
+          le9: getCommon('coeff_desc_le9'),
+          gt9: getCommon('coeff_desc_gt9'),
+        };
         const commonNutrition = {
           target_water_ml_per_h: getCommon('target_water_ml_per_h'),
           target_carbs_g_per_h: getCommon('target_carbs_g_per_h'),
@@ -1501,6 +1622,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             parameters_json: {
               ...(strat.parameters_json && typeof strat.parameters_json === 'object' ? strat.parameters_json : {}),
               coeffs_min_per_km: commonCoeffs,
+              coeffs_desc_min_per_km: commonCoeffsDesc,
               pace_multiplier: getVal('pace_multiplier'),
               fatigue_base_pct_per_hour: getVal('fatigue_base_pct_per_hour'),
               fatigue_dplus_pct_per_1000m: getVal('fatigue_dplus_pct_per_1000m'),

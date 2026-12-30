@@ -81,6 +81,39 @@ def utpma_gta_coeff_min_per_km(grade_up_pct_value: float, coeffs: Optional[dict[
     return float(c["gt9"])
 
 
+def utpma_gta_coeff_desc_min_per_km(grade_down_pct_value: float, coeffs: Optional[dict[str, float]] = None) -> float:
+    """Return min/km coefficient for downhill using same threshold buckets (D-%)."""
+    c = {"lt3": 5.5, "lt5": 6.0, "le9": 7.0, "gt9": 9.0}
+    if coeffs:
+        c.update(coeffs)
+    g = float(grade_down_pct_value)
+    if g < 3:
+        return float(c["lt3"])
+    if g < 5:
+        return float(c["lt5"])
+    if g <= 9:
+        return float(c["le9"])
+    return float(c["gt9"])
+
+
+def select_slope_coeff(grade_up: float, grade_down: float, coeffs_up: Optional[dict[str, float]] = None, coeffs_desc: Optional[dict[str, float]] = None) -> tuple[float, str, str]:
+    """Select pace coeff by slope direction.
+
+    Returns (coeff_min_per_km, direction, bucket).
+    Direction is 'up' (or flat) by default to preserve existing behavior.
+    Uses downhill coeffs only when descent grade dominates and is >= 3%.
+    """
+    up = float(grade_up)
+    down = float(grade_down)
+    if down >= 3 and down > up:
+        g = down
+        bucket = "lt3" if g < 3 else "lt5" if g < 5 else "le9" if g <= 9 else "gt9"
+        return utpma_gta_coeff_desc_min_per_km(g, coeffs_desc), "desc", bucket
+    g = up
+    bucket = "lt3" if g < 3 else "lt5" if g < 5 else "le9" if g <= 9 else "gt9"
+    return utpma_gta_coeff_min_per_km(g, coeffs_up), "up", bucket
+
+
 @dataclass
 class SegmentInput:
     name: str
@@ -113,6 +146,7 @@ class ScenarioParams:
     name: ScenarioName = "equilibre"
     # A/reference
     coeffs_min_per_km: dict[str, float] = field(default_factory=lambda: {"lt3": 6.75, "lt5": 7.25, "le9": 9.0, "gt9": 12.0})
+    coeffs_desc_min_per_km: dict[str, float] = field(default_factory=lambda: {"lt3": 5.5, "lt5": 6.0, "le9": 7.0, "gt9": 9.0})
     pace_multiplier: float = 1.0  # 1.0 = reference; >1 slower, <1 faster
     use_explicit_time_when_present: bool = True
     # B/enriched
@@ -211,12 +245,14 @@ def compute_reference_segment(segment: SegmentInput, params: ScenarioParams) -> 
     grade_down = grade_pct_down(distance_km, dminus_m)
 
     formula = "explicit_time" if (params.use_explicit_time_when_present and segment.explicit_time_min is not None) else "utpma_gta_slope"
+    slope_direction = "up"
+    slope_bucket = "lt3"
     if formula == "explicit_time":
         base_time_min = max(0.0, _safe_num(segment.explicit_time_min))
         coeff = None
         pace_min_per_km = (base_time_min / distance_km) if distance_km > 0 else 0.0
     else:
-        coeff = utpma_gta_coeff_min_per_km(grade_up, params.coeffs_min_per_km)
+        coeff, slope_direction, slope_bucket = select_slope_coeff(grade_up, grade_down, params.coeffs_min_per_km, params.coeffs_desc_min_per_km)
         pace_min_per_km = coeff * params.pace_multiplier
         base_time_min = pace_min_per_km * distance_km
 
@@ -229,6 +265,8 @@ def compute_reference_segment(segment: SegmentInput, params: ScenarioParams) -> 
         "grade_up_pct": grade_up,
         "grade_down_pct": grade_down,
         "formula": formula,
+        "slope_direction": slope_direction,
+        "slope_bucket": slope_bucket,
         "coeff_min_per_km": coeff,
         "pace_min_per_km": pace_min_per_km,
         "time_min": base_time_min,

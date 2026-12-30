@@ -373,9 +373,17 @@ class StrategyService:
             })
         # enrich with checkpoint d+/d- by matching aval checkpoint
         cp_by_id = {c.id: c for c in checkpoints}
+        prev_km_for_dist = 0.0
         for row, seg in zip(planned_rows, segments):
             cp = cp_by_id.get(seg.checkpoint_aval_id)
-            row['distance_km'] = float(seg.distance_km) if seg.distance_km is not None else None
+            dist_km = None
+            if cp and cp.km_depuis_precedent is not None:
+                dist_km = float(cp.km_depuis_precedent)
+            elif row.get('km_cum') is not None:
+                dist_km = max(0.0, float(row['km_cum']) - prev_km_for_dist)
+            row['distance_km'] = dist_km
+            if row.get('km_cum') is not None:
+                prev_km_for_dist = float(row['km_cum'])
             if cp:
                 row['dplus_m'] = float(cp.dplus_depuis_precedent) if cp.dplus_depuis_precedent is not None else None
                 row['dminus_m'] = float(cp.dminus_depuis_precedent) if cp.dminus_depuis_precedent is not None else None

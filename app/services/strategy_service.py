@@ -536,6 +536,43 @@ class StrategyService:
                 row['real_moving_seg_min'] = None
                 row['real_moving_pace_min_per_km'] = None
 
+        # Align real cumulative total with official activity duration to avoid UI mismatch
+        official_dur_min = (float(activity.duration_seconds) / 60.0) if activity.duration_seconds else None
+        last_real = None
+        for row in reversed(planned_rows):
+            if row.get('real_cum_min') is not None:
+                last_real = float(row['real_cum_min'])
+                break
+        if official_dur_min and last_real and last_real > 0:
+            factor = official_dur_min / last_real
+            # keep scaling only when reasonably close (same activity/timeline)
+            if 0.5 < factor < 1.5:
+                prev = 0.0
+                for row in planned_rows:
+                    if row.get('real_cum_min') is None:
+                        prev = prev
+                        continue
+                    row['real_cum_min'] = float(row['real_cum_min']) * factor
+                    row['real_seg_min'] = max(0.0, float(row['real_cum_min']) - prev)
+                    seg_dist_f = float(row['distance_km']) if row.get('distance_km') is not None else None
+                    row['real_pace_min_per_km'] = (row['real_seg_min'] / seg_dist_f) if (seg_dist_f and seg_dist_f > 0.05) else row.get('real_pace_min_per_km')
+                    if row.get('real_stop_min') is not None:
+                        row['real_stop_min'] = float(row['real_stop_min']) * factor
+                    if row.get('real_moving_seg_min') is not None:
+                        moving_min = max(0.0, float(row['real_seg_min']) - float(row.get('real_stop_min') or 0.0))
+                        row['real_moving_seg_min'] = moving_min
+                        row['real_moving_pace_min_per_km'] = (moving_min / seg_dist_f) if (seg_dist_f and seg_dist_f > 0.05) else row.get('real_moving_pace_min_per_km')
+                    row['delta_cum_min'] = row['real_cum_min'] - row['planned_cum_min'] if row.get('planned_cum_min') is not None else None
+                    row['delta_seg_min'] = row['real_seg_min'] - row['planned_seg_min'] if row.get('planned_seg_min') is not None else None
+                    prev = float(row['real_cum_min'])
+                # scale stop rows totals/details too
+                for sr in stop_rows:
+                    if sr.get('real_stop_min') is not None:
+                        sr['real_stop_min'] = round(float(sr['real_stop_min']) * factor, 2)
+                        if sr.get('planned_stop_min') is not None:
+                            sr['delta_stop_min'] = sr['real_stop_min'] - float(sr['planned_stop_min'])
+                total_real_stop = round(sum((float(sr.get('real_stop_min') or 0.0) for sr in stop_rows), 0.0), 2) if stop_rows else round(total_real_stop * factor, 2)
+
         return {
             'roadbook_id': roadbook.id,
             'activity': {

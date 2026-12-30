@@ -388,7 +388,7 @@ class StrategyService:
                     stop_mask[i0] = True
                     stop_mask[i1] = True
 
-        def estimate_stop_minutes_at_km(target_km: float, window_km: float = 1.5):
+        def estimate_stop_minutes_at_km(target_km: float, window_km: float = 2.0):
             # Estimate stop time near a checkpoint by summing stopped-mask time
             # within a distance window around target_km. Approximate (GPS noise possible).
             if not profile or not has_time or target_km is None:

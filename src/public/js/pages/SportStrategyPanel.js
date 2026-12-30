@@ -843,6 +843,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
               const eq = getParams('equilibre');
               const commonCoeffs = eq.coeffs;
+              const commonCoeffsDesc = eq.coeffsDesc;
 
               const stratCard = (name, title) => {
                 const { strat, p } = getParams(name);
@@ -875,6 +876,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                     </div>
                     <div data-param-card="__common__">
                       ${coeffRows.map(row => field('__common__', row, commonCoeffs[row.key.replace('coeff_','')])).join('')}
+                      <div style="margin:10px 0 4px;font-size:12px;font-weight:700;color:#334155">Descente (quand D-% >= 3% et D-% > D+%)</div>
+                      ${coeffDescRows.map(row => field('__common__', row, commonCoeffsDesc[row.key.replace('coeff_desc_','')])).join('')}
                     </div>
                   </div>
                 </div>

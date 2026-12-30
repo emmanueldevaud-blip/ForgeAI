@@ -1084,7 +1084,13 @@ export class SportGoalsPage {
   _fmtDuration(seconds) { const h = Math.floor(seconds/3600); const m = Math.round((seconds%3600)/60); return `${h}h${String(m).padStart(2,'0')}`; }
   _timeInput(seconds) { const h = Math.floor(seconds/3600); const m = Math.round((seconds%3600)/60); return `${h}:${String(m).padStart(2,'0')}`; }
   _date(value) { return value ? new Date(value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : ''; }
-  _stat(label, value, sub) { return `<div class="card sport-card"><div class="card-body"><div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.04em;">${this._esc(label)}</div><div style="font-size:20px;font-weight:700;margin:6px 0;">${this._esc(String(value))}</div><div style="font-size:13px;color:#475569;">${sub || ''}</div></div></div>`; }
+  _stat(label, value, sub) {
+    return `<div class="sport-stat-card">
+      <div class="sport-stat-top"><span>${this._esc(label)}</span></div>
+      <strong>${this._esc(String(value))}</strong>
+      <div class="sport-stat-meta sport-stat-meta--muted">${this._esc(String(sub || ''))}</div>
+    </div>`;
+  }
   _empty(title, message) { return `<div class="sport-empty"><span class="sport-empty-mark">?</span><strong>${title}</strong><p>${message}</p></div>`; }
   _esc(value) { const d = document.createElement('div'); d.textContent = value ?? ''; return d.innerHTML; }
   destroy() { this.element = null; }

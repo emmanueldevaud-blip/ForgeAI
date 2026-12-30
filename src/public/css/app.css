@@ -11817,3 +11817,27 @@
 @media (max-width: 900px) {
   .modal .modal-content, .modal-content { max-width: calc(100vw - 24px); }
 }
+
+/* Sport uniform polish */
+.sport-page { padding-bottom: var(--spacing-6); }
+.sport-page .page-header { margin-bottom: var(--spacing-5); }
+.sport-page .page-header h1 { margin: 0; letter-spacing: -0.01em; }
+.sport-page .page-subtitle { margin-top: 6px; color: var(--color-text-secondary); }
+.sport-page .card { margin-bottom: var(--spacing-4); }
+.sport-page .card:last-child { margin-bottom: 0; }
+.sport-page .card-header h2 { margin: 0; font-size: 1.05rem; }
+.sport-page .card-header .sport-eyebrow { margin-bottom: 4px; }
+.sport-page .data-table th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--color-text-muted); white-space: nowrap; }
+.sport-page .data-table td { vertical-align: middle; }
+.sport-page .data-table tbody tr:hover { background: var(--color-bg-secondary); }
+.sport-kpi-row { display:grid; grid-template-columns: repeat(auto-fit, minmax(160px,1fr)); gap: var(--spacing-3); margin-bottom: var(--spacing-4); }
+.sport-kpi { padding: var(--spacing-4); border:1px solid var(--color-border-light); border-radius: var(--radius-lg); background: var(--color-bg-primary); box-shadow: var(--shadow-sm); min-width:0; }
+.sport-kpi-label { display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--color-text-muted); margin-bottom:6px; }
+.sport-kpi-value { display:block; font-size:clamp(1.25rem,2.2vw,1.8rem); font-weight:800; color:var(--color-text-primary); line-height:1.1; }
+.sport-kpi-meta { display:block; margin-top:6px; font-size:12px; color:var(--color-text-tertiary); }
+.sport-page .sport-section-title { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.sport-page .badge, .sport-page .strategy-pill { white-space: nowrap; }
+@media (max-width: 640px) {
+  .sport-page .page-header { margin-bottom: var(--spacing-4); }
+  .sport-page .card-header, .sport-page .card-body { padding-left: var(--spacing-3); padding-right: var(--spacing-3); }
+}

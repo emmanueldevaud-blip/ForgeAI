@@ -42,7 +42,13 @@ export class SportGarminPage {
     this.element = document.createElement('div');
     this.element.className = 'page-content sport-page';
     this.element.innerHTML = `
-      <div class="page-header"><div><h1>Garmin Connect</h1><p class="page-subtitle">Synchronisation en lecture seule avec votre compte Garmin.</p></div></div>
+      <div class="page-header sport-dashboard-header">
+        <div>
+          <span class="sport-kicker">FORGEAI SPORT</span>
+          <h1>Garmin Connect</h1>
+          <p class="page-subtitle">Synchronisation en lecture seule avec votre compte Garmin.</p>
+        </div>
+      </div>
       <div class="card">
         <div class="card-header"><h2>${connection.connected ? 'Compte connecté' : 'Connecter Garmin Connect'}</h2></div>
         <div class="card-body">

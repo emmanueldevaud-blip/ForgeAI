@@ -263,7 +263,11 @@ export class SportTrainingPlanPage {
   }
 
   _statCard(label, value, sub) {
-    return `<div class="card sport-card"><div class="card-body"><div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.04em;">${this._esc(label)}</div><div style="font-size:20px;font-weight:700;margin:6px 0;">${this._esc(value)}</div><div style="font-size:13px;color:#475569;">${this._esc(sub || '')}</div></div></div>`;
+    return `<div class="sport-stat-card">
+      <div class="sport-stat-top"><span>${this._esc(label)}</span></div>
+      <strong style="font-size:1.2rem;line-height:1.25">${this._esc(value)}</strong>
+      <div class="sport-stat-meta sport-stat-meta--muted">${this._esc(sub || '')}</div>
+    </div>`;
   }
   _date(v) { return v ? new Date(v + 'T00:00:00').toLocaleDateString('fr-FR', { weekday:'short', day:'numeric', month:'short' }) : '—'; }
   _shortDate(v) { return v ? new Date(v + 'T00:00:00').toLocaleDateString('fr-FR', { day:'2-digit', month:'2-digit' }) : '—'; }

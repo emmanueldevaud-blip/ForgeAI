@@ -68,14 +68,14 @@ export class SportHealthPage {
       ${!this.error && this.loading && !this.data ? `<div class="card"><div class="card-body">${renderLoadingState('Chargement…')}</div></div>` : ''}
       ${!this.error && hasData ? `
         <section class="sport-summary-grid" aria-label="Résumé de la période">
-          ${this._statCard('FC repos (moy.)', this._format('heart_rate', summary.resting_hr_avg))}
-          ${this._statCard('Sommeil (moy.)', this._formatMinutes(summary.sleep_total_avg_minutes))}
-          ${this._statCard('Score sommeil', this._round(summary.sleep_score_avg))}
-          ${this._statCard('HRV (moy.)', summary.hrv_avg == null ? null : `${Math.round(summary.hrv_avg)} ms`)}
-          ${this._statCard('Stress (moy.)', this._round(summary.stress_avg))}
-          ${this._statCard('Body Battery', summary.body_battery_last == null ? null : `${Math.round(summary.body_battery_last)} %`, summary.body_battery_day ? `Dernière valeur le ${this._date(summary.body_battery_day, true)}` : null)}
-          ${this._statCard('Pas (moy.)', summary.steps_avg == null ? null : Math.round(summary.steps_avg).toLocaleString('fr-FR'))}
-          ${summary.readiness_last == null ? '' : this._statCard('Readiness', Math.round(summary.readiness_last), summary.readiness_day ? `Dernière valeur le ${this._date(summary.readiness_day, true)}` : null)}
+          ${this._statCard('FC repos (moy.)', this._format('heart_rate', summary.resting_hr_avg), null, '❤')}
+          ${this._statCard('Sommeil (moy.)', this._formatMinutes(summary.sleep_total_avg_minutes), null, '🌙')}
+          ${this._statCard('Score sommeil', this._round(summary.sleep_score_avg), null, '⭐')}
+          ${this._statCard('HRV (moy.)', summary.hrv_avg == null ? null : `${Math.round(summary.hrv_avg)} ms`, null, '〰')}
+          ${this._statCard('Stress (moy.)', this._round(summary.stress_avg), null, '⚡')}
+          ${this._statCard('Body Battery', summary.body_battery_last == null ? null : `${Math.round(summary.body_battery_last)} %`, summary.body_battery_day ? `Dernière valeur le ${this._date(summary.body_battery_day, true)}` : null, '🔋')}
+          ${this._statCard('Pas (moy.)', summary.steps_avg == null ? null : Math.round(summary.steps_avg).toLocaleString('fr-FR'), null, '👣')}
+          ${summary.readiness_last == null ? '' : this._statCard('Readiness', Math.round(summary.readiness_last), summary.readiness_day ? `Dernière valeur le ${this._date(summary.readiness_day, true)}` : null, '🎯')}
         </section>
         <section class="sport-dashboard-grid sport-dashboard-grid--main" aria-label="Séries de santé">
           ${CARDS.map(card => this._card(card, series[card.key] || [])).join('')}
@@ -99,9 +99,9 @@ export class SportHealthPage {
     this.element.querySelector('[data-action="garmin"]')?.addEventListener('click', () => this.router.navigate('/sport/garmin'));
   }
 
-  _statCard(label, value, meta = null) {
+  _statCard(label, value, meta = null, icon = '•') {
     if (value == null) return '';
-    return `<article class="sport-stat-card"><div class="sport-stat-top"><span>${label}</span></div><strong>${value}</strong><div class="sport-stat-meta sport-stat-meta--muted">${meta || 'Sur la période sélectionnée'}</div></article>`;
+    return `<article class="sport-stat-card"><div class="sport-stat-top"><span>${label}</span><span class="sport-stat-icon">${icon}</span></div><strong>${value}</strong><div class="sport-stat-meta sport-stat-meta--muted">${meta || 'Sur la période sélectionnée'}</div></article>`;
   }
 
   _card(card, items) {

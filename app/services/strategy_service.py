@@ -389,41 +389,74 @@ class StrategyService:
                     return elapsed
             return None
 
-        # planned segments reference (selected scenario from comparison not stored here; use segments table as planned reference)
-        # Build planned per checkpoint cum distance/time from segments
+        # planned segments reference: use fresh computed selected scenario (not stale DB segments)
         planned_rows = []
-        cum_planned_min = 0.0
-        for idx, seg in enumerate(segments):
-            cum_planned_min += float(seg.duree_totale_min or 0)
-            planned_rows.append({
-                'segment_id': seg.id,
-                'ord_idx': seg.ord_idx,
-                'name': seg.name or f'Segment {idx+1}',
-                'km_cum': float(seg.km_cumules) if seg.km_cumules is not None else None,
-                'dplus_m': None,
-                'dminus_m': None,
-                'planned_cum_min': cum_planned_min,
-                'planned_seg_min': float(seg.duree_totale_min or 0),
-                'planned_moving_min': float(seg.duree_cours_min) if seg.duree_cours_min is not None else None,
-                'planned_pace_min_per_km': float(seg.allure_estimee_min_per_km) if seg.allure_estimee_min_per_km is not None else None,
-            })
-        # enrich with checkpoint d+/d- by matching aval checkpoint
+        seg_by_idx = {s.ord_idx: s for s in segments}
         cp_by_id = {c.id: c for c in checkpoints}
-        prev_km_for_dist = 0.0
-        for row, seg in zip(planned_rows, segments):
-            cp = cp_by_id.get(seg.checkpoint_aval_id)
-            dist_km = None
-            if cp and cp.km_depuis_precedent is not None:
-                dist_km = float(cp.km_depuis_precedent)
-            elif row.get('km_cum') is not None:
-                dist_km = max(0.0, float(row['km_cum']) - prev_km_for_dist)
-            row['distance_km'] = dist_km
-            if row.get('km_cum') is not None:
-                prev_km_for_dist = float(row['km_cum'])
-            if cp:
-                row['dplus_m'] = float(cp.dplus_depuis_precedent) if cp.dplus_depuis_precedent is not None else None
-                row['dminus_m'] = float(cp.dminus_depuis_precedent) if cp.dminus_depuis_precedent is not None else None
-                row['checkpoint_name'] = cp.nom
+        try:
+            cmp = await self.compare(roadbook_id, persist=False)
+            scenarios = (cmp.get('comparison') or {}).get('scenarios') or []
+            selected_name = cmp.get('selected_scenario') or 'equilibre'
+            selected_scn = next((s for s in scenarios if s.get('scenario') == selected_name), (scenarios[0] if scenarios else None))
+            scn_segments = (selected_scn or {}).get('segments') or []
+        except Exception:
+            scn_segments = []
+            selected_name = 'equilibre'
+        if scn_segments:
+            for idx, ss in enumerate(scn_segments):
+                db_seg = seg_by_idx.get(idx)
+                cp = cp_by_id.get(db_seg.checkpoint_aval_id) if db_seg else None
+                dist_km = None
+                if cp and cp.km_depuis_precedent is not None:
+                    dist_km = float(cp.km_depuis_precedent)
+                elif ss.get('distance_km') is not None:
+                    dist_km = float(ss.get('distance_km'))
+                planned_rows.append({
+                    'segment_id': db_seg.id if db_seg else None,
+                    'ord_idx': idx,
+                    'name': ss.get('name') or (db_seg.name if db_seg else f'Segment {idx+1}'),
+                    'km_cum': float(ss['cum_distance_km']) if ss.get('cum_distance_km') is not None else (float(db_seg.km_cumules) if db_seg and db_seg.km_cumules is not None else None),
+                    'distance_km': dist_km,
+                    'dplus_m': float(cp.dplus_depuis_precedent) if cp and cp.dplus_depuis_precedent is not None else (float(ss.get('dplus_m')) if ss.get('dplus_m') is not None else None),
+                    'dminus_m': float(cp.dminus_depuis_precedent) if cp and cp.dminus_depuis_precedent is not None else (float(ss.get('dminus_m')) if ss.get('dminus_m') is not None else None),
+                    'planned_cum_min': float(ss.get('cum_time_min') or 0),
+                    'planned_seg_min': float(ss.get('segment_total_min') or 0),
+                    'planned_moving_min': float(ss.get('adjusted_moving_time_min') or ss.get('time_min') or 0),
+                    'planned_pace_min_per_km': float(ss.get('pace_min_per_km')) if ss.get('pace_min_per_km') is not None else None,
+                    'checkpoint_name': cp.nom if cp else ss.get('name'),
+                })
+        else:
+            # fallback stale DB segments
+            cum_planned_min = 0.0
+            for idx, seg in enumerate(segments):
+                cum_planned_min += float(seg.duree_totale_min or 0)
+                planned_rows.append({
+                    'segment_id': seg.id,
+                    'ord_idx': seg.ord_idx,
+                    'name': seg.name or f'Segment {idx+1}',
+                    'km_cum': float(seg.km_cumules) if seg.km_cumules is not None else None,
+                    'dplus_m': None,
+                    'dminus_m': None,
+                    'planned_cum_min': cum_planned_min,
+                    'planned_seg_min': float(seg.duree_totale_min or 0),
+                    'planned_moving_min': float(seg.duree_cours_min) if seg.duree_cours_min is not None else None,
+                    'planned_pace_min_per_km': float(seg.allure_estimee_min_per_km) if seg.allure_estimee_min_per_km is not None else None,
+                })
+            prev_km_for_dist = 0.0
+            for row, seg in zip(planned_rows, segments):
+                cp = cp_by_id.get(seg.checkpoint_aval_id)
+                dist_km = None
+                if cp and cp.km_depuis_precedent is not None:
+                    dist_km = float(cp.km_depuis_precedent)
+                elif row.get('km_cum') is not None:
+                    dist_km = max(0.0, float(row['km_cum']) - prev_km_for_dist)
+                row['distance_km'] = dist_km
+                if row.get('km_cum') is not None:
+                    prev_km_for_dist = float(row['km_cum'])
+                if cp:
+                    row['dplus_m'] = float(cp.dplus_depuis_precedent) if cp.dplus_depuis_precedent is not None else None
+                    row['dminus_m'] = float(cp.dminus_depuis_precedent) if cp.dminus_depuis_precedent is not None else None
+                    row['checkpoint_name'] = cp.nom
 
         # compute real per segment
         prev_real = 0.0

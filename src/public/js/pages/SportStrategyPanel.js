@@ -129,6 +129,26 @@ function paceMinSec(v) {
   const s = abs % 60;
   return `${sign}${m}:${String(s).padStart(2,'0')}`;
 }
+function parsePaceMinSec(str) {
+  if (str == null) return NaN;
+  const s = String(str).trim().replace(',', '.');
+  if (!s) return NaN;
+  if (s.includes(':')) {
+    const parts = s.split(':');
+    if (parts.length !== 2) return NaN;
+    const m = Number(parts[0]);
+    const sec = Number(parts[1]);
+    if (!Number.isFinite(m) || !Number.isFinite(sec)) return NaN;
+    return m + (sec / 60);
+  }
+  // accept decimal minutes as fallback
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+function fmtPaceInput(v) {
+  if (v == null || v === '' || !Number.isFinite(Number(v))) return '';
+  return paceMinSec(Number(v));
+}
 function pace(v) { return v == null ? '-' : `${paceMinSec(v)} min/km`; }
 function fmtPaceDelta(v) {
   if (v == null || !Number.isFinite(Number(v))) return '-';
@@ -877,18 +897,18 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               };
               const numVal = (v) => (v == null || v === '' || !Number.isFinite(Number(v))) ? '' : Number(v);
                                           const coeffRows = [
-                { key:'coeff_lt3', label:'Montée < 3% (min/km)', step:0.05, min:1, max:30 },
-                { key:'coeff_b3_6', label:'Montée 3-6% (min/km)', step:0.05, min:1, max:40 },
-                { key:'coeff_b6_10', label:'Montée 6-10% (min/km)', step:0.05, min:1, max:50 },
-                { key:'coeff_b10_15', label:'Montée 10-15% (min/km)', step:0.1, min:1, max:60 },
-                { key:'coeff_b15_plus', label:'Montée > 15% (min/km)', step:0.1, min:1, max:80 },
+                { key:'coeff_lt3', label:'Montée < 3% (min/km)', step:0.05, min:1, max:30, pace:true },
+                { key:'coeff_b3_6', label:'Montée 3-6% (min/km)', step:0.05, min:1, max:40, pace:true },
+                { key:'coeff_b6_10', label:'Montée 6-10% (min/km)', step:0.05, min:1, max:50, pace:true },
+                { key:'coeff_b10_15', label:'Montée 10-15% (min/km)', step:0.1, min:1, max:60, pace:true },
+                { key:'coeff_b15_plus', label:'Montée > 15% (min/km)', step:0.1, min:1, max:80, pace:true },
               ];
               const coeffDescRows = [
-                { key:'coeff_desc_lt3', label:'Descente < 3% (min/km)', step:0.05, min:1, max:30 },
-                { key:'coeff_desc_b3_6', label:'Descente 3-6% (min/km)', step:0.05, min:1, max:40 },
-                { key:'coeff_desc_b6_10', label:'Descente 6-10% (min/km)', step:0.05, min:1, max:50 },
-                { key:'coeff_desc_b10_15', label:'Descente 10-15% (min/km)', step:0.1, min:1, max:60 },
-                { key:'coeff_desc_b15_plus', label:'Descente > 15% (min/km)', step:0.1, min:1, max:80 },
+                { key:'coeff_desc_lt3', label:'Descente < 3% (min/km)', step:0.05, min:1, max:30, pace:true },
+                { key:'coeff_desc_b3_6', label:'Descente 3-6% (min/km)', step:0.05, min:1, max:40, pace:true },
+                { key:'coeff_desc_b6_10', label:'Descente 6-10% (min/km)', step:0.05, min:1, max:50, pace:true },
+                { key:'coeff_desc_b10_15', label:'Descente 10-15% (min/km)', step:0.1, min:1, max:60, pace:true },
+                { key:'coeff_desc_b15_plus', label:'Descente > 15% (min/km)', step:0.1, min:1, max:80, pace:true },
               ];
               const nutritionRows = [
                 { key:'target_water_ml_per_h', label:'Eau visée (ml/h)', step:50, min:0, max:2000 },
@@ -906,15 +926,23 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 { key:'walk_speed_kmh', label:'Vitesse marche (km/h)', step:0.1, min:1, max:10 },
                 { key:'stop_multiplier', label:'Multiplicateur arrêts', step:0.01, min:0, max:3 },
               ];
-              const field = (scope, row, val) => `
+                            const field = (scope, row, val) => {
+                const isPace = !!row.pace;
+                const displayVal = isPace ? fmtPaceInput(numVal(val)) : String(numVal(val));
+                const deltaMinus = isPace ? '-5' : `-${row.step}`; // seconds for pace
+                const deltaPlus = isPace ? '5' : `${row.step}`;
+                const inputType = isPace ? 'text' : 'number';
+                const extraAttrs = isPace ? `inputmode="numeric" placeholder="m:ss" data-pace-input="1"` : `step="${row.step}" min="${row.min}" max="${row.max}"`;
+                return `
                 <div class="param-row" style="display:grid;grid-template-columns:minmax(0,1.4fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9">
                   <div style="font-size:12px;color:inherit;opacity:.9;min-width:0">${esc(row.label)}</div>
                   <div class="param-row-controls" style="display:inline-flex;align-items:center;gap:6px;justify-self:end;max-width:100%;min-width:0;flex-wrap:nowrap">
-                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" aria-label="${esc(row.label)} ${esc(scope)}" data-param-delta="-${row.step}" style="min-width:32px;padding:4px 6px;flex:0 0 auto">−</button>
-                    <input type="number" step="${row.step}" min="${row.min}" max="${row.max}" value="${esc(String(numVal(val)))}" data-param-input="${esc(scope)}" data-param-key="${esc(row.key)}" aria-label="${esc(row.label)} ${esc(scope)}" style="width:72px;min-width:0;max-width:100%;padding:6px 4px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:right;flex:1 1 72px" />
-                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" aria-label="${esc(row.label)} ${esc(scope)}" data-param-delta="${row.step}" style="min-width:32px;padding:4px 6px;flex:0 0 auto">+</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" aria-label="${esc(row.label)} ${esc(scope)}" data-param-delta="${deltaMinus}" style="min-width:32px;padding:4px 6px;flex:0 0 auto">-</button>
+                    <input type="${inputType}" ${extraAttrs} value="${esc(displayVal)}" data-param-input="${esc(scope)}" data-param-key="${esc(row.key)}" aria-label="${esc(row.label)} ${esc(scope)}" style="width:78px;min-width:0;max-width:100%;padding:6px 4px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-align:right;flex:1 1 72px" />
+                    <button type="button" class="btn btn-secondary btn-sm" data-param-step="${esc(scope)}" data-param-key="${esc(row.key)}" aria-label="${esc(row.label)} ${esc(scope)}" data-param-delta="${deltaPlus}" style="min-width:32px;padding:4px 6px;flex:0 0 auto">+</button>
                   </div>
                 </div>`;
+              };
 
               const eq = getParams('equilibre');
               const commonCoeffs = eq.coeffs;
@@ -1584,16 +1612,25 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         const delta = Number(btn.getAttribute('data-param-delta') || 0);
         const input = root.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
         if (!input) return;
+        if (input.getAttribute('data-pace-input') === '1') {
+          const curMin = parsePaceMinSec(input.value);
+          const curSec = Number.isFinite(curMin) ? Math.round(curMin * 60) : 0;
+          let nextSec = curSec + delta; // delta is seconds for pace
+          nextSec = Math.max(60, Math.min(80 * 60, nextSec));
+          input.value = fmtPaceInput(nextSec / 60);
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          return;
+        }
         const step = Number(input.step || 1);
         const min = input.min === '' ? -Infinity : Number(input.min);
         const max = input.max === '' ? Infinity : Number(input.max);
         const cur = input.value === '' ? 0 : Number(input.value);
         let next = (Number.isFinite(cur) ? cur : 0) + delta;
-        // round to step precision
         const decimals = (String(step).split('.')[1] || '').length;
         next = Number(next.toFixed(Math.max(decimals, 0)));
         next = Math.min(max, Math.max(min, next));
         input.value = String(next);
+        input.dispatchEvent(new Event('change', { bubbles: true }));
       });
     });
     root.querySelectorAll('[data-param-reset]').forEach(btn => {
@@ -1603,7 +1640,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         if (!card) return;
         const setVal = (scope, key, val) => {
           const input = card.querySelector(`[data-param-input="${scope}"][data-param-key="${key}"]`);
-          if (input) input.value = String(val);
+          if (!input) return;
+          if (input.getAttribute('data-pace-input') === '1') input.value = fmtPaceInput(Number(val));
+          else input.value = String(val);
         };
                 if (scenario === '__common__') {
           const D = (typeof DEFAULT_COEFFS_DESC!=='undefined') ? DEFAULT_COEFFS_DESC : {lt3:5.5,b3_6:6.0,b6_10:7.0,b10_15:9.0,b15_plus:11.0};
@@ -1649,7 +1688,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         const getCommon = (key) => {
           const input = root.querySelector(`[data-param-input="__common__"][data-param-key="${key}"]`);
           if (!input || input.value === '') return null;
-          const n = Number(input.value);
+          const isPace = input.getAttribute('data-pace-input') === '1';
+          const n = isPace ? parsePaceMinSec(input.value) : Number(input.value);
           return Number.isFinite(n) ? n : null;
         };
         const commonCoeffs = Object.fromEntries(Object.keys(DEFAULT_COEFFS).map(k => [k, getCommon('coeff_'+k)]));
@@ -1668,7 +1708,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           const getVal = (key) => {
             const input = root.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
             if (!input || input.value === '') return null;
-            const n = Number(input.value);
+            const isPace = input.getAttribute('data-pace-input') === '1';
+            const n = isPace ? parsePaceMinSec(input.value) : Number(input.value);
             return Number.isFinite(n) ? n : null;
           };
           const nightStart = getVal('night_start_hour');
@@ -1713,6 +1754,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     };
     root.querySelectorAll('[data-param-input]').forEach((input) => {
       input.addEventListener('change', () => scheduleParamsSave(0));
+      input.addEventListener('input', () => scheduleParamsSave(800));
     });
     root.querySelectorAll('[data-nut-product-id]').forEach((input) => {
       input.addEventListener('change', () => scheduleParamsSave(0));

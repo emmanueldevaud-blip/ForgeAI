@@ -767,7 +767,23 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const scenarios = cmp?.comparison?.scenarios || [];
     const selected = getSelectedResult();
     const rb = state.roadbook;
-    const nutrition = cmp?.nutrition_reference;
+    const nutritionBase = cmp?.nutrition_reference;
+    const _selStratForNut = (state.strategies || []).find(s => s.name === (state.selectedScenario || 'equilibre')) || (state.strategies || []).find(s => s.is_selected) || null;
+    const _selNutParams = (_selStratForNut?.parameters_json && typeof _selStratForNut.parameters_json === 'object') ? _selStratForNut.parameters_json : {};
+    const _nutHours = (selected?.total_time_min != null) ? (Number(selected.total_time_min) / 60) : (nutritionBase?.hours ?? null);
+    const _waterPerH = Number(_selNutParams.target_water_ml_per_h ?? nutritionBase?.target_water_ml_per_h ?? (_nutHours ? (Number(nutritionBase?.water_ml||0)/_nutHours) : 0)) || 0;
+    const _carbsPerH = Number(_selNutParams.target_carbs_g_per_h ?? nutritionBase?.target_carbs_g_per_h ?? (_nutHours ? (Number(nutritionBase?.carbs_g||0)/_nutHours) : 0)) || 0;
+    const _sodiumPerH = Number(_selNutParams.target_sodium_mg_per_h ?? nutritionBase?.target_sodium_mg_per_h ?? (_nutHours ? ((Number(nutritionBase?.sodium_g||0)*1000)/_nutHours) : 0)) || 0;
+    const nutrition = (_nutHours != null) ? {
+      ...nutritionBase,
+      hours: _nutHours,
+      water_ml: _waterPerH * _nutHours,
+      carbs_g: _carbsPerH * _nutHours,
+      sodium_g: (_sodiumPerH * _nutHours) / 1000,
+      water_ml_per_h: _waterPerH,
+      carbs_g_per_h: _carbsPerH,
+      sodium_mg_per_h: _sodiumPerH,
+    } : nutritionBase;
     const goalDateIso = state.goal?.goal_date || rb?.date_heure_depart || rb?.date || null;
     const isFutureCourse = (() => {
       if (!goalDateIso) return false;
@@ -1049,27 +1065,58 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               const others = products.filter(p => !['boisson','gel','solide','barre','capsule'].includes(String(p.type_produit||'').toLowerCase()));
               const picks = [];
               let carbsLeft = carbsNeed;
-              const carbOrder = [...byType('gel'), ...byType('barre'), ...byType('solide'), ...others.filter(p=>Number(p.glucides_g)>0), ...byType('boisson').filter(p=>Number(p.glucides_g)>0)];
-              for (const p of carbOrder) {
-                if (carbsLeft <= 0) break;
-                const per = Number(p.glucides_g) || 0; if (per <= 0) continue;
-                const take = Math.max(1, Math.ceil(carbsLeft / per));
-                picks.push({ type: p.type_produit || 'autre', label: `${take}x ${p.nom}` });
-                carbsLeft -= take * per;
-                if (picks.length >= 8) break;
+              const carbOrder = [...byType('gel'), ...byType('barre'), ...byType('solide'), ...others.filter(p=>Number(p.glucides_g)>0), ...byType('boisson').filter(p=>Number(p.glucides_g)>0)].filter(p => Number(p.glucides_g) > 0);
+              // mix products for diversity (round-robin)
+              const carbCounts = new Map();
+              let guard = 0;
+              while (carbsLeft > 0 && carbOrder.length && guard < 60) {
+                for (const p of carbOrder) {
+                  if (carbsLeft <= 0) break;
+                  const per = Number(p.glucides_g) || 0; if (per <= 0) continue;
+                  carbCounts.set(p.id, (carbCounts.get(p.id) || 0) + 1);
+                  carbsLeft -= per;
+                  guard++;
+                  if (guard >= 60) break;
+                }
               }
-              let sodiumLeft = sodiumNeed - picks.reduce((acc,pk)=>{ const prod=products.find(pp=>pk.label.endsWith(pp.nom)); return acc + ((prod?Number(prod.sodium_mg)||0:0) * (Number(pk.label.split('x')[0])||0)); },0);
-              for (const p of byType('capsule')) {
-                if (sodiumLeft <= 0) break;
-                const per = Number(p.sodium_mg) || 0; if (per <= 0) continue;
-                const take = Math.max(1, Math.ceil(sodiumLeft / per));
-                picks.push({ type: 'capsule', label: `${take}x ${p.nom}` });
-                sodiumLeft -= take * per;
+              for (const p of carbOrder) {
+                const take = carbCounts.get(p.id) || 0;
+                if (take > 0) picks.push({ type: p.type_produit || 'autre', label: `${take}x ${p.nom}`, _id: p.id, _take: take });
+              }
+              let sodiumLeft = sodiumNeed - picks.reduce((acc,pk)=>{ const prod=products.find(pp=>pp.id===pk._id); return acc + ((prod?Number(prod.sodium_mg)||0:0) * (Number(pk._take)||0)); },0);
+              const caps = byType('capsule').filter(p => Number(p.sodium_mg) > 0);
+              const capCounts = new Map();
+              guard = 0;
+              while (sodiumLeft > 0 && caps.length && guard < 40) {
+                for (const p of caps) {
+                  if (sodiumLeft <= 0) break;
+                  const per = Number(p.sodium_mg) || 0; if (per <= 0) continue;
+                  capCounts.set(p.id, (capCounts.get(p.id) || 0) + 1);
+                  sodiumLeft -= per;
+                  guard++;
+                  if (guard >= 40) break;
+                }
+              }
+              for (const p of caps) {
+                const take = capCounts.get(p.id) || 0;
+                if (take > 0) picks.push({ type: 'capsule', label: `${take}x ${p.nom}`, _id: p.id, _take: take });
               }
               if (waterNeed > 0) {
-                const drink = byType('boisson').find(p => Number(p.volume_ml) > 0) || products.find(p => Number(p.volume_ml) > 0) || null;
-                if (drink) { const take = Math.max(1, Math.ceil(waterNeed / Number(drink.volume_ml))); if (!picks.some(x => x.label.endsWith(drink.nom))) picks.push({ type: 'boisson', label: `${take}x ${drink.nom}` }); }
-                else picks.push({ type:'boisson', label: `${Math.round(waterNeed)} ml eau` });
+                const isWater = (p) => /eau|water/i.test(String(p.nom||'')) || String(p.type_produit||'').toLowerCase() === 'eau';
+                const waterProd = products.find(p => isWater(p) && Number(p.volume_ml) > 0) || { nom: 'Eau', volume_ml: 500, type_produit: 'boisson' };
+                const effortDrink = byType('boisson').find(p => !isWater(p) && Number(p.volume_ml) > 0) || byType('boisson').find(p => Number(p.volume_ml) > 0 && p !== waterProd) || null;
+                const waterMl = waterNeed * 0.5;
+                const drinkMl = waterNeed - waterMl;
+                const waterQty = Math.max(1, Math.ceil(waterMl / (Number(waterProd.volume_ml) || 500)));
+                picks.push({ type: 'boisson', label: `${waterQty}x ${waterProd.nom}` });
+                if (drinkMl > 0) {
+                  if (effortDrink && Number(effortDrink.volume_ml) > 0) {
+                    const drinkQty = Math.max(1, Math.ceil(drinkMl / Number(effortDrink.volume_ml)));
+                    if (!picks.some(x => x.label.endsWith(effortDrink.nom))) picks.push({ type: 'boisson', label: `${drinkQty}x ${effortDrink.nom}` });
+                  } else {
+                    picks.push({ type: 'boisson', label: `${Math.round(drinkMl)} ml boisson d'effort` });
+                  }
+                }
               }
               if (!picks.length) return '<span class="strategy-muted">-</span>';
               const order = ['gel','barre','solide','boisson','capsule','autre'];
@@ -1135,7 +1182,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           <p class="strategy-muted" id="nut-editor-msg" style="margin-top:8px">${esc(state.nutritionMsg || '')}</p>
           ${nutrition ? `
           <div style="margin-top:10px;font-size:13px;line-height:1.7">
-            <div><strong>Référence globale (durée totale ${num(nutrition.hours,2)} h) :</strong></div>
+            <div><strong>Référence globale (${esc(scenarioLabel(state.selectedScenario))} · durée totale ${num(nutrition.hours,2)} h) :</strong></div>
             <div>Eau : ${num(nutrition.water_ml,0)} ml (${num((nutrition.water_ml||0)/(nutrition.hours||1),0)} ml/h) · Glucides : ${num(nutrition.carbs_g,0)} g (${num((nutrition.carbs_g||0)/(nutrition.hours||1),0)} g/h) · Sodium (réf.) : ${num(nutrition.sodium_g,2)} g (${num((nutrition.sodium_g||0)/(nutrition.hours||1),2)} g/h)</div>
           </div>` : ''}
         </div></div>

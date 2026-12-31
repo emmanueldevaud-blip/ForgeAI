@@ -214,7 +214,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     activeTab: (['strategie','nutrition','params','analyse'].includes(initialTab)) ? initialTab : 'roadbook',
     productSelectionDirty: false,
     analysis: { loading: false, error: null, activities: [], selectedActivityId: null, applied: '', segmentLoading: false, segmentError: null, segmentAnalysis: null, segmentActivityId: null },
-    coach: { messages: [], loading: false, sending: false, error: null, conversationId: null, draft: '', autoKey: null, autoLoading: false },
+    coach: { messages: [], loading: false, sending: false, error: null, conversationId: null, draft: '', autoKey: null, autoLoading: false, open: false },
   };
 
   const modal = document.createElement('div');
@@ -244,7 +244,12 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
   document.body.appendChild(modal);
   modal.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', closeModal));
   modal.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (state.coach?.open) { state.coach.open = false; render(); return; }
+      closeModal();
+      return;
+    }
     if (e.key !== 'Tab') return;
     const focusable = Array.from(modal.querySelectorAll('button:not([disabled]):not([tabindex="-1"]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
       .filter(el => !el.closest('[hidden], [aria-hidden="true"]'));
@@ -461,43 +466,66 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const autoLoading = !!state.coach?.autoLoading;
     const error = state.coach?.error;
     const draft = state.coach?.draft || '';
+    const open = !!state.coach?.open;
     const quick = [
       { label: 'Analyser mes \u00e9carts', prompt: "Analyse mes \u00e9carts principaux sur cette course (allure, ravitos, pentes, fatigue) et dis-moi les 3 priorit\u00e9s d'am\u00e9lioration." },
       { label: 'Ajuster la strat\u00e9gie', prompt: "En te basant sur cette analyse, propose des ajustements concrets de strat\u00e9gie (allure de base, pentes mont\u00e9e/descente, gestion des arr\u00eats, nutrition) pour la prochaine \u00e9dition." },
       { label: "Plan d'action", prompt: "Donne-moi un plan d'action simple sur 4 semaines pour corriger les principaux \u00e9carts observ\u00e9s sur cette course." },
     ];
+    const lastAssistant = [...msgs].reverse().find(m => m.role !== 'user');
+    const badge = autoLoading ? 'R\u00e9sum\u00e9 en cours\u2026' : (sending ? 'R\u00e9ponse en cours\u2026' : (lastAssistant ? 'Coach pr\u00eat' : 'Nouveau'));
     return `
-      <div class="card" data-coach-card style="margin-bottom:16px"><div class="card-body">
-        <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">
-          <div>
-            <div class="sport-eyebrow">Coach IA</div>
-            <h3 style="margin:4px 0 0">\u00c9change sur l'objectif et l'analyse</h3>
-            <p class="strategy-muted" style="margin:6px 0 0">Contexte transmis (compact) : objectif/course/strat\u00e9gie${state.analysis?.segmentAnalysis ? ' + analyse post-course s\u00e9lectionn\u00e9e' : ''}. R\u00e9ponses indicatives bas\u00e9es sur tes donn\u00e9es.</p>
+      <div class="card" data-coach-card style="margin-bottom:16px"><div class="card-body" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
+        <div>
+          <div class="sport-eyebrow">Coach IA</div>
+          <h3 style="margin:4px 0 0">Chat objectif & analyse</h3>
+          <p class="strategy-muted" style="margin:6px 0 0">Contexte compact : objectif/course/strat\u00e9gie${state.analysis?.segmentAnalysis ? ' + analyse post-course' : ''}. <span style="color:#64748b">(${esc(badge)})</span></p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          ${error ? `<span style="font-size:12px;color:#b91c1c">Erreur coach</span>` : ''}
+          <button type="button" class="btn btn-primary" data-coach-open>Ouvrir le chat</button>
+        </div>
+      </div></div>
+      ${open ? `
+      <div data-coach-overlay style="position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.38);display:flex;justify-content:flex-end;align-items:stretch;padding:0">
+        <div data-coach-drawer role="dialog" aria-modal="true" aria-label="Chat coach IA" style="width:min(560px,100vw);max-width:100vw;height:100%;background:#fff;box-shadow:-8px 0 32px rgba(0,0,0,.18);display:flex;flex-direction:column">
+          <div style="padding:14px 16px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+            <div>
+              <div class="sport-eyebrow">Coach IA</div>
+              <div style="font-weight:700;font-size:16px;color:#0f172a;margin-top:2px">Objectif & analyse</div>
+              <div class="strategy-muted" style="margin-top:4px;font-size:12px">${esc((goal?.name || state.roadbook?.name || state.roadbook?.nom_course || 'Course'))}${state.analysis?.segmentAnalysis ? ' \u00b7 analyse s\u00e9lectionn\u00e9e' : ''}</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <button type="button" class="btn btn-secondary btn-sm" data-coach-refresh ${loading||sending||autoLoading ? 'disabled' : ''}>Recharger</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-coach-close aria-label="Fermer le chat">Fermer</button>
+            </div>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" data-coach-refresh ${loading||sending||autoLoading ? 'disabled' : ''}>Recharger l'historique</button>
+          <div style="padding:10px 16px;border-bottom:1px solid #e2e8f0;display:flex;gap:8px;flex-wrap:wrap">
+            ${quick.map(q => `<button type="button" class="btn btn-secondary btn-sm" data-coach-quick="${esc(q.prompt)}" ${sending||autoLoading ? 'disabled' : ''}>${esc(q.label)}</button>`).join('')}
+            <button type="button" class="btn btn-secondary btn-sm" data-coach-auto ${sending||autoLoading || !hasContext ? 'disabled' : ''}>${autoLoading ? 'Analyse coach\u2026' : 'R\u00e9sum\u00e9 auto'}</button>
+          </div>
+          ${error ? `<div style="padding:8px 16px;color:#b91c1c;font-size:13px;border-bottom:1px solid #fee2e2;background:#fef2f2">${esc(error)}</div>` : ''}
+          <div data-coach-messages style="flex:1 1 auto;min-height:120px;overflow:auto;padding:14px 16px;background:#f8fafc;display:flex;flex-direction:column;gap:10px">
+            ${loading ? '<p class="strategy-muted">Chargement de l\u2019historique coach\u2026</p>' : ''}
+            ${!loading && !msgs.length ? '<p class="strategy-muted">Pas encore de message. Pose une question ou lance le r\u00e9sum\u00e9 coach.</p>' : ''}
+            ${msgs.slice(-30).map(m => {
+              const mine = m.role === 'user';
+              return `<div style="align-self:${mine?'flex-end':'flex-start'};max-width:92%;background:${mine?'#dbeafe':'#ffffff'};border:1px solid ${mine?'#bfdbfe':'#e2e8f0'};border-radius:12px;padding:10px 12px;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+                <div style="font-size:11px;color:#64748b;margin-bottom:4px">${mine?'Moi':'Coach IA'}${m._auto ? ' \u00b7 auto' : ''}</div>
+                <div style="white-space:pre-wrap;font-size:13px;line-height:1.55;color:#0f172a">${esc(m.content || '')}</div>
+              </div>`;
+            }).join('')}
+          </div>
+          <div style="padding:12px 16px;border-top:1px solid #e2e8f0;background:#fff">
+            <div style="display:flex;gap:8px;align-items:flex-end">
+              <textarea data-coach-input rows="3" placeholder="Pose ta question au coach..." style="flex:1 1 auto;min-width:0;padding:10px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;font-size:13px;resize:vertical">${esc(draft)}</textarea>
+              <button type="button" class="btn btn-primary" data-coach-send ${sending||autoLoading ? 'disabled' : ''}>${sending ? 'Envoi\u2026' : 'Envoyer'}</button>
+            </div>
+            <div class="strategy-muted" style="margin-top:6px;font-size:11px">Ctrl+Entr\u00e9e pour envoyer. R\u00e9ponses IA bas\u00e9es sur tes donn\u00e9es ForgeAI (contexte compact).</div>
+          </div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-          ${quick.map(q => `<button type="button" class="btn btn-secondary btn-sm" data-coach-quick="${esc(q.prompt)}" ${sending||autoLoading ? 'disabled' : ''}>${esc(q.label)}</button>`).join('')}
-          <button type="button" class="btn btn-secondary btn-sm" data-coach-auto ${sending||autoLoading || !hasContext ? 'disabled' : ''}>${autoLoading ? 'Analyse coach\u2026' : 'R\u00e9sum\u00e9 coach automatique'}</button>
-        </div>
-        ${!hasContext ? '<p class="strategy-muted" style="margin-top:8px">Aucun objectif/roadbook li\u00e9.</p>' : ''}
-        ${error ? `<p style="margin-top:8px;color:#b91c1c">${esc(error)}</p>` : ''}
-        <div data-coach-messages style="margin-top:10px;max-height:320px;overflow:auto;border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#f8fafc;display:flex;flex-direction:column;gap:8px">
-          ${loading ? "<p class=\"strategy-muted\">Chargement de l\u2019historique coach\u2026</p>" : ''}
-          ${!loading && !msgs.length ? '<p class="strategy-muted">Pas encore de message. Pose une question ou lance le r\u00e9sum\u00e9 coach automatique.</p>' : ''}
-          ${msgs.slice(-12).map(m => {
-            const mine = m.role === 'user';
-            return `<div style="align-self:${mine?'flex-end':'flex-start'};max-width:min(92%,760px);background:${mine?'#dbeafe':'#ffffff'};border:1px solid ${mine?'#bfdbfe':'#e2e8f0'};border-radius:10px;padding:8px 10px">
-              <div style="font-size:11px;color:#64748b;margin-bottom:4px">${mine?'Moi':'Coach IA'}${m._auto ? ' \u00b7 auto' : ''}</div>
-              <div style="white-space:pre-wrap;font-size:13px;line-height:1.5">${esc(m.content || '')}</div>
-            </div>`;
-          }).join('')}
-        </div>
-        <div style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;flex-wrap:wrap">
-          <textarea data-coach-input rows="2" placeholder="Pose ta question au coach sur cette course..." style="flex:1 1 320px;min-width:0;padding:10px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;font-size:13px">${esc(draft)}</textarea>
-          <button type="button" class="btn btn-primary" data-coach-send ${sending||autoLoading ? 'disabled' : ''}>${sending ? 'Envoi\u2026' : 'Envoyer'}</button>
-        </div>
-      </div></div>`;
+      </div>` : ''}
+    `;
   }
 
   function analysisSectionHtml() {
@@ -1268,6 +1296,17 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     root.querySelectorAll('[data-coach-card]').forEach(el => { el.style.display = coachVisible ? '' : 'none'; });
     // Coach IA (objectif/analyse)
     const coachInput = () => root.querySelector('[data-coach-input]');
+    root.querySelectorAll('[data-coach-open]').forEach(btn => btn.addEventListener('click', () => {
+      state.coach.open = true;
+      render();
+    }));
+    root.querySelectorAll('[data-coach-close]').forEach(btn => btn.addEventListener('click', () => {
+      state.coach.open = false;
+      render();
+    }));
+    root.querySelectorAll('[data-coach-overlay]').forEach(el => el.addEventListener('click', (e) => {
+      if (e.target === el) { state.coach.open = false; render(); }
+    }));
     root.querySelectorAll('[data-coach-refresh]').forEach(btn => btn.addEventListener('click', () => loadCoachHistory(true)));
     root.querySelectorAll('[data-coach-send]').forEach(btn => btn.addEventListener('click', () => {
       const v = coachInput()?.value || '';
@@ -1276,7 +1315,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     }));
     root.querySelectorAll('[data-coach-quick]').forEach(btn => btn.addEventListener('click', () => {
       const p = btn.getAttribute('data-coach-quick') || '';
-      state.coach.draft = p;
       sendCoachMessage(p, { auto: false });
     }));
     root.querySelectorAll('[data-coach-auto]').forEach(btn => btn.addEventListener('click', () => {
@@ -1292,10 +1330,12 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         sendCoachMessage(v, { auto: false });
       }
     });
-    if (coachVisible && !state.coach._loaded && !state.coach.loading) {
+    const coachMsgsEl = root.querySelector('[data-coach-messages]');
+    if (coachMsgsEl && state.coach.open) coachMsgsEl.scrollTop = coachMsgsEl.scrollHeight;
+    if (coachVisible && state.coach.open && !state.coach._loaded && !state.coach.loading) {
       setTimeout(() => loadCoachHistory(false), 0);
     }
-    if (coachVisible && !state.coach.loading && !state.coach.sending && !state.coach.autoLoading) {
+    if (coachVisible && state.coach.open && state.coach._loaded && !state.coach.loading && !state.coach.sending && !state.coach.autoLoading) {
       setTimeout(() => maybeAutoCoachSummary(), 0);
     }
     const isParams = tab === 'params';
@@ -1368,11 +1408,18 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const doRecalc = async (reason = 'modification') => {
       if (state.busy) { state._recalcPending = true; return; }
       state.busy = true;
-      if (autoMsg()) autoMsg().textContent = 'Recalcul automatique…';
+      if (autoMsg()) autoMsg().textContent = 'Recalcul automatique\u2026';
       try {
         state.comparison = await recalculateRoadbook(roadbook.id, { persist: true });
         state.selectedScenario = state.comparison?.selected_scenario || state.selectedScenario;
-        state.segmentMsg = 'Recalcul automatique terminé.';
+        state.segmentMsg = 'Recalcul automatique termin\u00e9.';
+        const editingParams = !!root?.querySelector('[data-param-input]:focus, [data-coach-input]:focus');
+        if (editingParams) {
+          // Avoid destroying in-progress edits; data is saved/recalculated server-side.
+          state._pendingRender = true;
+          if (autoMsg()) autoMsg().textContent = 'Param\u00e8tres enregistr\u00e9s. Recalcul termin\u00e9 (affichage mis \u00e0 jour au prochain affichage).';
+          return;
+        }
         await load(true, true);
         if (onChanged) await onChanged();
       } catch (e) {
@@ -1925,8 +1972,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           };
           await updateStrategy(roadbook.id, strat.id, payload);
         }
-        if (msg) msg.textContent = 'Paramètres enregistrés.';
-        scheduleRecalc(1200);
+        if (msg) msg.textContent = 'Paramètres enregistrés. (Recalcule pour mettre à jour les projections)';
+        // Auto-recalc désactivé ici: le re-render détruisait les champs en cours d'édition.
       } catch (e) {
         if (msg) msg.textContent = `Erreur paramètres: ${e?.data?.detail || e?.message || 'inconnue'}`;
       }
@@ -1943,6 +1990,16 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       if (!isPace) {
         input.addEventListener('input', () => scheduleParamsSave(800));
       }
+      input.addEventListener('blur', () => {
+        if (state._pendingRender) {
+          setTimeout(() => {
+            if (state._pendingRender && !root?.querySelector('[data-param-input]:focus, [data-coach-input]:focus')) {
+              state._pendingRender = false;
+              render();
+            }
+          }, 0);
+        }
+      });
     });
     root.querySelectorAll('[data-nut-product-id]').forEach((input) => {
       input.addEventListener('change', () => scheduleParamsSave(0));

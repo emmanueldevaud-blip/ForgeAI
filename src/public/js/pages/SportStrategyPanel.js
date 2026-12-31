@@ -595,7 +595,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       : (selected && state.analysis.segmentError) ? `<p style="margin-top:10px;color:#b91c1c;font-size:13px">${esc(state.analysis.segmentError)}</p>`
       : (selected && segRows.length && Number(state.analysis.segmentActivityId) === Number(selected.id)) ? `
         <div style="margin-top:4px">
-          ${segA?.message ? `<p class="strategy-muted" style="margin:6px 0 0">${esc(segA.message)}</p>` : ''} / D-</th><th rowspan="2">Pente</th>
+          ${segA?.message ? `<p class="strategy-muted" style="margin:6px 0 0">${esc(segA.message)}</p>` : ''}
+          <div style="overflow:auto;margin-top:8px"><table class="strategy-table">
+            <thead>
+              <tr>
+                <th rowspan="2">Segment</th><th rowspan="2">Km cum.</th><th rowspan="2">D+ / D-</th><th rowspan="2">Pente</th>
                 <th colspan="4" style="text-align:center;border-left:2px solid #cbd5e1">Prévus</th>
                 <th colspan="4" style="text-align:center;border-left:2px solid #cbd5e1">Réel</th>
                 <th colspan="4" style="text-align:center;border-left:2px solid #cbd5e1">Écarts</th>
@@ -1057,8 +1061,13 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
         <div class="card" data-course-section="params" style="margin-bottom:16px">
           <div class="card-body">
-            <div class="sport-eyebrow">Gestion des allures</div>
+            <div class="sport-eyebrow">Course</div>
             <div class="strategy-muted" style="margin-top:4px">Course: ${esc(rb.nom || state.goal?.name || '-')} · Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m ?? ((state.checkpoints||[]).reduce((a,c)=>a+Number(c.dminus_depuis_precedent||0),0) || null))}</div>
+          </div>
+        </div>
+        <div class="card" data-course-section="params" style="margin-bottom:16px">
+          <div class="card-body">
+            <div class="sport-eyebrow">Gestion des allures</div>
             ${(() => {
               const DEFAULT_COEFFS = { lt3: 6.75, b3_6: 7.5, b6_10: 9.5, b10_15: 12.0, b15_plus: 15.0 };
               const DEFAULT_COEFFS_DESC = { lt3: 5.5, b3_6: 6.0, b6_10: 7.0, b10_15: 9.0, b15_plus: 11.0 };
@@ -1247,7 +1256,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 return `
                   <div data-param-card="${esc(name)}" style="margin-top:10px">
                     <details style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;background:#fafafa">
-                      <summary style="cursor:pointer;font-weight:700;color:inherit;user-select:none;list-style:revert">Facteurs ? ${esc(scenarioLabel)} <span class="strategy-muted" style="font-weight:400;font-size:12px">(${esc(factorsSummary)})</span></summary>
+                      <summary style="cursor:pointer;font-weight:700;color:inherit;user-select:none;list-style:revert">Facteurs de course</summary>
                       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 18px">
                         ${stratRows.map(row => field(name, row, (row.kind === 'int') ? (p[row.key] == null ? '' : parseInt(p[row.key],10)) : p[row.key])).join('')}
                       </div>

@@ -1428,7 +1428,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         }
         const coeffMsg = (coeffs && coeffs.lt3 != null) ? ` | montée <3/3-6/6-10/10-15/>15%=${['lt3','b3_6','b6_10','b10_15','b15_plus'].map(k=>Number((coeffs[k]??0)).toFixed(2)).join('/')}` : '';
         const descMsg = (coeffsDesc && coeffsDesc.lt3 != null) ? ` | descente =${['lt3','b3_6','b6_10','b10_15','b15_plus'].map(k=>Number((coeffsDesc[k]??0)).toFixed(2)).join('/')}` : '';
-        const calibMsg = (realMin && projMin) ? ` Calibration Équilibré sur réel: ${Math.round(projMin)}→${Math.round(realMin)} min (x${calibRatio.toFixed(3)}).` : '';
+        const calibMsg = (realMin && projMin)
+          ? ` Calibration Équilibré sur réel: ${Math.round(projMin)}→${Math.round(realMin)} min (x${calibRatio.toFixed(3)}).`
+          : ` Calibration non appliquée (realMin=${realMin ?? 'null'}, projMin=${projMin ?? 'null'}, scenarios=${scenariosCmp.length}).`;
         state.analysis.applied = `Appliqué: base ${pace.toFixed(2)} min/km${coeffMsg}${descMsg}. Équilibré = réel (facteurs profil conservés), Ambitieux = x0.9 plus rapide.${calibMsg}`;
         await doRecalc('analyse post-course');
       } catch (e) {

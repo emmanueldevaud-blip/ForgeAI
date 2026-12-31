@@ -399,7 +399,15 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
   }
 
   async function maybeAutoCoachSummary() {
-    const tab = (['strategie','nutrition','params','analyse'].includes(state.activeTab)) ? state.activeTab : 'roadbook';
+    const goalDateIso = state.goal?.goal_date || rb?.date_heure_depart || rb?.date || null;
+    const isFutureCourse = (() => {
+      if (!goalDateIso) return false;
+      const s = String(goalDateIso).slice(0, 10);
+      const d = new Date(s + 'T23:59:59');
+      return !Number.isNaN(d.getTime()) && d.getTime() > Date.now();
+    })();
+    const allowedTabs = ['strategie','nutrition','params'].concat(isFutureCourse ? [] : ['analyse']);
+    const tab = allowedTabs.includes(state.activeTab) ? state.activeTab : 'roadbook';
     if (!['analyse', 'strategie', 'params'].includes(tab)) return;
     const goalId = goal?.id || state.roadbook?.sport_goal_id || null;
     const roadbookId = state.roadbook?.id || null;
@@ -732,13 +740,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
     return `
       <div class="card" data-course-section="analyse" style="margin-bottom:16px"><div class="card-body">
-        <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap">
-          <div>
-            <div class="sport-eyebrow">Analyse post-course</div>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <button type="button" class="btn btn-primary btn-sm" data-coach-open>Ouvrir le chat</button>
-          </div>
+        <div>
+          <div class="sport-eyebrow">Analyse post-course</div>
         </div>
 
         <div style="margin-top:12px;display:grid;gap:10px">
@@ -840,7 +843,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         ${tabBtn('roadbook','Roadbook')}
         ${tabBtn('strategie','Stratégie de course')}
         ${tabBtn('nutrition','Stratégie nutritionnelle')}
-        ${tabBtn('analyse','Analyse')}
+        ${isFutureCourse ? '' : tabBtn('analyse','Analyse')}
         ${tabBtn('params','Paramètres')}
       </div>
 
@@ -868,8 +871,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         </div>
 
         <div data-course-main="1">${coherenceBlock()}</div>
-
-        ${cmp?.calibration?.available ? `<div class="card" data-course-section="strategie" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Calibration (données mesurées / estimation)</div><div style="font-size:13px;line-height:1.7"><div><strong>Allure moyenne mesurée :</strong> ${num(cmp.calibration.suggestion?.measured_avg_pace_min_per_km,2)} min/km (${num(cmp.calibration.suggestion?.measured_runs_count,0)} activités course/trail)</div><div><strong>Suggestion base (estimation) :</strong> ${num(cmp.calibration.suggestion?.suggested_base_pace_min_per_km,2)} min/km</div><div class="strategy-muted">${esc(cmp.calibration.suggestion?.suggested_note || '')}</div><div class="strategy-muted">Calibration Garmin = estimation dérivée des activités mesurées, pas une mesure physiologique directe.</div></div></div></div>` : `<div class="card" data-course-section="strategie" style="margin-bottom:12px"><div class="card-body"><div class="sport-eyebrow">Calibration (données mesurées / estimation)</div><p class="strategy-muted" style="margin:6px 0 0">Aucune activité course/trail mesurée exploitable pour calibrer automatiquement. Les estimations restent paramétriques.</p></div></div>`}
 
         <div class="strategy-grid" data-course-section="strategie">
           <div class="strategy-kpi"><div class="label">Temps total (${esc(scenarioLabel(selected?.scenario || state.selectedScenario))})</div><div class="value">${minToHhmm(selected?.total_time_min)}</div><div class="sub">Mouvement ${minToHhmm(selected?.total_moving_time_min)} · Arrêts ${minToHhmm(selected?.total_stop_min)}</div></div>
@@ -1223,8 +1224,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   <details open style="margin-top:10px;border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;background:#fff">
                     <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#334155;user-select:none;list-style:revert">${title}</summary>
                     <div style="overflow:auto;margin-top:8px">
-                    <table class="strategy-table" style="width:100%;min-width:760px">
-                      <thead><tr><th>Pente</th><th>Allure base (brut)</th><th>Après multiplicateur allure</th><th>Allure cible estimée</th><th>Allure réelle (Garmin)</th><th>Proposition d'ajustement</th><th>Action</th></tr></thead>
+                    <table class="strategy-table" style="width:100%;min-width:${isFutureCourse ? '520px' : '760px'}">
+                      <thead><tr><th>Pente</th><th>Allure base (brut)</th><th>Après multiplicateur allure</th><th>Allure cible estimée</th>${isFutureCourse ? '' : "<th>Allure réelle (Garmin)</th><th>Proposition d'ajustement</th><th>Action</th>"}</tr></thead>
                       <tbody>
                         ${rows.map(row => {
                           const bucket = row.key.replace('coeff_desc_','').replace('coeff_','');
@@ -1245,9 +1246,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                             </td>
                             <td>${paceMinSec(afterPm)} /km</td>
                             <td>${est!=null ? `<strong>${paceMinSec(est)} /km</strong>` : '<span class="strategy-muted">-</span>'}</td>
-                            <td>${real!=null ? paceMinSec(real)+' /km' : '<span class="strategy-muted">-</span>'}</td>
+                            ${isFutureCourse ? '' : `<td>${real!=null ? paceMinSec(real)+' /km' : '<span class="strategy-muted">-</span>'}</td>
                             <td>${proposal!=null ? `${paceMinSec(proposal)} /km <span class="strategy-muted">(x${Number(ratio).toFixed(2)})</span>` : '<span class="strategy-muted">-</span>'}</td>
-                            <td>${proposal!=null ? `<button type="button" class="btn btn-secondary btn-sm" data-param-apply="${esc(name)}" data-param-key="${esc(row.key)}" data-param-value="${esc(String(proposal))}">Ajuster</button>` : '<span class="strategy-muted">-</span>'}</td>
+                            <td>${proposal!=null ? `<button type="button" class="btn btn-secondary btn-sm" data-param-apply="${esc(name)}" data-param-key="${esc(row.key)}" data-param-value="${esc(String(proposal))}">Ajuster</button>` : '<span class="strategy-muted">-</span>'}</td>`}
                           </tr>`;
                         }).join('')}
                       </tbody>

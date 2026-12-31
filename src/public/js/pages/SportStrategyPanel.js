@@ -476,15 +476,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const lastAssistant = [...msgs].reverse().find(m => m.role !== 'user');
     const badge = autoLoading ? 'R\u00e9sum\u00e9 en cours\u2026' : (sending ? 'R\u00e9ponse en cours\u2026' : (lastAssistant ? 'Coach pr\u00eat' : 'Nouveau'));
     return `
-      <div class="card" data-coach-card style="margin-bottom:16px"><div class="card-body" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
-        <div>
-          <div class="sport-eyebrow">Coach IA</div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          ${error ? `<span style="font-size:12px;color:#b91c1c">Erreur coach</span>` : ''}
-          <button type="button" class="btn btn-primary" data-coach-open>Ouvrir le chat</button>
-        </div>
-      </div></div>
       ${open ? `
       <div data-coach-overlay style="position:fixed;inset:0;z-index:10050;background:transparent;display:flex;justify-content:flex-end;align-items:stretch;padding:0;pointer-events:none">
         <div data-coach-drawer role="dialog" aria-modal="false" aria-label="Chat coach IA" style="width:min(560px,calc(100vw - 24px));max-width:100vw;height:100%;background:#fff;box-shadow:-8px 0 32px rgba(0,0,0,.18);display:flex;flex-direction:column;pointer-events:auto;border-left:1px solid #e2e8f0">
@@ -1060,9 +1051,15 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
 
         <div class="card" data-course-section="params" style="margin-bottom:16px">
-          <div class="card-body">
-            <div class="sport-eyebrow">Course</div>
-            <div class="strategy-muted" style="margin-top:4px">Course: ${esc(rb.nom || state.goal?.name || '-')} · Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m ?? ((state.checkpoints||[]).reduce((a,c)=>a+Number(c.dminus_depuis_precedent||0),0) || null))}</div>
+          <div class="card-body" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
+            <div>
+              <div class="sport-eyebrow">Course</div>
+              <div class="strategy-muted" style="margin-top:4px">Course: ${esc(rb.nom || state.goal?.name || '-')} · Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m ?? ((state.checkpoints||[]).reduce((a,c)=>a+Number(c.dminus_depuis_precedent||0),0) || null))}</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              ${state.coach?.error ? `<span style="font-size:12px;color:#b91c1c">Erreur coach</span>` : ''}
+              <button type="button" class="btn btn-primary" data-coach-open>Ouvrir le chat</button>
+            </div>
           </div>
         </div>
         <div class="card" data-course-section="params" style="margin-bottom:16px">

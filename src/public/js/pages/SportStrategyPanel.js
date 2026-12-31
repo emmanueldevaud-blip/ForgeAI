@@ -855,15 +855,15 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               </div>
               <div class="strategy-no-print" style="text-align:right;display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap">
                 <span class="strategy-pill">Sélectionné: ${esc(scenarioLabel(state.selectedScenario))}</span>
+                <button type="button" class="btn btn-primary btn-sm" data-strategy-refresh>Actualiser</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-strategy-print>Imprimer / Export PDF</button>
                 <button type="button" class="btn btn-primary btn-sm" data-coach-open>Ouvrir le chat</button>
               </div>
             </div>
           </div>
         </div>
 
-        <div class="strategy-actions strategy-no-print" data-course-main="1">
-          <button type="button" class="btn btn-primary btn-sm" data-strategy-refresh>Actualiser</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-strategy-print>Imprimer / Export PDF</button>
+        <div data-course-main="1" style="margin-bottom:8px">
           <span class="strategy-muted" id="auto-calc-msg">${esc(state.segmentMsg || '')}</span>
         </div>
 
@@ -1060,7 +1060,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               ${state.coach?.error ? `<span style="font-size:12px;color:#b91c1c">Erreur coach</span>` : ''}
-              <button type="button" class="btn btn-primary" data-coach-open>Ouvrir le chat</button>
+              <button type="button" class="btn btn-primary btn-sm" data-strategy-refresh>Actualiser</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-strategy-print>Imprimer / Export PDF</button>
+              <button type="button" class="btn btn-primary btn-sm" data-coach-open>Ouvrir le chat</button>
             </div>
           </div>
         </div>

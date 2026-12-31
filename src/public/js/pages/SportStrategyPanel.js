@@ -399,15 +399,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
   }
 
   async function maybeAutoCoachSummary() {
-    const goalDateIso = state.goal?.goal_date || rb?.date_heure_depart || rb?.date || null;
-    const isFutureCourse = (() => {
-      if (!goalDateIso) return false;
-      const s = String(goalDateIso).slice(0, 10);
-      const d = new Date(s + 'T23:59:59');
-      return !Number.isNaN(d.getTime()) && d.getTime() > Date.now();
-    })();
-    const allowedTabs = ['strategie','nutrition','params'].concat(isFutureCourse ? [] : ['analyse']);
-    const tab = allowedTabs.includes(state.activeTab) ? state.activeTab : 'roadbook';
+    const tab = (['strategie','nutrition','params','analyse'].includes(state.activeTab)) ? state.activeTab : 'roadbook';
     if (!['analyse', 'strategie', 'params'].includes(tab)) return;
     const goalId = goal?.id || state.roadbook?.sport_goal_id || null;
     const roadbookId = state.roadbook?.id || null;
@@ -776,7 +768,15 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const selected = getSelectedResult();
     const rb = state.roadbook;
     const nutrition = cmp?.nutrition_reference;
-    const tab = (['strategie','nutrition','params','analyse'].includes(state.activeTab)) ? state.activeTab : 'roadbook';
+    const goalDateIso = state.goal?.goal_date || rb?.date_heure_depart || rb?.date || null;
+    const isFutureCourse = (() => {
+      if (!goalDateIso) return false;
+      const s = String(goalDateIso).slice(0, 10);
+      const d = new Date(s + 'T23:59:59');
+      return !Number.isNaN(d.getTime()) && d.getTime() > Date.now();
+    })();
+    const allowedTabs = ['strategie','nutrition','params'].concat(isFutureCourse ? [] : ['analyse']);
+    const tab = allowedTabs.includes(state.activeTab) ? state.activeTab : 'roadbook';
     const tabBtn = (key, label) => `<button type="button" id="course-tab-${key}" class="tab-button ${tab===key?'tab-button--active':''}" data-course-tab="${key}" role="tab" aria-controls="course-panel-${key}" aria-selected="${tab===key?'true':'false'}" tabindex="${tab===key?'0':'-1'}">${label}</button>`;
 
     root.innerHTML = `

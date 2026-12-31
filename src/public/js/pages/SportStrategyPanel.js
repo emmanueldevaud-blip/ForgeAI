@@ -1022,20 +1022,63 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           <div class="sport-eyebrow">Nutrition / hydratation (par segment)</div>
           ${state.segments.length ? `
           <div style="overflow:auto;margin-top:10px"><table class="strategy-table strategy-editor">
-            <thead><tr><th>Segment</th><th>Durée est. (min)</th><th>Eau (ml)</th><th>Glucides (g)</th><th>Sodium (mg)</th><th>Cible eau ml/h</th><th>Cible glucides g/h</th><th>Cible sodium mg/h</th><th>Produits / notes</th><th class="strategy-no-print">Action</th></tr></thead>
+                        <thead><tr><th>Segment</th><th>Durée est. (min)</th><th>Eau (ml)</th><th>Glucides (g)</th><th>Sodium (mg)</th><th>Aliments à emporter (suggestion)</th><th class="strategy-no-print">Action</th></tr></thead>
             <tbody>
               ${state.segments.map((s) => {
                 const n = (state.nutrition || []).find(x => Number(x.segment_id) === Number(s.id)) || {};
+                const durMin = Number(n.duree_estimee_min ?? s.duree_totale_min ?? 0) || 0;
+                const carbsNeed = Number(n.glucides_g ?? ((Number(n.target_carbs_g_per_h)||0) * durMin/60)) || 0;
+                const waterNeed = Number(n.eau_ml ?? ((Number(n.target_water_ml_per_h)||0) * durMin/60)) || 0;
+                const sodiumNeed = Number(n.sodium_mg ?? ((Number(n.target_sodium_mg_per_h)||0) * durMin/60)) || 0;
+                const products = (state.nutritionProducts || []).filter(p => p && p.nom);
+                const suggest = () => {
+                  if (!products.length) return '<span class="strategy-muted">Aucun produit</span>';
+                  const picks = [];
+                  let carbsLeft = carbsNeed;
+                  const carbProducts = products.filter(p => Number(p.glucides_g) > 0).sort((a,b)=>Number(b.glucides_g)-Number(a.glucides_g));
+                  for (const p of carbProducts) {
+                    if (carbsLeft <= 0) break;
+                    const per = Number(p.glucides_g) || 1;
+                    const take = Math.max(1, Math.ceil(carbsLeft / per));
+                    picks.push(`${take}x ${p.nom}`);
+                    carbsLeft -= take * per;
+                    if (picks.length >= 5) break;
+                  }
+                  let sodiumLeft = sodiumNeed;
+                  const sodProducts = products.filter(p => Number(p.sodium_mg) > 0 && !picks.some(x => x.includes(p.nom)));
+                  for (const p of sodProducts) {
+                    if (sodiumLeft <= 0) break;
+                    const per = Number(p.sodium_mg) || 1;
+                    const take = Math.max(1, Math.ceil(sodiumLeft / per));
+                    picks.push(`${take}x ${p.nom}`);
+                    sodiumLeft -= take * per;
+                    if (picks.length >= 6) break;
+                  }
+                  if (waterNeed > 0) {
+                    const drink = products.find(p => Number(p.volume_ml) > 0) || null;
+                    if (drink) {
+                      const take = Math.max(1, Math.ceil(waterNeed / Number(drink.volume_ml)));
+                      if (!picks.some(x => x.includes(drink.nom))) picks.push(`${take}x ${drink.nom}`);
+                    } else {
+                      picks.push(`${Math.round(waterNeed)} ml eau`);
+                    }
+                  }
+                  if (!picks.length) return '<span class="strategy-muted">-</span>';
+                  return `<div style="font-size:12px;line-height:1.5">${picks.map(x=>esc(x)).join('<br>')}</div>`;
+                };
                 return `<tr data-nut-row="${s.id}" data-nut-id="${n.id || ''}">
                   <td>${esc(s.name || `Segment ${s.id}`)}</td>
                   <td><input data-nut-field="duree_estimee_min" aria-label="Duree estimee segment en minutes ${s.id}" type="number" step="1" value="${n.duree_estimee_min ?? (s.duree_totale_min != null ? Math.round(Number(s.duree_totale_min)) : '')}" /></td>
                   <td><input data-nut-field="eau_ml" aria-label="Eau prevue segment en millilitres ${s.id}" type="number" step="10" value="${n.eau_ml ?? ''}" /></td>
                   <td><input data-nut-field="glucides_g" aria-label="Glucides prevus segment en grammes ${s.id}" type="number" step="1" value="${n.glucides_g ?? ''}" /></td>
-                  <td><input data-nut-field="sodium_mg" aria-label="Sodium prevu segment en milligrammes ${s.id}" type="number" step="10" value="${n.sodium_mg ?? ''}" /></td>
-                  <td><input data-nut-field="target_water_ml_per_h" aria-label="Eau visee par heure en millilitres ${s.id}" type="number" step="10" value="${n.target_water_ml_per_h ?? ''}" /></td>
-                  <td><input data-nut-field="target_carbs_g_per_h" aria-label="Glucides vises par heure en grammes ${s.id}" type="number" step="1" value="${n.target_carbs_g_per_h ?? ''}" /></td>
-                  <td><input data-nut-field="target_sodium_mg_per_h" aria-label="Sodium vise par heure en milligrammes ${s.id}" type="number" step="10" value="${n.target_sodium_mg_per_h ?? ''}" /></td>
-                  <td><input data-nut-field="produits_recommandes" aria-label="Produits recommandes pour le segment ${s.id}" type="text" value="${esc(n.produits_recommandes || n.quantites_emporter || '')}" style="min-width:160px" /></td>
+                  <td>
+                    <input data-nut-field="sodium_mg" aria-label="Sodium prevu segment en milligrammes ${s.id}" type="number" step="10" value="${n.sodium_mg ?? ''}" />
+                    <input type="hidden" data-nut-field="target_water_ml_per_h" value="${n.target_water_ml_per_h ?? ''}" />
+                    <input type="hidden" data-nut-field="target_carbs_g_per_h" value="${n.target_carbs_g_per_h ?? ''}" />
+                    <input type="hidden" data-nut-field="target_sodium_mg_per_h" value="${n.target_sodium_mg_per_h ?? ''}" />
+                    <input type="hidden" data-nut-field="produits_recommandes" value="${esc(n.produits_recommandes || n.quantites_emporter || '')}" />
+                  </td>
+                  <td>${suggest()}</td>
                   <td class="strategy-no-print"><button type="button" class="btn btn-secondary btn-sm" data-nut-save="${s.id}">Enregistrer</button></td>
                 </tr>`;
               }).join('')}
@@ -2272,6 +2315,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         if (!confirm(`Supprimer le produit "${p.nom || id}" ?`)) return;
         try {
           await deleteNutritionProduct(id);
+          state.nutritionProducts = [];
           await load(true, true);
         } catch (e) {
           alert(e?.data?.detail || e?.message || 'Erreur suppression produit');
@@ -2298,6 +2342,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         if (id) await updateNutritionProduct(id, payload);
         else await createNutritionProduct(payload);
         hideNutProdForm();
+        state.nutritionProducts = [];
         await load(true, true);
       } catch (e) {
         if (msg) msg.textContent = e?.data?.detail || e?.message || 'Erreur enregistrement produit';

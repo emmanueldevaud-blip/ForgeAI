@@ -1402,7 +1402,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         const realMin = (realSec && Number.isFinite(Number(realSec)) && Number(realSec) > 0)
           ? (Number(realSec) / 60)
           : (state.analysis?.comparison?.actual_duration_min != null ? Number(state.analysis.comparison.actual_duration_min) : null);
-        const eqProj = (state.comparison?.scenarios || []).find(s => s.scenario_type === 'equilibre');
+        const scenariosCmp = state.comparison?.comparison?.scenarios || state.comparison?.scenarios || [];
+        const eqProj = scenariosCmp.find(s => (s.scenario_type || s.scenario) === 'equilibre');
         const projMin = eqProj?.total_time_min != null ? Number(eqProj.total_time_min) : null;
         let calibRatio = 1;
         if (realMin && projMin && realMin > 0 && projMin > 0) {

@@ -1245,7 +1245,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                               </div>
                             </td>
                             <td>${paceMinSec(afterPm)} /km</td>
-                            <td>${est!=null ? `<strong>${paceMinSec(est)} /km</strong>` : '<span class="strategy-muted">-</span>'}</td>
+                            <td>${est!=null ? `<strong>${paceMinSec(est)} /km</strong>` : (afterPm>0 ? `<span class="strategy-muted">${paceMinSec(afterPm)} /km</span>` : '<span class="strategy-muted">-</span>')}</td>
                             ${isFutureCourse ? '' : `<td>${real!=null ? paceMinSec(real)+' /km' : '<span class="strategy-muted">-</span>'}</td>
                             <td>${proposal!=null ? `${paceMinSec(proposal)} /km <span class="strategy-muted">(x${Number(ratio).toFixed(2)})</span>` : '<span class="strategy-muted">-</span>'}</td>
                             <td>${proposal!=null ? `<button type="button" class="btn btn-secondary btn-sm" data-param-apply="${esc(name)}" data-param-key="${esc(row.key)}" data-param-value="${esc(String(proposal))}">Ajuster</button>` : '<span class="strategy-muted">-</span>'}</td>`}
@@ -1380,6 +1380,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       sections.forEach(section => panel.appendChild(section));
       printRoot.appendChild(panel);
     }
+    const canShift = window.innerWidth >= 980;
+    root.style.marginRight = (state.coach?.open && canShift) ? 'min(560px, calc(100vw - 24px))' : '';
+    root.style.transition = 'margin-right .2s ease';
     bind();
   }
 

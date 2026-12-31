@@ -1105,16 +1105,23 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 const isWater = (p) => /eau|water/i.test(String(p.nom||'')) || String(p.type_produit||'').toLowerCase() === 'eau';
                 const waterProd = products.find(p => isWater(p) && Number(p.volume_ml) > 0) || { nom: 'Eau', volume_ml: 500, type_produit: 'boisson' };
                 const effortDrink = byType('boisson').find(p => !isWater(p) && Number(p.volume_ml) > 0) || byType('boisson').find(p => Number(p.volume_ml) > 0 && p !== waterProd) || null;
-                const waterMl = waterNeed * 0.5;
-                const drinkMl = waterNeed - waterMl;
-                const waterQty = Math.max(1, Math.ceil(waterMl / (Number(waterProd.volume_ml) || 500)));
+                const waterVol = Number(waterProd.volume_ml) || 500;
+                const effortVol = Number(effortDrink?.volume_ml) || waterVol;
+                // prioritize water: allocate total portions, give water the majority (>=2/3 when possible)
+                const totalPortions = Math.max(1, Math.ceil(waterNeed / waterVol));
+                let waterQty = Math.max(1, Math.ceil(totalPortions * 2 / 3));
+                let drinkQty = Math.max(0, totalPortions - waterQty);
+                // ensure at least half water (already true) and keep water privileged
+                if (drinkQty > waterQty) { const t = drinkQty; drinkQty = waterQty; waterQty = t; }
+                if (drinkQty === 0 && waterNeed > waterVol) { waterQty = Math.max(waterQty, 1); drinkQty = 1; waterQty = Math.max(1, totalPortions - drinkQty); }
+                // For small needs still keep 1 water
+                if (totalPortions === 1) { waterQty = 1; drinkQty = 0; }
                 picks.push({ type: 'boisson', label: `${waterQty}x ${waterProd.nom}` });
-                if (drinkMl > 0) {
+                if (drinkQty > 0) {
                   if (effortDrink && Number(effortDrink.volume_ml) > 0) {
-                    const drinkQty = Math.max(1, Math.ceil(drinkMl / Number(effortDrink.volume_ml)));
                     if (!picks.some(x => x.label.endsWith(effortDrink.nom))) picks.push({ type: 'boisson', label: `${drinkQty}x ${effortDrink.nom}` });
                   } else {
-                    picks.push({ type: 'boisson', label: `${Math.round(drinkMl)} ml boisson d'effort` });
+                    picks.push({ type: 'boisson', label: `${Math.round(drinkQty * effortVol)} ml boisson d'effort` });
                   }
                 }
               }

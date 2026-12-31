@@ -1369,48 +1369,66 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       if (btn) { btn.disabled = true; btn.textContent = 'Application...'; }
       try {
         const targets = (state.strategies || []).filter(s => ['equilibre','ambitieux'].includes(s.scenario_type));
+        const SLOPE_K = ['lt3','b3_6','b6_10','b10_15','b15_plus'];
+        const normCoeffs = (src, factor = 1) => {
+          if (!src || typeof src !== 'object') return null;
+          const out = {};
+          for (const k of SLOPE_K) {
+            const v = src[k] ?? (k==='b3_6'?src.lt5:(k==='b6_10'?src.le9:(k==='b10_15'?src.gt9:(k==='b15_plus'?(src.gt15??src.gt9):undefined))));
+            if (v == null || !Number.isFinite(Number(v))) return null;
+            out[k] = Math.round(Number(v) * factor * 100) / 100;
+          }
+          return out;
+        };
+        const upC = normCoeffs(coeffs, 1);
+        const descC = normCoeffs(coeffsDesc, 1);
+        const basePace = Math.round(pace * 100) / 100;
+
+        // Pass 1: apply measured base paces/coeffs, keep profile factors as-is.
         for (const st of targets) {
           const params = { ...(st.parameters_json || {}) };
-          // base pace from real measured activity
-          params.allure_base_min_per_km = Math.round(pace * 100) / 100;
-          // slope coefficients from segment-by-segment real pace (when available)
-          const SLOPE_K = ['lt3','b3_6','b6_10','b10_15','b15_plus'];
-          const normCoeffs = (src) => {
-            if (!src || typeof src !== 'object') return null;
-            const out = {};
-            for (const k of SLOPE_K) {
-              const v = src[k] ?? (k==='b3_6'?src.lt5:(k==='b6_10'?src.le9:(k==='b10_15'?src.gt9:(k==='b15_plus'?(src.gt15??src.gt9):undefined))));
-              if (v == null || !Number.isFinite(Number(v))) return null;
-              out[k] = Math.round(Number(v) * 100) / 100;
-            }
-            return out;
-          };
-          const upC = normCoeffs(coeffs);
-          const descC = normCoeffs(coeffsDesc);
+          params.allure_base_min_per_km = basePace;
           if (upC) params.coeffs_min_per_km = upC;
           if (descC) params.coeffs_desc_min_per_km = descC;
-          // Replay mode: measured paces already include fatigue/night/walk effects.
-          // Neutralize model factors to avoid double-counting and match real race.
-          params.pace_multiplier = 1;
-          params.fatigue_base_pct_per_hour = 0;
-          params.fatigue_dplus_pct_per_1000m = 0;
-          params.night_slowdown_pct = 0;
-          params.walk_grade_up_pct_threshold = 99;
-          params.stop_multiplier = 1;
           await updateStrategy(roadbook.id, st.id, {
             parameters_json: params,
-            allure_cible_min_per_km: Math.round(pace * 100) / 100,
-            pace_multiplier: 1,
-            fatigue_base_pct_per_hour: 0,
-            fatigue_dplus_pct_per_1000m: 0,
-            night_slowdown_pct: 0,
-            walk_grade_up_pct_threshold: 99,
-            stop_multiplier: 1,
+            allure_cible_min_per_km: basePace,
+          });
+        }
+        await doRecalc('analyse post-course (pass 1)');
+
+        // Pass 2: calibrate so Equilibre matches real duration; Ambitieux = same profile, 10% faster.
+        const realSec = state.analysis?.segmentAnalysis?.real_activity?.duration_seconds;
+        const realMin = (realSec && Number.isFinite(Number(realSec)) && Number(realSec) > 0)
+          ? (Number(realSec) / 60)
+          : (state.analysis?.comparison?.actual_duration_min != null ? Number(state.analysis.comparison.actual_duration_min) : null);
+        const eqProj = (state.comparison?.scenarios || []).find(s => s.scenario_type === 'equilibre');
+        const projMin = eqProj?.total_time_min != null ? Number(eqProj.total_time_min) : null;
+        let calibRatio = 1;
+        if (realMin && projMin && realMin > 0 && projMin > 0) {
+          calibRatio = realMin / projMin;
+          calibRatio = Math.max(0.5, Math.min(1.5, calibRatio));
+        }
+        for (const st of targets) {
+          const params = { ...(st.parameters_json || {}) };
+          const isAmbitieux = st.scenario_type === 'ambitieux';
+          const pmBase = Number(st.pace_multiplier ?? params.pace_multiplier ?? 1) || 1;
+          // Equilibre calibrated to real duration; Ambitieux = same profile/factors, 10% faster via pace_multiplier.
+          const newPm = Math.round(pmBase * calibRatio * (isAmbitieux ? 0.9 : 1.0) * 1000) / 1000;
+          params.pace_multiplier = newPm;
+          params.allure_base_min_per_km = basePace;
+          if (upC) params.coeffs_min_per_km = upC;
+          if (descC) params.coeffs_desc_min_per_km = descC;
+          await updateStrategy(roadbook.id, st.id, {
+            parameters_json: params,
+            allure_cible_min_per_km: basePace,
+            pace_multiplier: newPm,
           });
         }
         const coeffMsg = (coeffs && coeffs.lt3 != null) ? ` | montée <3/3-6/6-10/10-15/>15%=${['lt3','b3_6','b6_10','b10_15','b15_plus'].map(k=>Number((coeffs[k]??0)).toFixed(2)).join('/')}` : '';
         const descMsg = (coeffsDesc && coeffsDesc.lt3 != null) ? ` | descente =${['lt3','b3_6','b6_10','b10_15','b15_plus'].map(k=>Number((coeffsDesc[k]??0)).toFixed(2)).join('/')}` : '';
-        state.analysis.applied = `Appliqué (mode replay réel, sans double coefficients): base ${pace.toFixed(2)} min/km${coeffMsg}${descMsg} (min/km) sur Équilibré + Ambitieux. Fatigue/nuit/marche/stop multiplier neutralisés pour coller au réalisé.`;
+        const calibMsg = (realMin && projMin) ? ` Calibration Équilibré sur réel: ${Math.round(projMin)}→${Math.round(realMin)} min (x${calibRatio.toFixed(3)}).` : '';
+        state.analysis.applied = `Appliqué: base ${pace.toFixed(2)} min/km${coeffMsg}${descMsg}. Équilibré = réel (facteurs profil conservés), Ambitieux = x0.9 plus rapide.${calibMsg}`;
         await doRecalc('analyse post-course');
       } catch (e) {
         state.analysis.applied = '';

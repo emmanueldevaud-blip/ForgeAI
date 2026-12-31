@@ -183,7 +183,7 @@ export async function deleteNutritionProduct(productId) {
 }
 
 export async function updateAthletePaceDefaults(data) {
-  return request('/sport/athlete/pace-defaults', { method: 'PUT', body: data });
+  return sportApi.put('/athlete/pace-defaults', data);
 }
 
 export async function listStrategies(roadbookId) {

@@ -21,7 +21,7 @@ import {
   deleteNutritionProduct,
   listSportActivities,
   analyzeRoadbookActivity,
-} from '../services/sportApi.js';
+} from '../services/sportApi.js?v=2';
 import { sendAIMessage, getAIConversation, listAIConversations } from '../services/aiApi.js';
 
 function esc(value) {

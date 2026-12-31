@@ -947,6 +947,7 @@ async def create_strategy(
         for s in existing:
             s.is_selected = False
     await service.db.flush()
+    await service.db.commit()
     await service.db.refresh(strat)
     return strat
 
@@ -971,6 +972,7 @@ async def update_strategy(
             if s.id != strat.id:
                 s.is_selected = False
     await service.db.flush()
+    await service.db.commit()
     await service.db.refresh(strat)
     return strat
 

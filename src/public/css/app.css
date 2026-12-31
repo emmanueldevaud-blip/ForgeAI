@@ -6076,6 +6076,18 @@
 .domo-page { display: flex; flex-direction: column; gap: var(--spacing-5); max-width: 1440px; }
 .domo-page [data-domo-view] { display: flex; flex-direction: column; gap: var(--spacing-5); }
 .domo-header { align-items: flex-end; }
+@media (min-width: 1024px) {
+  .domo-page {
+    width: min(100%, 1600px);
+    max-width: 1600px;
+    padding-inline: clamp(var(--spacing-6), 3vw, 48px);
+    gap: var(--spacing-6);
+  }
+  .domo-page > .domo-header { margin-bottom: 0; }
+  .domo-page [data-domo-view] { gap: var(--spacing-6); }
+  .domo-page .domo-cards,
+  .domo-page .domo-charts { gap: var(--spacing-5); }
+}
 .domo-kicker, .domo-eyebrow { display: block; color: var(--color-primary); font-size: 0.68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .domo-kicker { margin-bottom: var(--spacing-2); }
 .domo-flash { padding: var(--spacing-3) var(--spacing-4); border: 1px solid var(--color-border-light); border-left: 3px solid var(--color-primary); border-radius: var(--radius-md); background: var(--color-bg-secondary); font-size: var(--font-size-sm); }

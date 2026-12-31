@@ -334,12 +334,14 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     state.coach.error = null;
     render();
     try {
-      const convs = await listAIConversations({ module: 'coach' });
-      const coachConv = (convs || []).find(c => c.module === 'coach') || (convs || [])[0] || null;
+      const raw = await listAIConversations({ module: 'coach' });
+      const convs = Array.isArray(raw) ? raw : (Array.isArray(raw?.conversations) ? raw.conversations : (Array.isArray(raw?.items) ? raw.items : []));
+      const coachConv = convs.find(c => c.module === 'coach') || convs[0] || null;
       if (coachConv) {
         state.coach.conversationId = coachConv.id;
         const full = await getAIConversation(coachConv.id);
-        const msgs = (full?.messages || []).slice(-20).map(m => ({ role: m.role, content: m.content, model: m.model }));
+        const rawMsgs = Array.isArray(full?.messages) ? full.messages : (Array.isArray(full) ? full : []);
+        const msgs = rawMsgs.slice(-20).map(m => ({ role: m.role, content: m.content, model: m.model }));
         state.coach.messages = msgs;
       } else {
         state.coach.messages = [];
@@ -348,6 +350,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       state.coach._loaded = true;
     } catch (e) {
       state.coach.error = e?.data?.detail || e?.message || "Impossible de charger l'historique coach";
+      state.coach._loaded = true; // prevent infinite auto-retry loop (e.g. 429)
     } finally {
       state.coach.loading = false;
       render();

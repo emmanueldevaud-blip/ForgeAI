@@ -1,6 +1,6 @@
 import { createSportGoal, deleteSportGoal, getSportSeason, listSportGoals, updateSportGoal, listRoadbooks, createRoadbook as createRoadbookApi, deleteRoadbook as deleteRoadbookApi, getRoadbook as getRoadbookApi, listCheckpoints as listCheckpointsApi, createCheckpoint as createCheckpointApi, updateRoadbook as updateRoadbookApi, listStrategies, updateStrategy, recalculateRoadbook } from '../services/sportApi.js?v=28';
 import { openModal } from '../components/Modal.js';
-import { openStrategyPanel } from './SportStrategyPanel.js?v=83';
+import { openStrategyPanel } from './SportStrategyPanel.js?v=85';
 
 const GOAL_TYPES = [
   { value: 'race', label: 'Course trail/ultra', unit: 'km' },
@@ -838,10 +838,7 @@ export class SportGoalsPage {
             <label><span>Nom</span><input class="form-control" name="name" maxlength="200" required value="${esc(g.name || '')}"></label>
             <label><span>Date et heure de départ</span><input class="form-control" name="roadbook_departure" type="datetime-local" value="${esc(depVal)}"></label>
             <label><span>Type course</span><select class="form-control" name="race_type">
-              <option value="ultra" ${sel(g.race_type || 'ultra', 'ultra')}>Ultra-trail</option>
-              <option value="trail" ${sel(g.race_type, 'trail')}>Trail</option>
-              <option value="road" ${sel(g.race_type, 'road')}>Route</option>
-              <option value="other" ${sel(g.race_type, 'other')}>Autre</option>
+              ${(() => { const cur = g.race_type || 'ultra'; const opts = [['ultra','Ultra-trail'],['off','OFF']]; const known = opts.some(([v])=>v===cur); const extra = known ? '' : `<option value="${esc(cur)}" selected>${esc(cur)}</option>`; return opts.map(([v,l])=>`<option value="${v}" ${sel(cur,v)}>${l}</option>`).join('') + extra; })()}
             </select></label>
           </div>
           <div class="form-row">

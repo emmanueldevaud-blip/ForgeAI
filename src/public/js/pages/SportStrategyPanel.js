@@ -1019,76 +1019,124 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         </div></div>
 
         <div class="card" data-course-section="nutrition" style="margin-bottom:16px"><div class="card-body">
-          <div class="sport-eyebrow">Nutrition / hydratation (par segment)</div>
-          ${state.segments.length ? `
-          <div style="overflow:auto;margin-top:10px"><table class="strategy-table strategy-editor">
-                        <thead><tr><th>Segment</th><th>Durée est. (min)</th><th>Eau (ml)</th><th>Glucides (g)</th><th>Sodium (mg)</th><th>Aliments à emporter (suggestion)</th><th class="strategy-no-print">Action</th></tr></thead>
-            <tbody>
-              ${state.segments.map((s) => {
-                const n = (state.nutrition || []).find(x => Number(x.segment_id) === Number(s.id)) || {};
-                const durMin = Number(n.duree_estimee_min ?? s.duree_totale_min ?? 0) || 0;
-                const carbsNeed = Number(n.glucides_g ?? ((Number(n.target_carbs_g_per_h)||0) * durMin/60)) || 0;
-                const waterNeed = Number(n.eau_ml ?? ((Number(n.target_water_ml_per_h)||0) * durMin/60)) || 0;
-                const sodiumNeed = Number(n.sodium_mg ?? ((Number(n.target_sodium_mg_per_h)||0) * durMin/60)) || 0;
-                const products = (state.nutritionProducts || []).filter(p => p && p.nom);
-                const suggest = () => {
-                  if (!products.length) return '<span class="strategy-muted">Aucun produit</span>';
-                  const picks = [];
-                  let carbsLeft = carbsNeed;
-                  const carbProducts = products.filter(p => Number(p.glucides_g) > 0).sort((a,b)=>Number(b.glucides_g)-Number(a.glucides_g));
-                  for (const p of carbProducts) {
-                    if (carbsLeft <= 0) break;
-                    const per = Number(p.glucides_g) || 1;
-                    const take = Math.max(1, Math.ceil(carbsLeft / per));
-                    picks.push(`${take}x ${p.nom}`);
-                    carbsLeft -= take * per;
-                    if (picks.length >= 5) break;
+          <div class="sport-eyebrow">Nutrition / hydratation</div>
+          <h3 style="margin:4px 0 8px">Ravito en ravito</h3>
+          ${(() => {
+            const cps = [...(state.checkpoints||[])].sort((a,b)=>(Number(a.ord_idx??0)-Number(b.ord_idx??0)));
+            const segments = [...(state.segments||[])].sort((a,b)=>(Number(a.ord_idx??0)-Number(b.ord_idx??0)));
+            const _selScenario = (state.strategies || []).find(s => s.name === state.selectedScenario) || (state.strategies || []).find(s => s.is_selected) || (state.strategies || [])[0] || null;
+            const _selIds = new Set(((_selScenario?.parameters_json?.selected_nutrition_product_ids) || []).map(x => Number(x)));
+            const _allProducts = (state.nutritionProducts || []).filter(p => p && p.nom);
+            const products = _selIds.size ? _allProducts.filter(p => _selIds.has(Number(p.id))) : _allProducts;
+            // build ravito-to-ravito groups
+            const groups = [];
+            let current = null;
+            for (let i=0;i<segments.length;i++) {
+              const seg = segments[i];
+              const destCp = cps[i+1] || null;
+              const fromName = (i===0) ? (cps[0]?.nom || 'Départ') : (cps[i]?.nom || `CP ${i}`);
+              if (!current) current = { from: fromName, to: destCp?.nom || seg.name || `Point ${i+2}`, segments: [] };
+              current.segments.push(seg);
+              current.to = destCp?.nom || current.to;
+              const isLast = i === segments.length - 1;
+              const isRavito = !!destCp?.has_ravitaillement;
+              if (isRavito || isLast) { groups.push(current); current = null; }
+            }
+            if (!groups.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>';
+            const suggestForNeeds = (carbsNeed, waterNeed, sodiumNeed) => {
+              if (!products.length) return '<span class="strategy-muted">Aucun produit sélectionné</span>';
+              const byType = (t) => products.filter(p => String(p.type_produit||'').toLowerCase() === t);
+              const others = products.filter(p => !['boisson','gel','solide','barre','capsule'].includes(String(p.type_produit||'').toLowerCase()));
+              const picks = [];
+              let carbsLeft = carbsNeed;
+              const carbOrder = [...byType('gel'), ...byType('barre'), ...byType('solide'), ...others.filter(p=>Number(p.glucides_g)>0), ...byType('boisson').filter(p=>Number(p.glucides_g)>0)];
+              for (const p of carbOrder) {
+                if (carbsLeft <= 0) break;
+                const per = Number(p.glucides_g) || 0; if (per <= 0) continue;
+                const take = Math.max(1, Math.ceil(carbsLeft / per));
+                picks.push({ type: p.type_produit || 'autre', label: `${take}x ${p.nom}` });
+                carbsLeft -= take * per;
+                if (picks.length >= 8) break;
+              }
+              let sodiumLeft = sodiumNeed - picks.reduce((acc,pk)=>{ const prod=products.find(pp=>pk.label.endsWith(pp.nom)); return acc + ((prod?Number(prod.sodium_mg)||0:0) * (Number(pk.label.split('x')[0])||0)); },0);
+              for (const p of byType('capsule')) {
+                if (sodiumLeft <= 0) break;
+                const per = Number(p.sodium_mg) || 0; if (per <= 0) continue;
+                const take = Math.max(1, Math.ceil(sodiumLeft / per));
+                picks.push({ type: 'capsule', label: `${take}x ${p.nom}` });
+                sodiumLeft -= take * per;
+              }
+              if (waterNeed > 0) {
+                const drink = byType('boisson').find(p => Number(p.volume_ml) > 0) || products.find(p => Number(p.volume_ml) > 0) || null;
+                if (drink) { const take = Math.max(1, Math.ceil(waterNeed / Number(drink.volume_ml))); if (!picks.some(x => x.label.endsWith(drink.nom))) picks.push({ type: 'boisson', label: `${take}x ${drink.nom}` }); }
+                else picks.push({ type:'boisson', label: `${Math.round(waterNeed)} ml eau` });
+              }
+              if (!picks.length) return '<span class="strategy-muted">-</span>';
+              const order = ['gel','barre','solide','boisson','capsule','autre'];
+              const groupsByType = {};
+              for (const pk of picks) { const k=(pk.type||'autre').toLowerCase(); (groupsByType[k]=groupsByType[k]||[]).push(pk.label); }
+              const labelType = {gel:'Gels', barre:'Barres', solide:'Solide', boisson:'Boisson', capsule:'Capsules', autre:'Autres'};
+              const lines = order.filter(k=>groupsByType[k]).map(k=>`<div><strong>${labelType[k]||esc(k)}:</strong> ${groupsByType[k].map(esc).join(', ')}</div>`);
+              for (const k of Object.keys(groupsByType)) { if (!order.includes(k)) lines.push(`<div><strong>${esc(k)}:</strong> ${groupsByType[k].map(esc).join(', ')}</div>`); }
+              return `<div style="font-size:12px;line-height:1.6">${lines.join('')}</div>`;
+            };
+            return `
+            <div style="overflow:auto;margin-top:10px"><table class="strategy-table">
+              <thead><tr><th>Tronçon</th><th>Durée est.</th><th>Eau (ml)</th><th>Glucides (g)</th><th>Sodium (mg)</th><th>Aliments à emporter (suggestion)</th></tr></thead>
+              <tbody>
+                ${groups.map(g => {
+                  let durMin=0, water=0, carbs=0, sodium=0;
+                  for (const seg of g.segments) {
+                    const n = (state.nutrition || []).find(x => Number(x.segment_id) === Number(seg.id)) || {};
+                    const d = Number(n.duree_estimee_min ?? seg.duree_totale_min ?? 0) || 0;
+                    durMin += d;
+                    water += Number(n.eau_ml ?? ((Number(n.target_water_ml_per_h)||0) * d/60)) || 0;
+                    carbs += Number(n.glucides_g ?? ((Number(n.target_carbs_g_per_h)||0) * d/60)) || 0;
+                    sodium += Number(n.sodium_mg ?? ((Number(n.target_sodium_mg_per_h)||0) * d/60)) || 0;
                   }
-                  let sodiumLeft = sodiumNeed;
-                  const sodProducts = products.filter(p => Number(p.sodium_mg) > 0 && !picks.some(x => x.includes(p.nom)));
-                  for (const p of sodProducts) {
-                    if (sodiumLeft <= 0) break;
-                    const per = Number(p.sodium_mg) || 1;
-                    const take = Math.max(1, Math.ceil(sodiumLeft / per));
-                    picks.push(`${take}x ${p.nom}`);
-                    sodiumLeft -= take * per;
-                    if (picks.length >= 6) break;
-                  }
-                  if (waterNeed > 0) {
-                    const drink = products.find(p => Number(p.volume_ml) > 0) || null;
-                    if (drink) {
-                      const take = Math.max(1, Math.ceil(waterNeed / Number(drink.volume_ml)));
-                      if (!picks.some(x => x.includes(drink.nom))) picks.push(`${take}x ${drink.nom}`);
-                    } else {
-                      picks.push(`${Math.round(waterNeed)} ml eau`);
-                    }
-                  }
-                  if (!picks.length) return '<span class="strategy-muted">-</span>';
-                  return `<div style="font-size:12px;line-height:1.5">${picks.map(x=>esc(x)).join('<br>')}</div>`;
-                };
-                return `<tr data-nut-row="${s.id}" data-nut-id="${n.id || ''}">
-                  <td>${esc(s.name || `Segment ${s.id}`)}</td>
-                  <td><input data-nut-field="duree_estimee_min" aria-label="Duree estimee segment en minutes ${s.id}" type="number" step="1" value="${n.duree_estimee_min ?? (s.duree_totale_min != null ? Math.round(Number(s.duree_totale_min)) : '')}" /></td>
-                  <td><input data-nut-field="eau_ml" aria-label="Eau prevue segment en millilitres ${s.id}" type="number" step="10" value="${n.eau_ml ?? ''}" /></td>
-                  <td><input data-nut-field="glucides_g" aria-label="Glucides prevus segment en grammes ${s.id}" type="number" step="1" value="${n.glucides_g ?? ''}" /></td>
-                  <td>
-                    <input data-nut-field="sodium_mg" aria-label="Sodium prevu segment en milligrammes ${s.id}" type="number" step="10" value="${n.sodium_mg ?? ''}" />
-                    <input type="hidden" data-nut-field="target_water_ml_per_h" value="${n.target_water_ml_per_h ?? ''}" />
-                    <input type="hidden" data-nut-field="target_carbs_g_per_h" value="${n.target_carbs_g_per_h ?? ''}" />
-                    <input type="hidden" data-nut-field="target_sodium_mg_per_h" value="${n.target_sodium_mg_per_h ?? ''}" />
-                    <input type="hidden" data-nut-field="produits_recommandes" value="${esc(n.produits_recommandes || n.quantites_emporter || '')}" />
-                  </td>
-                  <td>${suggest()}</td>
-                  <td class="strategy-no-print"><button type="button" class="btn btn-secondary btn-sm" data-nut-save="${s.id}">Enregistrer</button></td>
-                </tr>`;
-              }).join('')}
-            </tbody>
-          </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>'}
+                  return `<tr>
+                    <td><strong>${esc(g.from)} → ${esc(g.to)}</strong></td>
+                    <td>${Math.round(durMin)} min</td>
+                    <td>${Math.round(water)}</td>
+                    <td>${Math.round(carbs)}</td>
+                    <td>${Math.round(sodium)}</td>
+                    <td>${suggestForNeeds(carbs, water, sodium)}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table></div>
+
+            <details open style="margin-top:14px">
+              <summary class="strategy-muted" style="cursor:pointer;user-select:none">Détail par segment (édition)</summary>
+              <div style="overflow:auto;margin-top:10px"><table class="strategy-table strategy-editor">
+                <thead><tr><th>Segment</th><th>Durée est. (min)</th><th>Eau (ml)</th><th>Glucides (g)</th><th>Sodium (mg)</th><th class="strategy-no-print">Action</th></tr></thead>
+                <tbody>
+                  ${state.segments.map((s) => {
+                    const n = (state.nutrition || []).find(x => Number(x.segment_id) === Number(s.id)) || {};
+                    return `<tr data-nut-row="${s.id}" data-nut-id="${n.id || ''}">
+                      <td>${esc(s.name || `Segment ${s.id}`)}</td>
+                      <td><input data-nut-field="duree_estimee_min" aria-label="Duree estimee segment en minutes ${s.id}" type="number" step="1" value="${n.duree_estimee_min ?? (s.duree_totale_min != null ? Math.round(Number(s.duree_totale_min)) : '')}" /></td>
+                      <td><input data-nut-field="eau_ml" aria-label="Eau prevue segment en millilitres ${s.id}" type="number" step="10" value="${n.eau_ml ?? ''}" /></td>
+                      <td><input data-nut-field="glucides_g" aria-label="Glucides prevus segment en grammes ${s.id}" type="number" step="1" value="${n.glucides_g ?? ''}" /></td>
+                      <td>
+                        <input data-nut-field="sodium_mg" aria-label="Sodium prevu segment en milligrammes ${s.id}" type="number" step="10" value="${n.sodium_mg ?? ''}" />
+                        <input type="hidden" data-nut-field="target_water_ml_per_h" value="${n.target_water_ml_per_h ?? ''}" />
+                        <input type="hidden" data-nut-field="target_carbs_g_per_h" value="${n.target_carbs_g_per_h ?? ''}" />
+                        <input type="hidden" data-nut-field="target_sodium_mg_per_h" value="${n.target_sodium_mg_per_h ?? ''}" />
+                        <input type="hidden" data-nut-field="produits_recommandes" value="${esc(n.produits_recommandes || n.quantites_emporter || '')}" />
+                      </td>
+                      <td class="strategy-no-print"><button type="button" class="btn btn-secondary btn-sm" data-nut-save="${s.id}">Enregistrer</button></td>
+                    </tr>`;
+                  }).join('')}
+                </tbody>
+              </table></div>
+            </details>`;
+          })()}
           <p class="strategy-muted" id="nut-editor-msg" style="margin-top:8px">${esc(state.nutritionMsg || '')}</p>
           ${nutrition ? `
           <div style="margin-top:10px;font-size:13px;line-height:1.7">
             <div><strong>Référence globale (durée totale ${num(nutrition.hours,2)} h) :</strong></div>
-            <div>Eau : ${num(nutrition.water_ml,0)} ml (${num((nutrition.water_ml||0)/(nutrition.hours||1),0)} ml/h) · Glucides : ${num(nutrition.carbs_g,0)} g (${num((nutrition.carbs_g||0)/(nutrition.hours||1),0)} g/h) · Sodium (réf. Excel) : ${num(nutrition.sodium_g,2)} g (${num((nutrition.sodium_g||0)/(nutrition.hours||1),2)} g/h, unité classeur "gr")</div>
+            <div>Eau : ${num(nutrition.water_ml,0)} ml (${num((nutrition.water_ml||0)/(nutrition.hours||1),0)} ml/h) · Glucides : ${num(nutrition.carbs_g,0)} g (${num((nutrition.carbs_g||0)/(nutrition.hours||1),0)} g/h) · Sodium (réf.) : ${num(nutrition.sodium_g,2)} g (${num((nutrition.sodium_g||0)/(nutrition.hours||1),2)} g/h)</div>
           </div>` : ''}
         </div></div>
         ${analysisSectionHtml()}

@@ -655,17 +655,17 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
     const compRows = selected ? `
       <div style="overflow:auto;margin-top:10px"><table class="strategy-table">
-        <thead><tr><th>Indicateur</th><th>Pr?vu (${esc(scenarioLabel(planned?.scenario || state.selectedScenario))})</th><th>R?el (Garmin)</th><th>?cart</th></tr></thead>
+        <thead><tr><th>Indicateur</th><th>Prévu (${esc(scenarioLabel(planned?.scenario || state.selectedScenario))})</th><th>Réel (Garmin)</th><th>Écart</th></tr></thead>
         <tbody>
           <tr><td>Distance</td><td>${planned?.distance_km!=null ? Number(planned.distance_km).toFixed(2)+' km' : '-'}</td><td>${realDistKm!=null ? realDistKm.toFixed(2)+' km' : '-'}</td><td>${(realDistKm!=null && planned?.distance_km!=null) ? ((realDistKm-planned.distance_km)>=0?'+':'') + (realDistKm-planned.distance_km).toFixed(2)+' km' : '-'}</td></tr>
           <tr><td>D+</td><td>${planned?.dplus_m!=null ? Math.round(planned.dplus_m)+' m' : '-'}</td><td>${realDplus!=null ? Math.round(realDplus)+' m' : '-'}</td><td>${(realDplus!=null && planned?.dplus_m!=null) ? ((realDplus-planned.dplus_m)>=0?'+':'') + Math.round(realDplus-planned.dplus_m)+' m' : '-'}</td></tr>
           <tr><td>Temps total</td><td>${planned?.total_time_min!=null ? minToHhmm(planned.total_time_min) : '-'}</td><td>${realDurMin!=null ? minToHhmm(realDurMin) : '-'}</td><td>${(realDurMin!=null && planned?.total_time_min!=null) ? ((realDurMin-planned.total_time_min)>=0?'+':'') + Math.round(realDurMin-planned.total_time_min)+' min' : '-'}</td></tr>
-          <tr style="${stopRowStyle}"><td>Arr?ts ravito${stopNote}</td><td>${plannedStopMin!=null ? minToHhmm(plannedStopMin) : '-'}</td><td>${realStopMin!=null ? minToHhmm(realStopMin) : '-'}</td><td style="${stopDeltaStyle}">${stopDelta!=null ? ((stopDelta>=0?'+':'') + Math.round(stopDelta)+' min') : '-'}</td></tr>
+          <tr style="${stopRowStyle}"><td>Arrêts ravito${stopNote}</td><td>${plannedStopMin!=null ? minToHhmm(plannedStopMin) : '-'}</td><td>${realStopMin!=null ? minToHhmm(realStopMin) : '-'}</td><td style="${stopDeltaStyle}">${stopDelta!=null ? ((stopDelta>=0?'+':'') + Math.round(stopDelta)+' min') : '-'}</td></tr>
           <tr><td>Allure moyenne</td><td>${plannedPace!=null ? paceMinSec(plannedPace)+' min/km' : '-'}</td><td>${realPace!=null ? paceMinSec(realPace)+' min/km' : '-'}</td><td>${paceDelta!=null ? fmtPaceDelta(paceDelta) : '-'}</td></tr>
           <tr style="background:#f0fdf4;color:#166534"><td>Allure moyenne mouvement${stopNote}</td><td>${plannedPace!=null ? paceMinSec(plannedPace)+' min/km' : '-'}</td><td>${(realPace!=null && realDurMin!=null && realStopMin!=null && realDistKm>0) ? paceMinSec((realDurMin-realStopMin)/realDistKm)+' min/km' : '-'}</td><td>${(realPace!=null && realDurMin!=null && realStopMin!=null && realDistKm>0 && plannedPace!=null) ? fmtPaceDelta(((realDurMin-realStopMin)/realDistKm)-plannedPace) : '-'}</td></tr>
         </tbody>
       </table></div>
-    ` : '<p class="strategy-muted" style="margin-top:8px">S?lectionne une activit? Garmin pour voir la comparaison.</p>';
+    ` : '<p class="strategy-muted" style="margin-top:8px">Sélectionne une activité Garmin pour voir la comparaison.</p>';
 
     const currentCoeffs = (() => {
       const s = (state.strategies || []).find(x => x.scenario_type === (state.selectedScenario || 'equilibre')) || (state.strategies || [])[0] || null;
@@ -735,8 +735,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap">
           <div>
             <div class="sport-eyebrow">Analyse post-course</div>
-            <h3 style="margin:4px 0 0">Réel vs prévu</h3>
-            <div class="strategy-muted" style="margin-top:4px">Compare une activité Garmin réelle à la stratégie planifiée, puis ajuste les paramètres.</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary btn-sm" data-coach-open>Ouvrir le chat</button>
           </div>
         </div>
 
@@ -748,7 +749,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               ${options}
             </select>
           </label>
-          <div class="strategy-muted">Date course : ${esc(goalDate || '-')}${selected?.started_at ? ` · Activité sélectionnée : ${esc(fmtDateTime(selected.started_at))}` : ''}</div>
           ${aState.error ? `<div style="color:#b91c1c;font-size:13px">${esc(aState.error)}</div>` : ''}
         </div>
       </div></div>
@@ -853,8 +853,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 <h3 style="margin:4px 0 6px">${esc(rb.nom_course || 'Roadbook')}</h3>
                 <div class="strategy-muted">Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m ?? ((state.checkpoints||[]).reduce((a,c)=>a+Number(c.dminus_depuis_precedent||0),0) || null))}</div>
               </div>
-              <div class="strategy-no-print" style="text-align:right">
-                <div style="margin-top:6px"><span class="strategy-pill">Sélectionné: ${esc(scenarioLabel(state.selectedScenario))}</span></div>
+              <div class="strategy-no-print" style="text-align:right;display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap">
+                <span class="strategy-pill">Sélectionné: ${esc(scenarioLabel(state.selectedScenario))}</span>
+                <button type="button" class="btn btn-primary btn-sm" data-coach-open>Ouvrir le chat</button>
               </div>
             </div>
           </div>
@@ -1054,7 +1055,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           <div class="card-body" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
             <div>
               <div class="sport-eyebrow">Course</div>
-              <div class="strategy-muted" style="margin-top:4px">Course: ${esc(rb.nom || state.goal?.name || '-')} · Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m ?? ((state.checkpoints||[]).reduce((a,c)=>a+Number(c.dminus_depuis_precedent||0),0) || null))}</div>
+              <h3 style="margin:4px 0 4px">${esc(rb.nom || state.goal?.name || '-')}</h3>
+              <div class="strategy-muted">Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m ?? ((state.checkpoints||[]).reduce((a,c)=>a+Number(c.dminus_depuis_precedent||0),0) || null))}</div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               ${state.coach?.error ? `<span style="font-size:12px;color:#b91c1c">Erreur coach</span>` : ''}
@@ -1220,7 +1222,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                     <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#334155;user-select:none;list-style:revert">${title}</summary>
                     <div style="overflow:auto;margin-top:8px">
                     <table class="strategy-table" style="width:100%;min-width:760px">
-                      <thead><tr><th>Pente</th><th>Allure base (brut)</th><th>Apr?s x pm</th><th>Allure cible estim?e (course)</th><th>R?el mesur? GTA</th><th>Proposition d'ajustement</th><th>Action</th></tr></thead>
+                      <thead><tr><th>Pente</th><th>Allure base (brut)</th><th>Après multiplicateur allure</th><th>Allure cible estimée</th><th>Allure réelle (Garmin)</th><th>Proposition d'ajustement</th><th>Action</th></tr></thead>
                       <tbody>
                         ${rows.map(row => {
                           const bucket = row.key.replace('coeff_desc_','').replace('coeff_','');

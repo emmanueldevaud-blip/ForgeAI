@@ -1389,12 +1389,28 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           const descC = normCoeffs(coeffsDesc);
           if (upC) params.coeffs_min_per_km = upC;
           if (descC) params.coeffs_desc_min_per_km = descC;
-          // keep existing multipliers/fatigue/night etc as-is
-          await updateStrategy(roadbook.id, st.id, { parameters_json: params, allure_cible_min_per_km: Math.round(pace * 100) / 100 });
+          // Replay mode: measured paces already include fatigue/night/walk effects.
+          // Neutralize model factors to avoid double-counting and match real race.
+          params.pace_multiplier = 1;
+          params.fatigue_base_pct_per_hour = 0;
+          params.fatigue_dplus_pct_per_1000m = 0;
+          params.night_slowdown_pct = 0;
+          params.walk_grade_up_pct_threshold = 99;
+          params.stop_multiplier = 1;
+          await updateStrategy(roadbook.id, st.id, {
+            parameters_json: params,
+            allure_cible_min_per_km: Math.round(pace * 100) / 100,
+            pace_multiplier: 1,
+            fatigue_base_pct_per_hour: 0,
+            fatigue_dplus_pct_per_1000m: 0,
+            night_slowdown_pct: 0,
+            walk_grade_up_pct_threshold: 99,
+            stop_multiplier: 1,
+          });
         }
         const coeffMsg = (coeffs && coeffs.lt3 != null) ? ` | montée <3/3-6/6-10/10-15/>15%=${['lt3','b3_6','b6_10','b10_15','b15_plus'].map(k=>Number((coeffs[k]??0)).toFixed(2)).join('/')}` : '';
         const descMsg = (coeffsDesc && coeffsDesc.lt3 != null) ? ` | descente =${['lt3','b3_6','b6_10','b10_15','b15_plus'].map(k=>Number((coeffsDesc[k]??0)).toFixed(2)).join('/')}` : '';
-        state.analysis.applied = `Appliqué: base ${pace.toFixed(2)} min/km${coeffMsg}${descMsg} (min/km) sur Équilibré + Ambitieux.`;
+        state.analysis.applied = `Appliqué (mode replay réel, sans double coefficients): base ${pace.toFixed(2)} min/km${coeffMsg}${descMsg} (min/km) sur Équilibré + Ambitieux. Fatigue/nuit/marche/stop multiplier neutralisés pour coller au réalisé.`;
         await doRecalc('analyse post-course');
       } catch (e) {
         state.analysis.applied = '';

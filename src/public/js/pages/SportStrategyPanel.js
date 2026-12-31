@@ -841,10 +841,10 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
             <div class="buildings-tabs" role="tablist" aria-label="Sections de la fiche course" aria-orientation="horizontal" style="margin:0 0 14px 0;border-radius:10px 10px 0 0;">
         ${tabBtn('roadbook','Roadbook')}
-        ${tabBtn('strategie','Stratégie de course')}
-        ${tabBtn('nutrition','Stratégie nutritionnelle')}
-        ${isFutureCourse ? '' : tabBtn('analyse','Analyse')}
-        ${tabBtn('params','Paramètres')}
+          ${tabBtn('strategie','Stratégie de course')}
+          ${isFutureCourse ? '' : tabBtn('analyse','Analyse de course')}
+          ${tabBtn('nutrition','Stratégie nutritionnelle')}
+          ${tabBtn('params','Paramètres')}
       </div>
 
       <div class="strategy-print-root">

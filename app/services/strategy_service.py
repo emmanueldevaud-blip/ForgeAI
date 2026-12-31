@@ -735,7 +735,10 @@ class StrategyService:
                     "delta_min_vs_equilibre": compared["delta_min_vs_equilibre"].get(result["scenario"]),
                 }
                 st.computed_at = now
-                st.parameters_json = result.get("parameters")
+                existing_params = st.parameters_json if isinstance(st.parameters_json, dict) else {}
+                computed_params = result.get("parameters") if isinstance(result.get("parameters"), dict) else {}
+                # Preserve user-saved fields (nutrition, selections) while refreshing computed params.
+                st.parameters_json = {**existing_params, **computed_params}
                 st.duree_cible_min = result["total_time_min"]
                 st.temps_arret_total_min = int(round(result.get("total_stop_min") or 0))
 

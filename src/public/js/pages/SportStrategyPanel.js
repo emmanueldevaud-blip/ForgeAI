@@ -479,7 +479,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         <div>
           <div class="sport-eyebrow">Coach IA</div>
           <h3 style="margin:4px 0 0">Chat objectif & analyse</h3>
-          <p class="strategy-muted" style="margin:6px 0 0">Contexte compact : objectif/course/strat\u00e9gie${state.analysis?.segmentAnalysis ? ' + analyse post-course' : ''}. <span style="color:#64748b">(${esc(badge)})</span></p>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           ${error ? `<span style="font-size:12px;color:#b91c1c">Erreur coach</span>` : ''}

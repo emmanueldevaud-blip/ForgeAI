@@ -559,7 +559,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     const SLOPE_KEYS = ['lt3','b3_6','b6_10','b10_15','b15_plus'];
     const SLOPE_LABELS = {lt3:'< 3 %', b3_6:'3-6 %', b6_10:'6-10 %', b10_15:'10-15 %', b15_plus:'> 15 %'};
     const slopeBucket = (g) => (g < 3 ? 'lt3' : g < 6 ? 'b3_6' : g < 10 ? 'b6_10' : g < 15 ? 'b10_15' : 'b15_plus');
-    const slopeSuggestions = (() => {
+    const slopeAnalysis = (() => {
       const up = { lt3:[], b3_6:[], b6_10:[], b10_15:[], b15_plus:[] };
       const desc = { lt3:[], b3_6:[], b6_10:[], b10_15:[], b15_plus:[] };
       for (const r of segRows) {
@@ -567,22 +567,30 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         const dplus = Number(r.dplus_m || 0);
         const dminus = Number(r.dminus_m || 0);
         const pace = Number(r.real_moving_pace_min_per_km ?? r.real_pace_min_per_km);
+        const planned = Number(r.planned_pace_min_per_km);
         if (!Number.isFinite(dist) || dist <= 0.05 || !Number.isFinite(pace) || pace <= 0) continue;
         const gradeUp = (dplus / dist) * 100.0 / 1000.0; // same formula as strategy_engine
         const gradeDown = (dminus / dist) * 100.0 / 1000.0;
         const isDesc = gradeDown >= 3 && gradeDown > gradeUp;
         const grade = isDesc ? gradeDown : gradeUp;
         const key = slopeBucket(grade);
-        (isDesc ? desc : up)[key].push({ pace, dist });
+        (isDesc ? desc : up)[key].push({ pace, dist, planned: (Number.isFinite(planned) && planned > 0) ? planned : null });
       }
-      const avg = (arr) => arr.length ? (arr.reduce((s,x)=>s+x.pace*x.dist,0) / arr.reduce((s,x)=>s+x.dist,0)) : null;
-      const out = {
-        up: Object.fromEntries(SLOPE_KEYS.map(k => [k, avg(up[k])])),
-        desc: Object.fromEntries(SLOPE_KEYS.map(k => [k, avg(desc[k])])),
+      const avgPace = (arr) => arr.length ? (arr.reduce((s,x)=>s+x.pace*x.dist,0) / arr.reduce((s,x)=>s+x.dist,0)) : null;
+      const avgRatio = (arr) => {
+        const valid = arr.filter(x => Number.isFinite(x.planned) && x.planned > 0);
+        return valid.length ? (valid.reduce((s,x)=>s+(x.pace/x.planned)*x.dist,0) / valid.reduce((s,x)=>s+x.dist,0)) : null;
       };
-      const hasAny = [...Object.values(out.up), ...Object.values(out.desc)].some(v => v!=null);
+      const out = {
+        upReal: Object.fromEntries(SLOPE_KEYS.map(k => [k, avgPace(up[k])])),
+        descReal: Object.fromEntries(SLOPE_KEYS.map(k => [k, avgPace(desc[k])])),
+        upRatio: Object.fromEntries(SLOPE_KEYS.map(k => [k, avgRatio(up[k])])),
+        descRatio: Object.fromEntries(SLOPE_KEYS.map(k => [k, avgRatio(desc[k])])),
+      };
+      const hasAny = [...Object.values(out.upReal), ...Object.values(out.descReal)].some(v => v!=null);
       return hasAny ? out : null;
     })();
+    const slopeSuggestions = slopeAnalysis ? { up: slopeAnalysis.upReal, desc: slopeAnalysis.descReal } : null;
     const segTable = (selected && state.analysis.segmentLoading) ? '<p class="strategy-muted" style="margin-top:10px">Chargement analyse segment par segment…</p>'
       : (selected && state.analysis.segmentError) ? `<p style="margin-top:10px;color:#b91c1c;font-size:13px">${esc(state.analysis.segmentError)}</p>`
       : (selected && segRows.length && Number(state.analysis.segmentActivityId) === Number(selected.id)) ? `
@@ -681,29 +689,40 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         desc: Object.fromEntries(SLOPE_KEYS.map(k => [k, pick(d,k,defDesc[k])])),
       };
     })();
-    const suggestedCoeffs = slopeSuggestions ? {
-      up: Object.fromEntries(SLOPE_KEYS.map(k => [k, slopeSuggestions.up[k] != null ? Math.round(slopeSuggestions.up[k] * 100) / 100 : currentCoeffs.up[k]])),
-      desc: Object.fromEntries(SLOPE_KEYS.map(k => [k, slopeSuggestions.desc[k] != null ? Math.round(slopeSuggestions.desc[k] * 100) / 100 : currentCoeffs.desc[k]])),
+    const suggestedCoeffs = slopeAnalysis ? {
+      up: Object.fromEntries(SLOPE_KEYS.map(k => {
+        const ratio = slopeAnalysis.upRatio[k];
+        const cur = currentCoeffs.up[k];
+        return [k, (ratio != null && Number.isFinite(ratio) && ratio > 0) ? Math.round(cur * ratio * 100) / 100 : cur];
+      })),
+      desc: Object.fromEntries(SLOPE_KEYS.map(k => {
+        const ratio = slopeAnalysis.descRatio[k];
+        const cur = currentCoeffs.desc[k];
+        return [k, (ratio != null && Number.isFinite(ratio) && ratio > 0) ? Math.round(cur * ratio * 100) / 100 : cur];
+      })),
     } : null;
-    const slopeTable = (title, curObj, realObj, propObj) => `
+    const slopeTable = (title, curObj, realObj, propObj, ratioObj) => `
       <div style="margin-top:10px;overflow:auto"><div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">${title}</div>
-      <table class="strategy-table" style="max-width:820px">
-        <thead><tr><th>Pente</th><th>Allure prévue actuelle</th><th>Allure réelle mesurée (mouvement)</th><th>Proposition</th></tr></thead>
+      <table class="strategy-table" style="max-width:860px">
+        <thead><tr><th>Pente</th><th>Allure prévue actuelle</th><th>Allure réelle mesurée (mouvement)</th><th>Proposition (ajustée)</th></tr></thead>
         <tbody>
           ${SLOPE_KEYS.map((key) => {
             const label = SLOPE_LABELS[key];
             const cur = curObj[key];
             const real = realObj ? realObj[key] : null;
             const prop = propObj ? propObj[key] : cur;
+            const ratio = ratioObj ? ratioObj[key] : null;
             const realTxt = real!=null ? paceMinSec(real)+' min/km' : '<span class="strategy-muted">pas assez de données</span>';
-            return `<tr><td>${label}</td><td>${paceMinSec(cur)} /km</td><td>${realTxt}</td><td><strong>${paceMinSec(prop)} /km</strong>${real==null && propObj ? ' <span class="strategy-muted">(inchangé)</span>' : ''}</td></tr>`;
+            const ratioTxt = (ratio != null && Number.isFinite(ratio)) ? ` <span class="strategy-muted">(x${Number(ratio).toFixed(2)})</span>` : '';
+            const unchanged = !(ratio != null && Number.isFinite(ratio) && ratio > 0);
+            return `<tr><td>${label}</td><td>${paceMinSec(cur)} /km</td><td>${realTxt}</td><td><strong>${paceMinSec(prop)} /km</strong>${ratioTxt}${unchanged && propObj ? ' <span class="strategy-muted">(inchangé)</span>' : ''}</td></tr>`;
           }).join('')}
         </tbody>
       </table></div>`;
-    const slopeRows = slopeTable('Montée (D+%)', currentCoeffs.up, slopeSuggestions?.up || null, suggestedCoeffs?.up || null)
-      + slopeTable('Descente (D-% dominant)', currentCoeffs.desc, slopeSuggestions?.desc || null, suggestedCoeffs?.desc || null)
+    const slopeRows = slopeTable('Montée (D+%)', currentCoeffs.up, slopeSuggestions?.up || null, suggestedCoeffs?.up || null, slopeAnalysis?.upRatio || null)
+      + slopeTable('Descente (D-% dominant)', currentCoeffs.desc, slopeSuggestions?.desc || null, suggestedCoeffs?.desc || null, slopeAnalysis?.descRatio || null)
       + `<p class="strategy-muted" style="margin-top:6px">${slopeSuggestions
-        ? 'Proposition calculée sur l\'allure de mouvement (hors arrêts estimés GPS), par pente (D+%/D-%), pondérée par distance. 5 seaux : <3 / 3-6 / 6-10 / 10-15 / >15%. Montée/descente déterminée comme dans le moteur (descente si D-% >= 3% et D-% > D+%). Les pentes sans données réelles conservent la valeur actuelle.'
+        ? 'Proposition calculée par ratio (allure réelle mouvement / allure prévue sur ces segments), pondérée par distance. Cela évite de mélanger la fatigue/heure de course dans les coeffs de pente. 5 seaux : <3 / 3-6 / 6-10 / 10-15 / >15%. Montée/descente déterminée comme dans le moteur (descente si D-% >= 3% et D-% > D+%). Les pentes sans données réelles conservent la valeur actuelle.'
         : 'Analyse segment par segment indisponible : les 5 allures montée/descente ne peuvent pas être mesurées sans trackpoints GPS horodatés (proposition = allure de base globale uniquement).'}</p>`;
 
     const suggestionBlock = (selected && suggestedBasePace != null) ? `

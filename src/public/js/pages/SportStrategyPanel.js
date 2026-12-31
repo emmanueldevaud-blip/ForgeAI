@@ -1398,7 +1398,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         await doRecalc('analyse post-course (pass 1)');
 
         // Pass 2: calibrate so Equilibre matches real duration; Ambitieux = same profile, 10% faster.
-        const realSec = state.analysis?.segmentAnalysis?.real_activity?.duration_seconds;
+        const realActivity = state.analysis?.segmentAnalysis?.activity || state.analysis?.segmentAnalysis?.real_activity || null;
+        const realSec = realActivity?.duration_seconds;
         const realMin = (realSec && Number.isFinite(Number(realSec)) && Number(realSec) > 0)
           ? (Number(realSec) / 60)
           : (state.analysis?.comparison?.actual_duration_min != null ? Number(state.analysis.comparison.actual_duration_min) : null);

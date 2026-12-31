@@ -1411,12 +1411,15 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           calibRatio = realMin / projMin;
           calibRatio = Math.max(0.5, Math.min(1.5, calibRatio));
         }
+        const eqTarget = targets.find(s => s.scenario_type === 'equilibre') || targets[0] || null;
+        const eqPmBase = Number(eqTarget?.pace_multiplier ?? eqTarget?.parameters_json?.pace_multiplier ?? 1) || 1;
+        const calibratedEqPm = Math.round(eqPmBase * calibRatio * 1000) / 1000;
         for (const st of targets) {
           const params = { ...(st.parameters_json || {}) };
           const isAmbitieux = st.scenario_type === 'ambitieux';
-          const pmBase = Number(st.pace_multiplier ?? params.pace_multiplier ?? 1) || 1;
-          // Equilibre calibrated to real duration; Ambitieux = same profile/factors, 10% faster via pace_multiplier.
-          const newPm = Math.round(pmBase * calibRatio * (isAmbitieux ? 0.9 : 1.0) * 1000) / 1000;
+          // Equilibre calibrated to real duration; Ambitieux = same calibration, 10% faster.
+          // Use equilibré base for both to avoid compounding on repeated applies.
+          const newPm = Math.round(calibratedEqPm * (isAmbitieux ? 0.9 : 1.0) * 1000) / 1000;
           params.pace_multiplier = newPm;
           params.allure_base_min_per_km = basePace;
           if (upC) params.coeffs_min_per_km = upC;

@@ -2048,23 +2048,27 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     });
 
     root.querySelectorAll('[data-param-apply]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const scenario = btn.getAttribute('data-param-apply');
         const key = btn.getAttribute('data-param-key');
         const value = Number(btn.getAttribute('data-param-value'));
         if (!scenario || !key || !Number.isFinite(value)) return;
-        const input = root.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
-        if (!input) return;
-        if (input.getAttribute('data-pace-input') === '1') input.value = fmtPaceInput(value);
-        else input.value = String(value);
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-        // Persist as default for future objectives (athlete-level)
+        // Save as athlete default for future objectives (do NOT overwrite current scenario brut value)
         try {
           const isDesc = key.startsWith('coeff_desc_');
           const bucket = key.replace('coeff_desc_','').replace('coeff_','');
           const payload = isDesc ? { coeffs_desc_min_per_km: { [bucket]: value } } : { coeffs_min_per_km: { [bucket]: value } };
-          updateAthletePaceDefaults(payload).catch(() => {});
-        } catch (_) {}
+          const prev = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = '...';
+          await updateAthletePaceDefaults(payload);
+          btn.textContent = 'Défaut OK';
+          setTimeout(() => { btn.textContent = prev; btn.disabled = false; }, 1200);
+        } catch (e) {
+          btn.textContent = 'Erreur';
+          btn.disabled = false;
+          setTimeout(() => { btn.textContent = 'Ajuster'; }, 1500);
+        }
       });
     });
     // Night hours calculation from date + lat/lon

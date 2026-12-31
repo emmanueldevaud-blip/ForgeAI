@@ -1056,7 +1056,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           <div class="card-body" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
             <div>
               <div class="sport-eyebrow">Course</div>
-              <h3 style="margin:4px 0 4px">${esc(rb.nom || state.goal?.name || '-')}</h3>
+              <h3 style="margin:4px 0 4px">${esc(rb.nom_course || rb.nom || state.goal?.name || '-')}</h3>
               <div class="strategy-muted">Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m ?? ((state.checkpoints||[]).reduce((a,c)=>a+Number(c.dminus_depuis_precedent||0),0) || null))}</div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">

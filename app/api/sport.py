@@ -251,6 +251,39 @@ async def sport_month_analysis(service: SportService = Depends(get_sport_service
     return await service.analyze_month()
 
 
+@router.put("/athlete/pace-defaults")
+async def update_athlete_pace_defaults(
+    payload: dict,
+    service: StrategyService = Depends(get_strategy_service),
+):
+    athlete = service.athlete
+    meta = dict(athlete.metadata_json or {})
+    allowed = {"lt3", "b3_6", "b6_10", "b10_15", "b15_plus"}
+    def _clean(raw):
+        if not isinstance(raw, dict):
+            return None
+        out = {}
+        for k, v in raw.items():
+            if str(k) in allowed and v is not None:
+                try:
+                    fv = float(v)
+                except Exception:
+                    continue
+                if fv > 0:
+                    out[str(k)] = fv
+        return out or None
+    up = _clean(payload.get("coeffs_min_per_km"))
+    down = _clean(payload.get("coeffs_desc_min_per_km"))
+    if up:
+        meta["default_slope_coeffs_up"] = up
+    if down:
+        meta["default_slope_coeffs_desc"] = down
+    athlete.metadata_json = meta
+    await service.db.flush()
+    await service.db.commit()
+    return {"ok": True, "default_slope_coeffs_up": meta.get("default_slope_coeffs_up"), "default_slope_coeffs_desc": meta.get("default_slope_coeffs_desc")}
+
+
 @router.get("/athlete/profile", response_model=SportAthleteProfileResponse)
 async def sport_athlete_profile(service: SportService = Depends(get_sport_service)):
     return await service.athlete_profile()

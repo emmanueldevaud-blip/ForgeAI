@@ -13,6 +13,7 @@ import {
   listStrategies,
   selectStrategy,
   updateStrategy,
+  updateAthletePaceDefaults,
   updateRoadbook,
   listNutritionProducts,
   createNutritionProduct,
@@ -773,12 +774,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         <h3 style="margin:4px 0 8px">Comparaison segment par segment</h3>
         ${selected ? segTable : '<p class="strategy-muted" style="margin-top:8px">Sélectionne une activité Garmin pour voir le détail par segment.</p>'}
       </div></div>
-
-      <div class="card" data-course-section="analyse" style="margin-bottom:16px"><div class="card-body">
-        <div class="sport-eyebrow">Ajustement</div>
-        <h3 style="margin:4px 0 8px">Proposition de recalage des allures</h3>
-        ${suggestionBlock}
-      </div></div>`;  }
+`;  }
 
   function render() {
     if (!root) return;
@@ -1042,7 +1038,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           <div class="card-body">
             <div class="sport-eyebrow">Paramètres</div>
             <h3 style="margin:4px 0 0">Paramètres de stratégie</h3>
-            <div class="strategy-muted" style="margin-top:4px">Ajuste les facteurs et les allures de base par scénario. La cible estimée montre l’effet des facteurs sur l’allure.</div>
             ${(() => {
               const DEFAULT_COEFFS = { lt3: 6.75, b3_6: 7.5, b6_10: 9.5, b10_15: 12.0, b15_plus: 15.0 };
               const DEFAULT_COEFFS_DESC = { lt3: 5.5, b3_6: 6.0, b6_10: 7.0, b10_15: 9.0, b15_plus: 11.0 };
@@ -1157,6 +1152,26 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 if (!acc.length) return null;
                 return acc.reduce((s,x)=>s+x.pace*x.dist,0) / acc.reduce((s,x)=>s+x.dist,0);
               };
+              const proposalRatio = (direction, bucket) => {
+                const rows = (state.analysis?.segmentAnalysis?.segments || []);
+                let wNum = 0, wDen = 0;
+                for (const r of rows) {
+                  const dist = Number(r.distance_km || 0);
+                  const dplus = Number(r.dplus_m || 0);
+                  const dminus = Number(r.dminus_m || 0);
+                  const pace = Number(r.real_moving_pace_min_per_km ?? r.real_pace_min_per_km);
+                  const planned = Number(r.planned_pace_min_per_km);
+                  if (!Number.isFinite(dist) || dist <= 0.05 || !Number.isFinite(pace) || pace <= 0 || !Number.isFinite(planned) || planned <= 0) continue;
+                  const gradeUp = (dplus / dist) * 100.0 / 1000.0;
+                  const gradeDown = (dminus / dist) * 100.0 / 1000.0;
+                  const isDesc = gradeDown >= 3 && gradeDown > gradeUp;
+                  const dir = isDesc ? 'desc' : 'up';
+                  const grade = isDesc ? gradeDown : gradeUp;
+                  const key = grade < 3 ? 'lt3' : grade < 6 ? 'b3_6' : grade < 10 ? 'b6_10' : grade < 15 ? 'b10_15' : 'b15_plus';
+                  if (dir === direction && key === bucket) { wNum += (pace / planned) * dist; wDen += dist; }
+                }
+                return wDen > 0 ? (wNum / wDen) : null;
+              };
 
               const activeScenario = (state.selectedScenario === 'ambitieux') ? 'ambitieux' : 'equilibre';
               const tabs = `
@@ -1176,8 +1191,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 const slopeTable = (title, rows, coeffsObj, direction, scopePrefix) => `
                   <div style="margin-top:10px;overflow:auto">
                     <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">${title}</div>
-                    <table class="strategy-table" style="width:100%;min-width:620px">
-                      <thead><tr><th>Pente</th><th>Allure base (brut)</th><th>Après x pm</th><th>Allure cible estimée (course)</th><th>Réel mesuré GTA</th></tr></thead>
+                    <table class="strategy-table" style="width:100%;min-width:760px">
+                      <thead><tr><th>Pente</th><th>Allure base (brut)</th><th>Apr?s x pm</th><th>Allure cible estim?e (course)</th><th>R?el mesur? GTA</th><th>Proposition d'ajustement</th><th>Action</th></tr></thead>
                       <tbody>
                         ${rows.map(row => {
                           const bucket = row.key.replace('coeff_desc_','').replace('coeff_','');
@@ -1185,6 +1200,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                           const afterPm = base * pm;
                           const est = estPace(name, direction, bucket);
                           const real = realBucketPace(direction, bucket);
+                          const ratio = proposalRatio(direction, bucket);
+                          const proposal = (ratio != null && Number.isFinite(ratio) && ratio > 0) ? Math.round(base * ratio * 100) / 100 : null;
                           return `<tr>
                             <td>${esc(row.label)}</td>
                             <td>
@@ -1197,6 +1214,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                             <td>${paceMinSec(afterPm)} /km</td>
                             <td>${est!=null ? `<strong>${paceMinSec(est)} /km</strong>` : '<span class="strategy-muted">-</span>'}</td>
                             <td>${real!=null ? paceMinSec(real)+' /km' : '<span class="strategy-muted">-</span>'}</td>
+                            <td>${proposal!=null ? `${paceMinSec(proposal)} /km <span class="strategy-muted">(x${Number(ratio).toFixed(2)})</span>` : '<span class="strategy-muted">-</span>'}</td>
+                            <td>${proposal!=null ? `<button type="button" class="btn btn-secondary btn-sm" data-param-apply="${esc(name)}" data-param-key="${esc(row.key)}" data-param-value="${esc(String(proposal))}">Ajuster</button>` : '<span class="strategy-muted">-</span>'}</td>
                           </tr>`;
                         }).join('')}
                       </tbody>
@@ -1204,22 +1223,16 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   </div>`;
                 return `
                   <div data-param-card="${esc(name)}" style="margin-top:10px">
-                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-bottom:8px">
-                      <div>
-                        <div style="font-weight:700;color:inherit">Facteurs — ${esc(scenarioLabel)}</div>
-                        <div class="strategy-muted" style="margin-top:4px">Résumé : ${esc(factorsSummary)}</div>
+                    <details style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;background:#fafafa">
+                      <summary style="cursor:pointer;font-weight:700;color:inherit;user-select:none;list-style:revert">Facteurs ? ${esc(scenarioLabel)} <span class="strategy-muted" style="font-weight:400;font-size:12px">(${esc(factorsSummary)})</span></summary>
+                      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 18px">
+                        ${stratRows.map(row => field(name, row, (row.kind === 'int') ? (p[row.key] == null ? '' : parseInt(p[row.key],10)) : p[row.key])).join('')}
                       </div>
-                      <button type="button" class="btn btn-secondary btn-sm" data-param-reset="${esc(name)}">Réinitialiser défauts</button>
-                    </div>
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 18px">
-                      ${stratRows.map(row => field(name, row, (row.kind === 'int') ? (p[row.key] == null ? '' : parseInt(p[row.key],10)) : p[row.key])).join('')}
-                    </div>
-                    <div style="margin-top:14px;border-top:1px solid #e2e8f0;padding-top:12px">
-                      <div style="font-weight:700;color:inherit">Allures par pente — ${esc(scenarioLabel)}</div>
-                      <div class="strategy-muted" style="margin-top:4px">Chaîne : <strong>allure base (brut)</strong> → facteurs du scénario → <strong>allure cible estimée</strong>. Compare avec le réel mesuré GTA.</div>
-                      ${slopeTable('Montées (D+%)', coeffRows, coeffs, 'up', 'up')}
+                    </details>
+                    <div style="margin-top:14px">
+                      <div style="font-weight:700;color:inherit;margin-bottom:4px">Allures par pente ? ${esc(scenarioLabel)}</div>
+                      ${slopeTable('Mont?es (D+%)', coeffRows, coeffs, 'up', 'up')}
                       ${slopeTable('Descentes (D-% dominant)', coeffDescRows, coeffsDesc, 'desc', 'desc')}
-                      <p class="strategy-muted" style="margin-top:8px">* “Allure cible estimée” = allure moyenne du modèle sur les segments de ce seau (inclut pm, fatigue, nuit, marche). “Réel mesuré GTA” = allure mouvement moyenne mesurée.</p>
                     </div>
                   </div>`;
               };
@@ -1232,13 +1245,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 { key:'target_sodium_mg_per_h', label:'Sodium visé (mg/h)', step:50, min:0, max:3000 },
               ];
               const nutritionCard = `
-                <div class="card" style="border:1px solid #e2e8f0;box-shadow:none;margin-bottom:12px">
-                  <div class="card-body">
-                    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
-                      <div>
-                        <div style="font-weight:700;color:inherit">Nutrition (cibles par heure)</div>
-                      </div>
-                    </div>
+                <div style="margin-bottom:12px">
+
                     <div data-param-card="__common_nutrition__">
                       ${nutritionRows.map(row => {
                         const defaults = { target_water_ml_per_h: 500, target_carbs_g_per_h: 60, target_sodium_mg_per_h: 1600 };
@@ -1301,8 +1309,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                         </div>
                       </div>
                     </div>
-                  </div>
-                </div>`;
+                  </div>`;
 
               return `
                 ${tabs}
@@ -1310,12 +1317,16 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px">
                   <span class="strategy-muted" id="params-editor-msg">${esc(state.paramsMsg || '')}</span>
                 </div>
-                <div style="margin-top:14px;border-top:1px solid #e2e8f0;padding-top:14px">
-                  ${nutritionCard}
-                </div>`;
+              </div>
+            </div>
+            <div class="card" data-course-section="params" style="margin-bottom:16px">
+              <div class="card-body">
+                <div class="sport-eyebrow">Nutrition</div>
+                <h3 style="margin:4px 0 8px">Cibles &amp; aliments</h3>
+                ${nutritionCard}
+              </div>
+            </div>`;
             })()}
-          </div>
-        </div>
       </div>
     `;
     const sectionGroups = new Map();
@@ -2001,6 +2012,27 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         if (name !== 'equilibre' && name !== 'ambitieux') return;
         state.selectedScenario = name;
         render();
+      });
+    });
+
+    root.querySelectorAll('[data-param-apply]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const scenario = btn.getAttribute('data-param-apply');
+        const key = btn.getAttribute('data-param-key');
+        const value = Number(btn.getAttribute('data-param-value'));
+        if (!scenario || !key || !Number.isFinite(value)) return;
+        const input = root.querySelector(`[data-param-input="${scenario}"][data-param-key="${key}"]`);
+        if (!input) return;
+        if (input.getAttribute('data-pace-input') === '1') input.value = fmtPaceInput(value);
+        else input.value = String(value);
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        // Persist as default for future objectives (athlete-level)
+        try {
+          const isDesc = key.startsWith('coeff_desc_');
+          const bucket = key.replace('coeff_desc_','').replace('coeff_','');
+          const payload = isDesc ? { coeffs_desc_min_per_km: { [bucket]: value } } : { coeffs_min_per_km: { [bucket]: value } };
+          updateAthletePaceDefaults(payload).catch(() => {});
+        } catch (_) {}
       });
     });
     // Night hours calculation from date + lat/lon

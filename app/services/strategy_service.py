@@ -173,14 +173,37 @@ class StrategyService:
         existing = await self.load_strategies(roadbook.id)
         by_type = {s.scenario_type: s for s in existing}
         created = []
+        athlete_defaults = (self.athlete.metadata_json or {}) if isinstance(getattr(self.athlete, 'metadata_json', None), dict) else {}
+        default_up = athlete_defaults.get('default_slope_coeffs_up') if isinstance(athlete_defaults.get('default_slope_coeffs_up'), dict) else None
+        default_down = athlete_defaults.get('default_slope_coeffs_desc') if isinstance(athlete_defaults.get('default_slope_coeffs_desc'), dict) else None
         for name in SCENARIO_ORDER:
             if name in by_type:
                 continue
             params = get_default_scenario(name)  # type: ignore[arg-type]
+            parameters_json = {
+                "name": params.name,
+                "pace_multiplier": params.pace_multiplier,
+                "fatigue_enabled": params.fatigue_enabled,
+                "fatigue_base_pct_per_hour": params.fatigue_base_pct_per_hour,
+                "fatigue_dplus_pct_per_1000m": params.fatigue_dplus_pct_per_1000m,
+                "night_enabled": params.night_enabled,
+                "night_slowdown_pct": params.night_slowdown_pct,
+                "night_start_hour": params.night_start_hour,
+                "night_end_hour": params.night_end_hour,
+                "walk_enabled": params.walk_enabled,
+                "walk_grade_up_pct_threshold": params.walk_grade_up_pct_threshold,
+                "walk_speed_kmh": params.walk_speed_kmh,
+                "stop_min_per_aid_station": params.stop_min_per_aid_station,
+                "stop_multiplier": params.stop_multiplier,
+            }
+            if default_up:
+                parameters_json["coeffs_min_per_km"] = {str(k): float(v) for k, v in default_up.items() if v is not None and str(k) in ("lt3","b3_6","b6_10","b10_15","b15_plus")}
+            if default_down:
+                parameters_json["coeffs_desc_min_per_km"] = {str(k): float(v) for k, v in default_down.items() if v is not None and str(k) in ("lt3","b3_6","b6_10","b10_15","b15_plus")}
             strat = RaceStrategy(
                 roadbook_id=roadbook.id,
                 nom=name,
-                description=f"Scénario {name}",
+                description=f"Scenario {name}",
                 scenario_type=name,
                 is_selected=(name == "equilibre" and not any(s.is_selected for s in existing)),
                 actif=True,
@@ -191,22 +214,7 @@ class StrategyService:
                 walk_grade_up_pct_threshold=params.walk_grade_up_pct_threshold,
                 walk_speed_kmh=params.walk_speed_kmh,
                 stop_multiplier=params.stop_multiplier,
-                parameters_json={
-                    "name": params.name,
-                    "pace_multiplier": params.pace_multiplier,
-                    "fatigue_enabled": params.fatigue_enabled,
-                    "fatigue_base_pct_per_hour": params.fatigue_base_pct_per_hour,
-                    "fatigue_dplus_pct_per_1000m": params.fatigue_dplus_pct_per_1000m,
-                    "night_enabled": params.night_enabled,
-                    "night_slowdown_pct": params.night_slowdown_pct,
-                    "night_start_hour": params.night_start_hour,
-                    "night_end_hour": params.night_end_hour,
-                    "walk_enabled": params.walk_enabled,
-                    "walk_grade_up_pct_threshold": params.walk_grade_up_pct_threshold,
-                    "walk_speed_kmh": params.walk_speed_kmh,
-                    "stop_min_per_aid_station": params.stop_min_per_aid_station,
-                    "stop_multiplier": params.stop_multiplier,
-                },
+                parameters_json=parameters_json,
             )
             self.db.add(strat)
             created.append(strat)

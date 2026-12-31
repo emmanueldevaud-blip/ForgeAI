@@ -486,8 +486,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         </div>
       </div></div>
       ${open ? `
-      <div data-coach-overlay style="position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.38);display:flex;justify-content:flex-end;align-items:stretch;padding:0">
-        <div data-coach-drawer role="dialog" aria-modal="true" aria-label="Chat coach IA" style="width:min(560px,100vw);max-width:100vw;height:100%;background:#fff;box-shadow:-8px 0 32px rgba(0,0,0,.18);display:flex;flex-direction:column">
+      <div data-coach-overlay style="position:fixed;inset:0;z-index:10050;background:transparent;display:flex;justify-content:flex-end;align-items:stretch;padding:0;pointer-events:none">
+        <div data-coach-drawer role="dialog" aria-modal="false" aria-label="Chat coach IA" style="width:min(560px,calc(100vw - 24px));max-width:100vw;height:100%;background:#fff;box-shadow:-8px 0 32px rgba(0,0,0,.18);display:flex;flex-direction:column;pointer-events:auto;border-left:1px solid #e2e8f0">
           <div style="padding:14px 16px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
             <div>
               <div class="sport-eyebrow">Coach IA</div>
@@ -1409,6 +1409,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       state.busy = true;
       if (autoMsg()) autoMsg().textContent = 'Recalcul automatique\u2026';
       try {
+        if (state._flushParamsSave) await state._flushParamsSave();
         state.comparison = await recalculateRoadbook(roadbook.id, { persist: true });
         state.selectedScenario = state.comparison?.selected_scenario || state.selectedScenario;
         state.segmentMsg = 'Recalcul automatique termin\u00e9.';
@@ -1901,7 +1902,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     };
 
     // Auto-save params (no button). Save on change, debounced.
+    // Auto-save params (no button). Save on change, debounced.
     let paramsTimer = null;
+    let paramsSavePromise = null;
     const saveParams = async () => {
       const msg = paramsMsg();
       if (msg) msg.textContent = 'Enregistrement…';
@@ -1969,18 +1972,43 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               ...commonNutrition,
             },
           };
-          await updateStrategy(roadbook.id, strat.id, payload);
+          const saved = await updateStrategy(roadbook.id, strat.id, payload);
+          if (saved && saved.id) {
+            state.strategies = (state.strategies || []).map(st => st.id === saved.id ? { ...st, ...saved } : st);
+          }
         }
+        state._paramsSaveOk = true;
         if (msg) msg.textContent = 'Paramètres enregistrés. (Recalcule pour mettre à jour les projections)';
         // Auto-recalc désactivé ici: le re-render détruisait les champs en cours d'édition.
       } catch (e) {
+        state._paramsSaveOk = false;
         if (msg) msg.textContent = `Erreur paramètres: ${e?.data?.detail || e?.message || 'inconnue'}`;
       }
     };
     const scheduleParamsSave = (delay = 700) => {
       if (paramsTimer) clearTimeout(paramsTimer);
-      paramsTimer = setTimeout(() => { paramsTimer = null; saveParams(); }, delay);
+      paramsTimer = setTimeout(() => {
+        paramsTimer = null;
+        const p = saveParams().catch(() => {});
+        paramsSavePromise = p;
+        p.finally(() => { if (paramsSavePromise === p) paramsSavePromise = null; });
+      }, delay);
     };
+    const flushParamsSave = async () => {
+      if (paramsTimer) {
+        clearTimeout(paramsTimer);
+        paramsTimer = null;
+        const p = saveParams().catch(() => {});
+        paramsSavePromise = p;
+        try { await p; } finally { if (paramsSavePromise === p) paramsSavePromise = null; }
+        return;
+      }
+      if (paramsSavePromise) {
+        try { await paramsSavePromise; } catch (_) {}
+      }
+    };
+
+    state._flushParamsSave = flushParamsSave;
     root.querySelectorAll('[data-param-input]').forEach((input) => {
       const isPace = input.getAttribute('data-pace-input') === '1';
       input.addEventListener('change', () => scheduleParamsSave(0));

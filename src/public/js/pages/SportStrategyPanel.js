@@ -479,7 +479,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       <div class="card" data-coach-card style="margin-bottom:16px"><div class="card-body" style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
         <div>
           <div class="sport-eyebrow">Coach IA</div>
-          <h3 style="margin:4px 0 0">Chat objectif & analyse</h3>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           ${error ? `<span style="font-size:12px;color:#b91c1c">Erreur coach</span>` : ''}
@@ -596,11 +595,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       : (selected && state.analysis.segmentError) ? `<p style="margin-top:10px;color:#b91c1c;font-size:13px">${esc(state.analysis.segmentError)}</p>`
       : (selected && segRows.length && Number(state.analysis.segmentActivityId) === Number(selected.id)) ? `
         <div style="margin-top:4px">
-          ${segA?.message ? `<p class="strategy-muted" style="margin:6px 0 0">${esc(segA.message)}</p>` : `<p class="strategy-muted" style="margin:6px 0 0">Basé sur les points GPS horodatés de l'activité (distance cumulée).</p>`}
-          <div style="overflow:auto;margin-top:8px"><table class="strategy-table">
-            <thead>
-              <tr>
-                <th rowspan="2">Segment</th><th rowspan="2">Km cum.</th><th rowspan="2">D+ / D-</th><th rowspan="2">Pente</th>
+          ${segA?.message ? `<p class="strategy-muted" style="margin:6px 0 0">${esc(segA.message)}</p>` : ''} / D-</th><th rowspan="2">Pente</th>
                 <th colspan="4" style="text-align:center;border-left:2px solid #cbd5e1">Prévus</th>
                 <th colspan="4" style="text-align:center;border-left:2px solid #cbd5e1">Réel</th>
                 <th colspan="4" style="text-align:center;border-left:2px solid #cbd5e1">Écarts</th>
@@ -665,17 +660,17 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
     const compRows = selected ? `
       <div style="overflow:auto;margin-top:10px"><table class="strategy-table">
-        <thead><tr><th>Indicateur</th><th>Réel (Garmin)</th><th>Prévu (${esc(scenarioLabel(planned?.scenario || state.selectedScenario))})</th><th>Écart</th></tr></thead>
+        <thead><tr><th>Indicateur</th><th>Pr?vu (${esc(scenarioLabel(planned?.scenario || state.selectedScenario))})</th><th>R?el (Garmin)</th><th>?cart</th></tr></thead>
         <tbody>
-          <tr><td>Distance</td><td>${realDistKm!=null ? realDistKm.toFixed(2)+' km' : '-'}</td><td>${planned?.distance_km!=null ? Number(planned.distance_km).toFixed(2)+' km' : '-'}</td><td>${(realDistKm!=null && planned?.distance_km!=null) ? ((realDistKm-planned.distance_km)>=0?'+':'') + (realDistKm-planned.distance_km).toFixed(2)+' km' : '-'}</td></tr>
-          <tr><td>D+</td><td>${realDplus!=null ? Math.round(realDplus)+' m' : '-'}</td><td>${planned?.dplus_m!=null ? Math.round(planned.dplus_m)+' m' : '-'}</td><td>${(realDplus!=null && planned?.dplus_m!=null) ? ((realDplus-planned.dplus_m)>=0?'+':'') + Math.round(realDplus-planned.dplus_m)+' m' : '-'}</td></tr>
-          <tr><td>Temps total</td><td>${realDurMin!=null ? minToHhmm(realDurMin) : '-'}</td><td>${planned?.total_time_min!=null ? minToHhmm(planned.total_time_min) : '-'}</td><td>${(realDurMin!=null && planned?.total_time_min!=null) ? ((realDurMin-planned.total_time_min)>=0?'+':'') + Math.round(realDurMin-planned.total_time_min)+' min' : '-'}</td></tr>
-          <tr style="${stopRowStyle}"><td>Arrêts ravito${stopNote}</td><td>${realStopMin!=null ? minToHhmm(realStopMin) : '-'}</td><td>${plannedStopMin!=null ? minToHhmm(plannedStopMin) : '-'}</td><td style="${stopDeltaStyle}">${stopDelta!=null ? ((stopDelta>=0?'+':'') + Math.round(stopDelta)+' min') : '-'}</td></tr>
-          <tr><td>Allure moyenne</td><td>${realPace!=null ? paceMinSec(realPace)+' min/km' : '-'}</td><td>${plannedPace!=null ? paceMinSec(plannedPace)+' min/km' : '-'}</td><td>${paceDelta!=null ? fmtPaceDelta(paceDelta) : '-'}</td></tr>
-          <tr style="background:#f0fdf4;color:#166534"><td>Allure moyenne mouvement${stopNote}</td><td>${(realPace!=null && realDurMin!=null && realStopMin!=null && realDistKm>0) ? paceMinSec((realDurMin-realStopMin)/realDistKm)+' min/km' : '-'}</td><td>${plannedPace!=null ? paceMinSec(plannedPace)+' min/km' : '-'}</td><td>${(realPace!=null && realDurMin!=null && realStopMin!=null && realDistKm>0 && plannedPace!=null) ? fmtPaceDelta(((realDurMin-realStopMin)/realDistKm)-plannedPace) : '-'}</td></tr>
+          <tr><td>Distance</td><td>${planned?.distance_km!=null ? Number(planned.distance_km).toFixed(2)+' km' : '-'}</td><td>${realDistKm!=null ? realDistKm.toFixed(2)+' km' : '-'}</td><td>${(realDistKm!=null && planned?.distance_km!=null) ? ((realDistKm-planned.distance_km)>=0?'+':'') + (realDistKm-planned.distance_km).toFixed(2)+' km' : '-'}</td></tr>
+          <tr><td>D+</td><td>${planned?.dplus_m!=null ? Math.round(planned.dplus_m)+' m' : '-'}</td><td>${realDplus!=null ? Math.round(realDplus)+' m' : '-'}</td><td>${(realDplus!=null && planned?.dplus_m!=null) ? ((realDplus-planned.dplus_m)>=0?'+':'') + Math.round(realDplus-planned.dplus_m)+' m' : '-'}</td></tr>
+          <tr><td>Temps total</td><td>${planned?.total_time_min!=null ? minToHhmm(planned.total_time_min) : '-'}</td><td>${realDurMin!=null ? minToHhmm(realDurMin) : '-'}</td><td>${(realDurMin!=null && planned?.total_time_min!=null) ? ((realDurMin-planned.total_time_min)>=0?'+':'') + Math.round(realDurMin-planned.total_time_min)+' min' : '-'}</td></tr>
+          <tr style="${stopRowStyle}"><td>Arr?ts ravito${stopNote}</td><td>${plannedStopMin!=null ? minToHhmm(plannedStopMin) : '-'}</td><td>${realStopMin!=null ? minToHhmm(realStopMin) : '-'}</td><td style="${stopDeltaStyle}">${stopDelta!=null ? ((stopDelta>=0?'+':'') + Math.round(stopDelta)+' min') : '-'}</td></tr>
+          <tr><td>Allure moyenne</td><td>${plannedPace!=null ? paceMinSec(plannedPace)+' min/km' : '-'}</td><td>${realPace!=null ? paceMinSec(realPace)+' min/km' : '-'}</td><td>${paceDelta!=null ? fmtPaceDelta(paceDelta) : '-'}</td></tr>
+          <tr style="background:#f0fdf4;color:#166534"><td>Allure moyenne mouvement${stopNote}</td><td>${plannedPace!=null ? paceMinSec(plannedPace)+' min/km' : '-'}</td><td>${(realPace!=null && realDurMin!=null && realStopMin!=null && realDistKm>0) ? paceMinSec((realDurMin-realStopMin)/realDistKm)+' min/km' : '-'}</td><td>${(realPace!=null && realDurMin!=null && realStopMin!=null && realDistKm>0 && plannedPace!=null) ? fmtPaceDelta(((realDurMin-realStopMin)/realDistKm)-plannedPace) : '-'}</td></tr>
         </tbody>
       </table></div>
-` : '<p class="strategy-muted" style="margin-top:8px">Sélectionne une activité Garmin pour voir la comparaison.</p>';
+    ` : '<p class="strategy-muted" style="margin-top:8px">S?lectionne une activit? Garmin pour voir la comparaison.</p>';
 
     const currentCoeffs = (() => {
       const s = (state.strategies || []).find(x => x.scenario_type === (state.selectedScenario || 'equilibre')) || (state.strategies || [])[0] || null;
@@ -721,7 +716,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         </tbody>
       </table></div>`;
     const slopeRows = slopeTable('Montée (D+%)', currentCoeffs.up, slopeSuggestions?.up || null, suggestedCoeffs?.up || null, slopeAnalysis?.upRatio || null)
-      + slopeTable('Descente (D-% dominant)', currentCoeffs.desc, slopeSuggestions?.desc || null, suggestedCoeffs?.desc || null, slopeAnalysis?.descRatio || null)
+      + slopeTable('Descentes (D-)', currentCoeffs.desc, slopeSuggestions?.desc || null, suggestedCoeffs?.desc || null, slopeAnalysis?.descRatio || null)
       + `<p class="strategy-muted" style="margin-top:6px">${slopeSuggestions
         ? 'Proposition calculée par ratio (allure réelle mouvement / allure prévue sur ces segments), pondérée par distance. Cela évite de mélanger la fatigue/heure de course dans les coeffs de pente. 5 seaux : <3 / 3-6 / 6-10 / 10-15 / >15%. Montée/descente déterminée comme dans le moteur (descente si D-% >= 3% et D-% > D+%). Les pentes sans données réelles conservent la valeur actuelle.'
         : 'Analyse segment par segment indisponible : les 5 allures montée/descente ne peuvent pas être mesurées sans trackpoints GPS horodatés (proposition = allure de base globale uniquement).'}</p>`;
@@ -765,13 +760,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
       <div class="card" data-course-section="analyse" style="margin-bottom:16px"><div class="card-body">
         <div class="sport-eyebrow">Comparaison globale</div>
-        <h3 style="margin:4px 0 8px">Écarts réel / prévu</h3>
         ${compRows}
       </div></div>
 
       <div class="card" data-course-section="analyse" style="margin-bottom:16px"><div class="card-body">
-        <div class="sport-eyebrow">Segments</div>
-        <h3 style="margin:4px 0 8px">Comparaison segment par segment</h3>
+        <div class="sport-eyebrow">Comparaison segment</div>
         ${selected ? segTable : '<p class="strategy-muted" style="margin-top:8px">Sélectionne une activité Garmin pour voir le détail par segment.</p>'}
       </div></div>
 `;  }
@@ -863,7 +856,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               <div>
                 <div class="sport-eyebrow">Course</div>
                 <h3 style="margin:4px 0 6px">${esc(rb.nom_course || 'Roadbook')}</h3>
-                <div class="strategy-muted">Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m)}</div>
+                <div class="strategy-muted">Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m ?? ((state.checkpoints||[]).reduce((a,c)=>a+Number(c.dminus_depuis_precedent||0),0) || null))}</div>
               </div>
               <div class="strategy-no-print" style="text-align:right">
                 <div style="margin-top:6px"><span class="strategy-pill">Sélectionné: ${esc(scenarioLabel(state.selectedScenario))}</span></div>
@@ -884,7 +877,35 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
         <div class="strategy-grid" data-course-section="strategie">
           <div class="strategy-kpi"><div class="label">Temps total (${esc(scenarioLabel(selected?.scenario || state.selectedScenario))})</div><div class="value">${minToHhmm(selected?.total_time_min)}</div><div class="sub">Mouvement ${minToHhmm(selected?.total_moving_time_min)} · Arrêts ${minToHhmm(selected?.total_stop_min)}</div></div>
-          <div class="strategy-kpi"><div class="label">Arrivée estimée</div><div class="value">${selected?.segments?.length ? esc(selected.segments[selected.segments.length-1].eta_hhmm_from_start || minToHhmm(selected.total_time_min)) : '-'}</div><div class="sub">${rb.date_heure_depart ? `Départ ${fmtDateTime(rb.date_heure_depart)}` : 'Date/heure de départ non définie'}</div></div>
+          <div class="strategy-kpi"><div class="label">Arrivée estimée</div><div class="value">${(() => {
+            if (!selected) return '-';
+            const lastEta = selected?.segments?.length ? selected.segments[selected.segments.length - 1]?.eta : null;
+            const etaClock = fmtEtaClock(lastEta);
+            if (etaClock) {
+              const depDate = rb.date_heure_depart ? String(rb.date_heure_depart).match(/^(\d{4})-(\d{2})-(\d{2})/) : null;
+              const etaDate = lastEta ? String(lastEta).match(/^(\d{4})-(\d{2})-(\d{2})/) : null;
+              let dayExtra = '';
+              if (depDate && etaDate) {
+                const d0 = Date.UTC(+depDate[1], +depDate[2]-1, +depDate[3]);
+                const d1 = Date.UTC(+etaDate[1], +etaDate[2]-1, +etaDate[3]);
+                const dd = Math.round((d1-d0)/86400000);
+                if (dd > 0) dayExtra = ` (+${dd}j)`;
+              }
+              return esc(etaClock + dayExtra);
+            }
+            if (selected?.total_time_min != null && rb?.date_heure_depart) {
+              const m = String(rb.date_heure_depart).match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+              if (m) {
+                const start = new Date(Date.UTC(+m[1], +m[2]-1, +m[3], +m[4], +m[5]));
+                const arr = new Date(start.getTime() + Number(selected.total_time_min) * 60000);
+                const hh = String(arr.getUTCHours()).padStart(2,'0');
+                const mm = String(arr.getUTCMinutes()).padStart(2,'0');
+                const dd = Math.round((Date.UTC(arr.getUTCFullYear(),arr.getUTCMonth(),arr.getUTCDate()) - Date.UTC(+m[1],+m[2]-1,+m[3]))/86400000);
+                return esc(`${hh}:${mm}${dd>0?` (+${dd}j)`:''}`);
+              }
+            }
+            return selected?.total_time_min != null ? esc(minToHhmm(selected.total_time_min)) : '-';
+          })()}</div><div class="sub">${rb.date_heure_depart ? `Départ ${fmtDateTime(rb.date_heure_depart)}` : 'Date/heure de départ non définie'}</div></div>
           <div class="strategy-kpi"><div class="label">Allure moyenne estimée</div><div class="value">${selected?.distance_km ? pace((selected.total_time_min||0) / Math.max(0.001, selected.distance_km)) : '-'}</div><div class="sub">Inclut arrêts (temps total / distance)</div></div>
           <div class="strategy-kpi"><div class="label">Écarts vs équilibre</div><div class="value">${selected ? (selected.scenario === 'equilibre' ? 'Référence' : `${(cmp?.comparison?.delta_min_vs_equilibre?.[selected.scenario] ?? 0) > 0 ? '+' : ''}${num(cmp?.comparison?.delta_min_vs_equilibre?.[selected.scenario],0)} min`) : '-'}</div><div class="sub">Ambitieux - attendu en général</div></div>
         </div>
@@ -1036,8 +1057,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
         <div class="card" data-course-section="params" style="margin-bottom:16px">
           <div class="card-body">
-            <div class="sport-eyebrow">Paramètres</div>
-            <h3 style="margin:4px 0 0">Paramètres de stratégie</h3>
+            <div class="sport-eyebrow">Gestion des allures</div>
+            <div class="strategy-muted" style="margin-top:4px">Course: ${esc(rb.nom || state.goal?.name || '-')} · Départ: ${fmtDateTime(rb.date_heure_depart)} · Distance ${km(rb.distance_totale_km)} · D+ ${m(rb.dplus_totaux_m)} · D- ${m(rb.dminus_totaux_m ?? ((state.checkpoints||[]).reduce((a,c)=>a+Number(c.dminus_depuis_precedent||0),0) || null))}</div>
             ${(() => {
               const DEFAULT_COEFFS = { lt3: 6.75, b3_6: 7.5, b6_10: 9.5, b10_15: 12.0, b15_plus: 15.0 };
               const DEFAULT_COEFFS_DESC = { lt3: 5.5, b3_6: 6.0, b6_10: 7.0, b10_15: 9.0, b15_plus: 11.0 };
@@ -1189,8 +1210,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 const scenarioLabel = name === 'equilibre' ? 'Équilibré' : 'Ambitieux';
                 const factorsSummary = `pm x${pm.toFixed(2)} · fatigue +${Number(p.fatigue_base_pct_per_hour ?? 0)}%/h (+${Number(p.fatigue_dplus_pct_per_1000m ?? 0)}%/1000m D+) · nuit +${Number(p.night_slowdown_pct ?? 0)}% (${p.night_start_hour ?? 21}h-${p.night_end_hour ?? 6}h) · marche ≥${Number(p.walk_grade_up_pct_threshold ?? 0)}% à ${Number(p.walk_speed_kmh ?? 0)} km/h · arrêts x${Number(p.stop_multiplier ?? 1)}`;
                 const slopeTable = (title, rows, coeffsObj, direction, scopePrefix) => `
-                  <div style="margin-top:10px;overflow:auto">
-                    <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:4px">${title}</div>
+                  <details open style="margin-top:10px;border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;background:#fff">
+                    <summary style="cursor:pointer;font-size:13px;font-weight:700;color:#334155;user-select:none;list-style:revert">${title}</summary>
+                    <div style="overflow:auto;margin-top:8px">
                     <table class="strategy-table" style="width:100%;min-width:760px">
                       <thead><tr><th>Pente</th><th>Allure base (brut)</th><th>Apr?s x pm</th><th>Allure cible estim?e (course)</th><th>R?el mesur? GTA</th><th>Proposition d'ajustement</th><th>Action</th></tr></thead>
                       <tbody>
@@ -1220,7 +1242,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                         }).join('')}
                       </tbody>
                     </table>
-                  </div>`;
+                    </div>
+                  </details>`;
                 return `
                   <div data-param-card="${esc(name)}" style="margin-top:10px">
                     <details style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;background:#fafafa">
@@ -1230,9 +1253,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                       </div>
                     </details>
                     <div style="margin-top:14px">
-                      <div style="font-weight:700;color:inherit;margin-bottom:4px">Allures par pente ? ${esc(scenarioLabel)}</div>
-                      ${slopeTable('Mont?es (D+%)', coeffRows, coeffs, 'up', 'up')}
-                      ${slopeTable('Descentes (D-% dominant)', coeffDescRows, coeffsDesc, 'desc', 'desc')}
+                      ${slopeTable('Montées (D+)', coeffRows, coeffs, 'up', 'up')}
+                      ${slopeTable('Descentes (D-)', coeffDescRows, coeffsDesc, 'desc', 'desc')}
                     </div>
                   </div>`;
               };

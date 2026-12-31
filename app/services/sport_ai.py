@@ -107,7 +107,7 @@ class GatewaySportAIProvider:
 
     @staticmethod
     def _sources(context: dict[str, Any]) -> list[str]:
-        return [key for key in ("athlete", "current_activity", "recent_activities", "weekly_summary", "monthly_summary", "goals", "recovery", "health") if context.get(key)]
+        return [key for key in ("athlete", "current_activity", "recent_activities", "weekly_summary", "monthly_summary", "goals", "recovery", "health", "race_focus") if context.get(key)]
 
 
 class OllamaSportAIProvider:

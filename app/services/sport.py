@@ -776,7 +776,15 @@ class SportService:
             (athlete.metadata_json or {}).get("heart_rate_zones"),
         )
 
-    async def build_coach_context(self, athlete, question: str | None = None) -> dict:
+    async def build_coach_context(
+        self,
+        athlete,
+        question: str | None = None,
+        *,
+        focus_goal_id: int | None = None,
+        focus_roadbook_id: int | None = None,
+        focus_activity_id: int | None = None,
+    ) -> dict:
         """Contexte compact du coach IA (prompts soumis à la limite d'entrée de l'AI Gateway).
 
         Le contexte part dans un prompt unique : il ne contient que des résumés
@@ -889,7 +897,154 @@ class SportService:
             "history_window_days": (scope["end"] - scope["start"]).days + 1,
             "note": "Les activités détaillées et l'historique complet restent consultables en base.",
         }
+        if focus_goal_id or focus_roadbook_id or focus_activity_id:
+            race_focus = await self._build_race_focus_context(
+                athlete,
+                goal_id=focus_goal_id,
+                roadbook_id=focus_roadbook_id,
+                activity_id=focus_activity_id,
+            )
+            if race_focus:
+                context["race_focus"] = race_focus
         return context
+
+    async def _build_race_focus_context(self, athlete, *, goal_id: int | None = None, roadbook_id: int | None = None, activity_id: int | None = None) -> dict | None:
+        """Contexte compact focalise sur une course/strategie/analyse (pour chat coach)."""
+        try:
+            from app.models.sport import RaceStrategy, Roadbook, RoadbookCheckpoint, SportGoal
+            from app.services.strategy_service import StrategyService
+
+            goal = None
+            roadbook = None
+            if roadbook_id:
+                roadbook = (await self.db.execute(select(Roadbook).where(Roadbook.id == roadbook_id, Roadbook.athlete_id == athlete.id))).scalar_one_or_none()
+                if roadbook and not goal_id:
+                    goal_id = roadbook.sport_goal_id
+            if goal_id:
+                goal = (await self.db.execute(select(SportGoal).where(SportGoal.id == goal_id, SportGoal.athlete_id == athlete.id))).scalar_one_or_none()
+            if not roadbook and goal:
+                roadbook = (await self.db.execute(
+                    select(Roadbook).where(Roadbook.athlete_id == athlete.id, Roadbook.sport_goal_id == goal.id).order_by(Roadbook.updated_at.desc(), Roadbook.id.desc())
+                )).scalars().first()
+            if not goal and not roadbook:
+                return None
+
+            focus: dict[str, Any] = {}
+            if goal:
+                focus["goal"] = {
+                    "id": goal.id,
+                    "name": goal.name,
+                    "goal_type": goal.goal_type,
+                    "target_value": goal.target_value,
+                    "unit": goal.unit,
+                    "target_date": goal.target_date.isoformat() if goal.target_date else None,
+                    "status": getattr(goal, "status", None),
+                    "priority": getattr(goal, "priority", None),
+                }
+            if roadbook:
+                focus["roadbook"] = {
+                    "id": roadbook.id,
+                    "name": roadbook.name,
+                    "distance_km": roadbook.distance_km,
+                    "dplus_m": roadbook.dplus_m,
+                    "dminus_m": roadbook.dminus_m,
+                    "date_heure_depart": roadbook.date_heure_depart.isoformat() if roadbook.date_heure_depart else None,
+                    "route_type": roadbook.route_type,
+                }
+                strat = (await self.db.execute(
+                    select(RaceStrategy).where(RaceStrategy.roadbook_id == roadbook.id, RaceStrategy.is_selected == True).order_by(RaceStrategy.id.desc())  # noqa: E712
+                )).scalars().first()
+                if not strat:
+                    strat = (await self.db.execute(
+                        select(RaceStrategy).where(RaceStrategy.roadbook_id == roadbook.id).order_by(RaceStrategy.id.desc())
+                    )).scalars().first()
+                if strat:
+                    p = strat.parameters_json if isinstance(strat.parameters_json, dict) else {}
+                    focus["selected_strategy"] = {
+                        "scenario_type": strat.scenario_type,
+                        "allure_base_min_per_km": strat.allure_base_min_per_km,
+                        "total_time_min_estimated": strat.total_time_min_estimated,
+                        "distance_km": strat.distance_km,
+                        "dplus_m": strat.dplus_m,
+                        "dminus_m": strat.dminus_m,
+                        "coeffs_up": p.get("coeffs_min_per_km"),
+                        "coeffs_down": p.get("coeffs_desc_min_per_km"),
+                        "night_window": p.get("night_window"),
+                        "nutrition_targets": {
+                            "water_ml_per_h": p.get("target_water_ml_per_h"),
+                            "carbs_g_per_h": p.get("target_carbs_g_per_h"),
+                            "sodium_mg_per_h": p.get("target_sodium_mg_per_h"),
+                        },
+                    }
+                cps = (await self.db.execute(
+                    select(RoadbookCheckpoint).where(RoadbookCheckpoint.roadbook_id == roadbook.id).order_by(RoadbookCheckpoint.ordre.asc(), RoadbookCheckpoint.km_cumule.asc())
+                )).scalars().all()
+                focus["checkpoints_count"] = len(cps)
+                focus["ravitos"] = [
+                    {"name": c.nom, "km": c.km_cumule, "planned_stop_min": c.temps_arret_prevu_min}
+                    for c in cps if c.has_ravitaillement
+                ][:12]
+
+            if roadbook and activity_id:
+                try:
+                    svc = StrategyService(self.db, athlete)
+                    analysis = await svc.build_post_race_analysis(roadbook.id, activity_id)
+                    comp = analysis.get("comparison") or {}
+                    real = analysis.get("real_activity") or {}
+                    plan = analysis.get("planned_strategy") or {}
+                    seg_rows = analysis.get("segment_rows") or []
+                    gaps = []
+                    for r in seg_rows:
+                        real_pace = r.get("real_moving_pace_min_per_km") if r.get("real_moving_pace_min_per_km") is not None else r.get("real_pace_min_per_km")
+                        planned_pace = r.get("planned_pace_min_per_km")
+                        if real_pace is None or planned_pace is None:
+                            continue
+                        pace_delta = real_pace - planned_pace
+                        time_delta = (r.get("real_segment_time_min") - r.get("planned_segment_time_min")) if (r.get("real_segment_time_min") is not None and r.get("planned_segment_time_min") is not None) else None
+                        gaps.append({
+                            "name": r.get("checkpoint_name"),
+                            "km": r.get("km_cumule"),
+                            "distance_km": r.get("distance_km"),
+                            "grade_up_pct": r.get("grade_up_pct"),
+                            "planned_pace": planned_pace,
+                            "real_pace_moving": real_pace,
+                            "pace_delta_min_per_km": pace_delta,
+                            "time_delta_min": time_delta,
+                            "planned_stop_min": r.get("planned_stop_min"),
+                            "real_stop_est_min": r.get("real_stop_min"),
+                        })
+                    gaps = sorted(gaps, key=lambda x: abs(x.get("pace_delta_min_per_km") or 0), reverse=True)[:8]
+                    slope_gaps = []
+                    for bucket, label in [("lt3", "<3%"), ("b3_6", "3-6%"), ("b6_10", "6-10%"), ("b10_15", "10-15%"), ("b15_plus", ">15%")]:
+                        b = (analysis.get("by_slope") or {}).get(bucket) or {}
+                        for side, side_label in [("up", "montee"), ("desc", "descente")]:
+                            s = b.get(side) or {}
+                            pp = s.get("planned_pace_min_per_km"); rp = s.get("real_pace_min_per_km")
+                            if pp is None or rp is None:
+                                continue
+                            slope_gaps.append({"slope": label, "side": side_label, "planned_pace": pp, "real_pace": rp, "delta": rp - pp, "distance_km": s.get("distance_km")})
+                    focus["analysis"] = {
+                        "activity_id": activity_id,
+                        "official_time_min": (real.get("duration_seconds") / 60.0) if real.get("duration_seconds") else None,
+                        "official_distance_km": (real.get("distance_m") / 1000.0) if real.get("distance_m") else None,
+                        "official_dplus_m": real.get("elevation_gain_m"),
+                        "planned_total_min": plan.get("total_time_min_estimated"),
+                        "delta_total_min": ((real.get("duration_seconds") / 60.0) - plan.get("total_time_min_estimated")) if (real.get("duration_seconds") and plan.get("total_time_min_estimated")) else None,
+                        "planned_avg_pace_min_per_km": (plan.get("total_time_min_estimated") / (plan.get("distance_km") or 1)) if plan.get("total_time_min_estimated") and plan.get("distance_km") else None,
+                        "real_avg_pace_min_per_km": ((real.get("duration_seconds") / 60.0) / (real.get("distance_m") / 1000.0)) if real.get("duration_seconds") and real.get("distance_m") else None,
+                        "real_moving_pace_min_per_km": (((real.get("duration_seconds") / 60.0) - (comp.get("total_real_stop_min") or 0)) / (real.get("distance_m") / 1000.0)) if real.get("duration_seconds") and real.get("distance_m") else None,
+                        "planned_stop_min": comp.get("total_planned_stop_min"),
+                        "real_stop_est_min": comp.get("total_real_stop_min"),
+                        "stops_note": comp.get("stops_note"),
+                        "top_segment_gaps": gaps,
+                        "slope_gaps": slope_gaps,
+                    }
+                except Exception:
+                    logger.warning("[COACH] race_focus analysis indisponible", exc_info=True)
+            return focus
+        except Exception:
+            logger.warning("[COACH] race_focus indisponible", exc_info=True)
+            return None
 
     @staticmethod
     def _coach_scope(question: str | None, today: date) -> dict[str, Any]:

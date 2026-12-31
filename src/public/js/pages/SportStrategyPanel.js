@@ -21,6 +21,7 @@ import {
   listSportActivities,
   analyzeRoadbookActivity,
 } from '../services/sportApi.js';
+import { sendAIMessage, getAIConversation, listAIConversations } from '../services/aiApi.js';
 
 function esc(value) {
   return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -213,6 +214,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     activeTab: (['strategie','nutrition','params','analyse'].includes(initialTab)) ? initialTab : 'roadbook',
     productSelectionDirty: false,
     analysis: { loading: false, error: null, activities: [], selectedActivityId: null, applied: '', segmentLoading: false, segmentError: null, segmentAnalysis: null, segmentActivityId: null },
+    coach: { messages: [], loading: false, sending: false, error: null, conversationId: null, draft: '', autoKey: null, autoLoading: false },
   };
 
   const modal = document.createElement('div');
@@ -324,6 +326,88 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     }).sort((x,y) => x.isRun - y.isRun || x.distDays - y.distDays || (new Date(y.a.started_at||0) - new Date(x.a.started_at||0)));
     return scored[0]?.a || activities[0];
   }
+
+  async function loadCoachHistory(force = false) {
+    if (state.coach.loading) return;
+    if (!force && state.coach._loaded) return;
+    state.coach.loading = true;
+    state.coach.error = null;
+    render();
+    try {
+      const convs = await listAIConversations({ module: 'coach' });
+      const coachConv = (convs || []).find(c => c.module === 'coach') || (convs || [])[0] || null;
+      if (coachConv) {
+        state.coach.conversationId = coachConv.id;
+        const full = await getAIConversation(coachConv.id);
+        const msgs = (full?.messages || []).slice(-20).map(m => ({ role: m.role, content: m.content, model: m.model }));
+        state.coach.messages = msgs;
+      } else {
+        state.coach.messages = [];
+        state.coach.conversationId = null;
+      }
+      state.coach._loaded = true;
+    } catch (e) {
+      state.coach.error = e?.data?.detail || e?.message || "Impossible de charger l'historique coach";
+    } finally {
+      state.coach.loading = false;
+      render();
+    }
+  }
+
+  async function sendCoachMessage(text, { auto = false } = {}) {
+    const message = String(text || '').trim();
+    if (!message || state.coach.sending || state.coach.autoLoading) return;
+    if (auto) state.coach.autoLoading = true; else state.coach.sending = true;
+    state.coach.error = null;
+    if (!auto) state.coach.draft = '';
+    if (!auto) state.coach.messages = [...(state.coach.messages || []), { role: 'user', content: message }];
+    render();
+    try {
+      const payload = {
+        message,
+        module: 'coach',
+        conversation_id: state.coach.conversationId || undefined,
+        agent: 'Coach sportif',
+        focus_goal_id: goal?.id || state.roadbook?.sport_goal_id || undefined,
+        focus_roadbook_id: state.roadbook?.id || undefined,
+        focus_activity_id: state.analysis?.segmentAnalysis?.real_activity?.activity_id || state.analysis?.selectedActivityId || undefined,
+      };
+      const res = await sendAIMessage(payload);
+      if (res?.conversation_id) state.coach.conversationId = res.conversation_id;
+      const answer = res?.response || '';
+      const next = [...(state.coach.messages || [])];
+      if (auto) next.push({ role: 'user', content: message, _auto: true });
+      next.push({ role: 'assistant', content: answer, _auto: auto });
+      state.coach.messages = next.slice(-30);
+      state.coach._loaded = true;
+    } catch (e) {
+      state.coach.error = e?.data?.detail || e?.message || "Erreur coach IA";
+    } finally {
+      state.coach.sending = false;
+      state.coach.autoLoading = false;
+      render();
+    }
+  }
+
+  async function maybeAutoCoachSummary() {
+    const tab = (['strategie','nutrition','params','analyse'].includes(state.activeTab)) ? state.activeTab : 'roadbook';
+    if (!['analyse', 'strategie', 'params'].includes(tab)) return;
+    const goalId = goal?.id || state.roadbook?.sport_goal_id || null;
+    const roadbookId = state.roadbook?.id || null;
+    const activityId = state.analysis?.segmentAnalysis?.real_activity?.activity_id || state.analysis?.selectedActivityId || null;
+    if (!roadbookId) return;
+    const key = `${goalId || 0}:${roadbookId}:${activityId || 0}`;
+    if (state.coach.autoKey === key || state.coach.loading || state.coach.sending || state.coach.autoLoading) return;
+    if ((state.coach.messages || []).some(m => m._auto && m._autoKey === key)) { state.coach.autoKey = key; return; }
+    state.coach.autoKey = key;
+    const before = (state.coach.messages || []).length;
+    const prompt = activityId
+      ? "Fais-moi un resume coach proactif de cette course (objectif, strategie prevue, resultat reel, principaux ecarts allure/ravitos/pentes) puis donne 3 actions prioritaires concretes."
+      : "Fais-moi un resume coach proactif de cet objectif/course (etat de la strategie, points de vigilance, 3 actions prioritaires avant la course).";
+    await sendCoachMessage(prompt, { auto: true });
+    const msgs = state.coach.messages || [];
+    for (let i = before; i < msgs.length; i++) { if (msgs[i]._auto) msgs[i]._autoKey = key; }
+  }
   async function loadAnalysisIfNeeded() {
     if (state.analysis.loading || state.analysis.activities.length) return;
     state.analysis.loading = true;
@@ -362,6 +446,55 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       state.analysis.segmentLoading = false;
       render();
     }
+  }
+
+  function coachChatSectionHtml() {
+    const goalId = goal?.id || state.roadbook?.sport_goal_id || null;
+    const roadbookId = state.roadbook?.id || null;
+    const hasContext = !!(goalId || roadbookId);
+    const msgs = state.coach?.messages || [];
+    const loading = !!state.coach?.loading;
+    const sending = !!state.coach?.sending;
+    const autoLoading = !!state.coach?.autoLoading;
+    const error = state.coach?.error;
+    const draft = state.coach?.draft || '';
+    const quick = [
+      { label: 'Analyser mes \u00e9carts', prompt: "Analyse mes \u00e9carts principaux sur cette course (allure, ravitos, pentes, fatigue) et dis-moi les 3 priorit\u00e9s d'am\u00e9lioration." },
+      { label: 'Ajuster la strat\u00e9gie', prompt: "En te basant sur cette analyse, propose des ajustements concrets de strat\u00e9gie (allure de base, pentes mont\u00e9e/descente, gestion des arr\u00eats, nutrition) pour la prochaine \u00e9dition." },
+      { label: "Plan d'action", prompt: "Donne-moi un plan d'action simple sur 4 semaines pour corriger les principaux \u00e9carts observ\u00e9s sur cette course." },
+    ];
+    return `
+      <div class="card" data-coach-card style="margin-bottom:16px"><div class="card-body">
+        <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">
+          <div>
+            <div class="sport-eyebrow">Coach IA</div>
+            <h3 style="margin:4px 0 0">\u00c9change sur l'objectif et l'analyse</h3>
+            <p class="strategy-muted" style="margin:6px 0 0">Contexte transmis (compact) : objectif/course/strat\u00e9gie${state.analysis?.segmentAnalysis ? ' + analyse post-course s\u00e9lectionn\u00e9e' : ''}. R\u00e9ponses indicatives bas\u00e9es sur tes donn\u00e9es.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" data-coach-refresh ${loading||sending||autoLoading ? 'disabled' : ''}>Recharger l'historique</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          ${quick.map(q => `<button type="button" class="btn btn-secondary btn-sm" data-coach-quick="${esc(q.prompt)}" ${sending||autoLoading ? 'disabled' : ''}>${esc(q.label)}</button>`).join('')}
+          <button type="button" class="btn btn-secondary btn-sm" data-coach-auto ${sending||autoLoading || !hasContext ? 'disabled' : ''}>${autoLoading ? 'Analyse coach\u2026' : 'R\u00e9sum\u00e9 coach automatique'}</button>
+        </div>
+        ${!hasContext ? '<p class="strategy-muted" style="margin-top:8px">Aucun objectif/roadbook li\u00e9.</p>' : ''}
+        ${error ? `<p style="margin-top:8px;color:#b91c1c">${esc(error)}</p>` : ''}
+        <div data-coach-messages style="margin-top:10px;max-height:320px;overflow:auto;border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#f8fafc;display:flex;flex-direction:column;gap:8px">
+          ${loading ? "<p class=\"strategy-muted\">Chargement de l\u2019historique coach\u2026</p>" : ''}
+          ${!loading && !msgs.length ? '<p class="strategy-muted">Pas encore de message. Pose une question ou lance le r\u00e9sum\u00e9 coach automatique.</p>' : ''}
+          ${msgs.slice(-12).map(m => {
+            const mine = m.role === 'user';
+            return `<div style="align-self:${mine?'flex-end':'flex-start'};max-width:min(92%,760px);background:${mine?'#dbeafe':'#ffffff'};border:1px solid ${mine?'#bfdbfe':'#e2e8f0'};border-radius:10px;padding:8px 10px">
+              <div style="font-size:11px;color:#64748b;margin-bottom:4px">${mine?'Moi':'Coach IA'}${m._auto ? ' \u00b7 auto' : ''}</div>
+              <div style="white-space:pre-wrap;font-size:13px;line-height:1.5">${esc(m.content || '')}</div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;flex-wrap:wrap">
+          <textarea data-coach-input rows="2" placeholder="Pose ta question au coach sur cette course..." style="flex:1 1 320px;min-width:0;padding:10px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;font-size:13px">${esc(draft)}</textarea>
+          <button type="button" class="btn btn-primary" data-coach-send ${sending||autoLoading ? 'disabled' : ''}>${sending ? 'Envoi\u2026' : 'Envoyer'}</button>
+        </div>
+      </div></div>`;
   }
 
   function analysisSectionHtml() {
@@ -853,6 +986,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           </div>` : ''}
         </div></div>
         ${analysisSectionHtml()}
+        ${coachChatSectionHtml()}
 
 
 <div class="card" data-course-section="params" style="margin-bottom:16px">
@@ -1127,6 +1261,40 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       el.hidden = !active;
       el.setAttribute('aria-hidden', String(!active));
     });
+    const coachVisible = ['strategie', 'params', 'analyse'].includes(tab);
+    root.querySelectorAll('[data-coach-card]').forEach(el => { el.style.display = coachVisible ? '' : 'none'; });
+    // Coach IA (objectif/analyse)
+    const coachInput = () => root.querySelector('[data-coach-input]');
+    root.querySelectorAll('[data-coach-refresh]').forEach(btn => btn.addEventListener('click', () => loadCoachHistory(true)));
+    root.querySelectorAll('[data-coach-send]').forEach(btn => btn.addEventListener('click', () => {
+      const v = coachInput()?.value || '';
+      state.coach.draft = v;
+      sendCoachMessage(v, { auto: false });
+    }));
+    root.querySelectorAll('[data-coach-quick]').forEach(btn => btn.addEventListener('click', () => {
+      const p = btn.getAttribute('data-coach-quick') || '';
+      state.coach.draft = p;
+      sendCoachMessage(p, { auto: false });
+    }));
+    root.querySelectorAll('[data-coach-auto]').forEach(btn => btn.addEventListener('click', () => {
+      state.coach.autoKey = null;
+      maybeAutoCoachSummary();
+    }));
+    coachInput()?.addEventListener('input', (e) => { state.coach.draft = e.target.value; });
+    coachInput()?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        const v = e.target.value || '';
+        state.coach.draft = v;
+        sendCoachMessage(v, { auto: false });
+      }
+    });
+    if (coachVisible && !state.coach._loaded && !state.coach.loading) {
+      setTimeout(() => loadCoachHistory(false), 0);
+    }
+    if (coachVisible && !state.coach.loading && !state.coach.sending && !state.coach.autoLoading) {
+      setTimeout(() => maybeAutoCoachSummary(), 0);
+    }
     const isParams = tab === 'params';
     root.querySelectorAll('[data-course-main]').forEach(el => { el.style.display = isParams ? 'none' : ''; });
     // le premier bloc KPI (strategy-grid) est géré par data-course-section si présent

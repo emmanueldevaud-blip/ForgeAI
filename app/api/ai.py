@@ -82,12 +82,26 @@ _DEVELOPMENT_QUESTION_RE = re.compile(
 )
 
 
-async def _build_sport_context(db: AsyncSession, user: User, question: str | None = None) -> dict | None:
+async def _build_sport_context(
+    db: AsyncSession,
+    user: User,
+    question: str | None = None,
+    *,
+    focus_goal_id: int | None = None,
+    focus_roadbook_id: int | None = None,
+    focus_activity_id: int | None = None,
+) -> dict | None:
     """Contexte du coach sport pour l'utilisateur, ou None si indisponible."""
     try:
         service = SportService(db, user)
         athlete = await service.get_or_create_athlete()
-        return await service.build_coach_context(athlete, question=question)
+        return await service.build_coach_context(
+            athlete,
+            question=question,
+            focus_goal_id=focus_goal_id,
+            focus_roadbook_id=focus_roadbook_id,
+            focus_activity_id=focus_activity_id,
+        )
     except Exception:
         logger.warning("[AI-CHAT] Contexte sport indisponible", exc_info=True)
         return None
@@ -265,7 +279,14 @@ async def ai_chat(
 
     sport_context = None
     if ai_text is None and sport_allowed:
-        sport_context = await _build_sport_context(db, current_user, data.message)
+        sport_context = await _build_sport_context(
+            db,
+            current_user,
+            data.message,
+            focus_goal_id=data.focus_goal_id,
+            focus_roadbook_id=data.focus_roadbook_id,
+            focus_activity_id=data.focus_activity_id,
+        )
 
     if ai_text is None:
         try:

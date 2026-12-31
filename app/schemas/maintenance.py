@@ -611,6 +611,9 @@ class AIChatRequest(BaseModel):
     agent: Optional[str] = Field(None, max_length=50)
     llm_provider: Optional[str] = Field(None, max_length=50)
     llm_model: Optional[str] = Field(None, max_length=100)
+    focus_goal_id: Optional[int] = None
+    focus_roadbook_id: Optional[int] = None
+    focus_activity_id: Optional[int] = None
 
 
 class AIChatResponse(BaseModel):

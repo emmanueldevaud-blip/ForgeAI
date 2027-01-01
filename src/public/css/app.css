@@ -5416,6 +5416,17 @@
 .sport-trend-strip > div { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); padding: var(--spacing-3) var(--spacing-4); background: var(--color-bg-secondary); font-size: var(--font-size-sm); }
 .sport-trend-strip strong { font-size: var(--font-size-lg); }
 .sport-dashboard-grid { display: grid; gap: var(--spacing-4); margin-bottom: var(--spacing-4); }
+.sport-welcome-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sport-welcome-card { min-height: 190px; }
+.sport-welcome-card .card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spacing-3); }
+.sport-welcome-card .card-header h2 { overflow-wrap: anywhere; }
+.sport-welcome-details { display: flex; flex-wrap: wrap; gap: var(--spacing-4); margin: 0; }
+.sport-welcome-details > div { min-width: 0; }
+.sport-welcome-details dt { color: var(--color-text-tertiary); font-size: var(--font-size-xs); }
+.sport-welcome-details dd { margin: 3px 0 0; color: var(--color-text-primary); font-size: var(--font-size-sm); font-weight: 600; }
+.sport-status { display: inline-block; padding: 3px 9px; border-radius: var(--radius-full); background: var(--color-primary-light); color: var(--color-primary-dark); }
+.sport-welcome-activity-type, .sport-welcome-activity-date { margin: 0 0 var(--spacing-2); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.sport-inline-error { margin: 0; color: var(--color-danger); }
 .sport-goals { max-width: 1680px; margin: 0 auto; width: 100%; }
 .sport-goals .sport-dashboard-grid { gap: 12px; margin-bottom: 12px; }
 .sport-goals .sport-card { margin-bottom: 12px !important; }
@@ -5495,7 +5506,7 @@
 .sport-coach-toolbar, .sport-coach-form { display: flex; flex-wrap: wrap; gap: var(--spacing-2) var(--spacing-3); align-items: center; }
 .sport-coach-toolbar .form-control, .sport-coach-form .form-control { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
 .sport-coach-history, .sport-coach-answer, .sport-coach-message p { overflow-wrap: break-word; max-width: 100%; }
-@media (max-width: 1100px) { .sport-summary-grid { grid-template-columns: repeat(2, 1fr); }.sport-dashboard-grid--main, .sport-dashboard-grid--three { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .sport-summary-grid { grid-template-columns: repeat(2, 1fr); }.sport-welcome-grid, .sport-dashboard-grid--main, .sport-dashboard-grid--three { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .sport-dashboard-header { align-items: flex-start; flex-direction: column; }.sport-periods { width: 100%; }.sport-periods .btn { flex: 1; }.sport-summary-grid { gap: var(--spacing-2); }.sport-stat-card { padding: var(--spacing-3); }.sport-stat-card strong { font-size: 1.35rem; }.sport-trend-strip { grid-template-columns: repeat(2, 1fr); }.sport-trend-strip > div { padding: var(--spacing-2) var(--spacing-3); }.sport-card-header { align-items: flex-start; flex-direction: column; gap: var(--spacing-2); }.sport-metric-select { width: 100%; }.sport-activity-metrics { gap: var(--spacing-4); }.sport-ai-card { align-items: flex-start; flex-wrap: wrap; }.sport-ai-badge { display: none; } }
 
 /* Shared ForgeAI UI foundations. Keep these classes framework-free so every module can reuse them. */

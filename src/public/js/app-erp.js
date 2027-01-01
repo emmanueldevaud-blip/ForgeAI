@@ -39,7 +39,7 @@ import { createAnalyticsIntelligencePage } from './pages/AnalyticsIntelligencePa
 import { createCommunityPublisherPage } from './pages/CommunityPublisherPage.js?v=76';
 import { createCleaningVolunteersPage } from './pages/CleaningVolunteersPage.js?v=5';
 import { createAdministrativeProgramsPage } from './pages/AdministrativeProgramsPage.js';
-import { createSportDashboardPage } from './pages/SportDashboardPage.js?v=5';
+import { createSportDashboardPage } from './pages/SportDashboardPage.js?v=6';
 import { createSportActivitiesPage } from './pages/SportActivitiesPage.js?v=4';
 import { createSportGarminPage } from './pages/SportGarminPage.js?v=5';
 import { createSportHealthPage } from './pages/SportHealthPage.js?v=2';

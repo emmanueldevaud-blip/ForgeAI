@@ -10,12 +10,22 @@ async def test_sport_analysis_requires_permission(client, auth_headers):
 
 @pytest.mark.asyncio
 async def test_sport_dashboard_and_daily_analysis_are_available_to_admin(client, admin_headers):
+    created_goal = await client.post(
+        "/sport/goals",
+        json={"name": "Dashboard goal", "goal_type": "distance"},
+        headers=admin_headers,
+    )
+    assert created_goal.status_code == 201
+
     dashboard = await client.get("/sport/dashboard", headers=admin_headers)
     daily = await client.get("/sport/analysis/day", headers=admin_headers)
     goals = await client.get("/sport/analysis/goals", headers=admin_headers)
 
     assert dashboard.status_code == 200
-    assert dashboard.json()["goal_analysis"] == []
+    dashboard_goal = next(
+        item for item in dashboard.json()["goals"] if item["id"] == created_goal.json()["id"]
+    )
+    assert dashboard_goal["roadbooks"] == []
     assert daily.status_code == 200
     assert goals.status_code == 200
 

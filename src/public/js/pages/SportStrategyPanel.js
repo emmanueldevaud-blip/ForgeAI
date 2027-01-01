@@ -1249,26 +1249,30 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 carbs += Number(n.glucides_g ?? ((Number(n.target_carbs_g_per_h)||0) * d/60)) || 0;
                 sodium += Number(n.sodium_mg ?? ((Number(n.target_sodium_mg_per_h)||0) * d/60)) || 0;
               }
-              const productRows = typeKeys.map(k => {
-                const prods = groupedProducts[k] || [];
-                return `<div style="margin-top:8px"><div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:4px">${esc(typeLabel[k] || k)}</div>
-                  <div style="display:flex;flex-wrap:wrap;gap:8px 14px">
-                    ${prods.map(p => {
-                      const qty = Math.max(0, Number(items[String(p.id)] ?? items[p.id] ?? 0) || 0);
-                      const checked = qty > 0;
-                      return `<label data-actual-item style="display:inline-flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #e2e8f0;border-radius:8px;background:${checked?'#f0fdf4':'#fff'}">
-                        <input type="checkbox" data-actual-check="${esc(p.id)}" ${checked ? 'checked' : ''} style="margin:0" />
-                        <span style="font-size:13px;min-width:90px">${esc(p.nom)}</span>
-                        <span style="display:inline-flex;align-items:center;gap:4px">
-                          <button type="button" class="btn btn-secondary btn-sm" data-actual-dec="${esc(p.id)}" style="padding:0 8px;line-height:1.6">-</button>
-                          <input type="number" min="0" step="1" data-actual-qty="${esc(p.id)}" value="${qty}" style="width:56px;text-align:center" />
-                          <button type="button" class="btn btn-secondary btn-sm" data-actual-inc="${esc(p.id)}" style="padding:0 8px;line-height:1.6">+</button>
-                        </span>
-                      </label>`;
-                    }).join('')}
-                  </div>
+              const productRows = `
+                <div style="overflow:auto;margin-top:10px">
+                  <table class="strategy-table" style="width:100%;max-width:760px">
+                    <thead><tr><th style="width:70px">Pris</th><th>Aliment</th><th>Type</th><th style="width:180px">Quantité</th></tr></thead>
+                    <tbody>
+                      ${typeKeys.map(k => (groupedProducts[k] || []).map(p => {
+                        const qty = Math.max(0, Number(items[String(p.id)] ?? items[p.id] ?? 0) || 0);
+                        const checked = qty > 0;
+                        return `<tr data-actual-item style="background:${checked?'#f0fdf4':'#fff'}">
+                          <td style="text-align:center"><input type="checkbox" data-actual-check="${esc(p.id)}" ${checked ? 'checked' : ''} /></td>
+                          <td>${esc(p.nom)}</td>
+                          <td style="color:#64748b;font-size:12px">${esc(typeLabel[k] || k)}</td>
+                          <td>
+                            <span style="display:inline-flex;align-items:center;gap:6px">
+                              <button type="button" class="btn btn-secondary btn-sm" data-actual-dec="${esc(p.id)}" style="padding:0 10px;line-height:1.8">-</button>
+                              <input type="number" min="0" step="1" data-actual-qty="${esc(p.id)}" value="${qty}" style="width:64px;text-align:center" />
+                              <button type="button" class="btn btn-secondary btn-sm" data-actual-inc="${esc(p.id)}" style="padding:0 10px;line-height:1.8">+</button>
+                            </span>
+                          </td>
+                        </tr>`;
+                      }).join('')).join('')}
+                    </tbody>
+                  </table>
                 </div>`;
-              }).join('');
 
               return `<div class="card" style="margin-top:10px;border:1px solid #e2e8f0" data-actual-group="${gi}" data-nut-id="${repNut.id || ''}" data-segment-id="${repSeg.id}">
                 <div class="card-body" style="padding:12px">

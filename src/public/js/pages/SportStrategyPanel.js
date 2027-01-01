@@ -272,7 +272,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         listStrategies(roadbook.id).catch(() => []),
         listNutritionSegments(roadbook.id).catch(() => []),
         (compare || !state.comparison) ? compareRoadbookStrategies(roadbook.id).catch(() => null) : Promise.resolve(state.comparison),
-        listNutritionProducts().catch(() => state.nutritionProducts || []),
+        (state.nutritionProducts && state.nutritionProducts.length) ? Promise.resolve(state.nutritionProducts) : listNutritionProducts().catch(() => state.nutritionProducts || []),
       ]);
       state.checkpoints = Array.isArray(cps) ? cps : (cps?.items || []);
       state.segments = Array.isArray(segs) ? segs : (segs?.items || []);
@@ -1205,31 +1205,88 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         <div class="card" data-course-section="nutrition_analyse" style="margin-bottom:16px"><div class="card-body">
           <div class="sport-eyebrow">Nutrition</div>
           <h3 style="margin:4px 0 8px">Analyse nutritionnelle</h3>
-          <p class="strategy-muted" style="margin:0 0 10px">Saisis ce que tu as réellement consommé pour comparer avec le prévu.</p>
-          ${state.segments.length ? `
-          <div style="overflow:auto;margin-top:10px"><table class="strategy-table strategy-editor">
-            <thead><tr><th>Segment</th><th>Prévu eau (ml)</th><th>Réel eau (ml)</th><th>Prévu glucides (g)</th><th>Réel glucides (g)</th><th>Prévu sodium (mg)</th><th>Réel sodium (mg)</th><th>Notes</th><th class="strategy-no-print">Action</th></tr></thead>
-            <tbody>
-              ${state.segments.map((s) => {
-                const n = (state.nutrition || []).find(x => Number(x.segment_id) === Number(s.id)) || {};
-                const actual = (n.actual_plan_json && typeof n.actual_plan_json === 'object') ? n.actual_plan_json : {};
-                const plannedWater = n.eau_ml ?? '';
-                const plannedCarbs = n.glucides_g ?? '';
-                const plannedSodium = n.sodium_mg ?? '';
-                return `<tr data-nut-actual-row="${s.id}" data-nut-id="${n.id || ''}">
-                  <td>${esc(s.name || `Segment ${s.id}`)}</td>
-                  <td>${plannedWater !== '' ? esc(String(plannedWater)) : '<span class="strategy-muted">-</span>'}</td>
-                  <td><input data-nut-actual-field="eau_ml" type="number" step="10" value="${esc(actual.eau_ml ?? '')}" style="width:90px" /></td>
-                  <td>${plannedCarbs !== '' ? esc(String(plannedCarbs)) : '<span class="strategy-muted">-</span>'}</td>
-                  <td><input data-nut-actual-field="glucides_g" type="number" step="1" value="${esc(actual.glucides_g ?? '')}" style="width:90px" /></td>
-                  <td>${plannedSodium !== '' ? esc(String(plannedSodium)) : '<span class="strategy-muted">-</span>'}</td>
-                  <td><input data-nut-actual-field="sodium_mg" type="number" step="10" value="${esc(actual.sodium_mg ?? '')}" style="width:90px" /></td>
-                  <td><input data-nut-actual-field="notes" type="text" value="${esc(actual.notes ?? '')}" style="min-width:160px" /></td>
-                  <td class="strategy-no-print"><button type="button" class="btn btn-secondary btn-sm" data-nut-actual-save="${s.id}">Enregistrer</button></td>
-                </tr>`;
-              }).join('')}
-            </tbody>
-          </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>'}
+          <p class="strategy-muted" style="margin:0 0 10px">Coche ce que tu as réellement consommé (ravito en ravito) et ajuste la quantité.</p>
+          ${(() => {
+            const cps = [...(state.checkpoints||[])].sort((a,b)=>(Number(a.ord_idx??0)-Number(b.ord_idx??0)));
+            const segments = [...(state.segments||[])].sort((a,b)=>(Number(a.ord_idx??0)-Number(b.ord_idx??0)));
+            const _selScenario = (state.strategies || []).find(s => s.name === state.selectedScenario) || (state.strategies || []).find(s => s.is_selected) || (state.strategies || [])[0] || null;
+            const _selIds = new Set(((_selScenario?.parameters_json?.selected_nutrition_product_ids) || []).map(x => Number(x)));
+            const _allProducts = (state.nutritionProducts || []).filter(p => p && p.nom);
+            const products = _selIds.size ? _allProducts.filter(p => _selIds.has(Number(p.id))) : _allProducts;
+            const groups = [];
+            let current = null;
+            for (let i=0;i<segments.length;i++) {
+              const seg = segments[i];
+              const destCp = cps[i+1] || null;
+              const fromName = (i===0) ? (cps[0]?.nom || 'Départ') : (cps[i]?.nom || `CP ${i}`);
+              if (!current) current = { from: fromName, to: destCp?.nom || seg.name || `Point ${i+2}`, segments: [] };
+              current.segments.push(seg);
+              current.to = destCp?.nom || current.to;
+              const isLast = i === segments.length - 1;
+              const isRavito = !!destCp?.has_ravitaillement;
+              if (isRavito || isLast) { groups.push(current); current = null; }
+            }
+            if (!groups.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>';
+            if (!products.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun aliment sélectionné en Paramètres.</p>';
+            const typeLabel = {gel:'Gels', barre:'Barres', solide:'Solide', boisson:'Boisson', capsule:'Capsules', autre:'Autres'};
+            const typeOrder = ['boisson','gel','barre','solide','capsule','autre'];
+            const groupedProducts = {};
+            for (const p of products) { const k=(String(p.type_produit||'autre').toLowerCase()); (groupedProducts[k]=groupedProducts[k]||[]).push(p); }
+            const typeKeys = [...typeOrder.filter(k=>groupedProducts[k]), ...Object.keys(groupedProducts).filter(k=>!typeOrder.includes(k))];
+
+            return groups.map((g, gi) => {
+              // representative segment = last in group
+              const repSeg = g.segments[g.segments.length - 1];
+              const repNut = (state.nutrition || []).find(x => Number(x.segment_id) === Number(repSeg.id)) || {};
+              const actual = (repNut.actual_plan_json && typeof repNut.actual_plan_json === 'object') ? repNut.actual_plan_json : {};
+              const items = (actual.items && typeof actual.items === 'object') ? actual.items : {};
+              // planned totals for reference
+              let water=0, carbs=0, sodium=0;
+              for (const seg of g.segments) {
+                const n = (state.nutrition || []).find(x => Number(x.segment_id) === Number(seg.id)) || {};
+                const d = Number(n.duree_estimee_min ?? seg.duree_totale_min ?? 0) || 0;
+                water += Number(n.eau_ml ?? ((Number(n.target_water_ml_per_h)||0) * d/60)) || 0;
+                carbs += Number(n.glucides_g ?? ((Number(n.target_carbs_g_per_h)||0) * d/60)) || 0;
+                sodium += Number(n.sodium_mg ?? ((Number(n.target_sodium_mg_per_h)||0) * d/60)) || 0;
+              }
+              const productRows = typeKeys.map(k => {
+                const prods = groupedProducts[k] || [];
+                return `<div style="margin-top:8px"><div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:4px">${esc(typeLabel[k] || k)}</div>
+                  <div style="display:flex;flex-wrap:wrap;gap:8px 14px">
+                    ${prods.map(p => {
+                      const qty = Math.max(0, Number(items[String(p.id)] ?? items[p.id] ?? 0) || 0);
+                      const checked = qty > 0;
+                      return `<label data-actual-item style="display:inline-flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #e2e8f0;border-radius:8px;background:${checked?'#f0fdf4':'#fff'}">
+                        <input type="checkbox" data-actual-check="${esc(p.id)}" ${checked ? 'checked' : ''} style="margin:0" />
+                        <span style="font-size:13px;min-width:90px">${esc(p.nom)}</span>
+                        <span style="display:inline-flex;align-items:center;gap:4px">
+                          <button type="button" class="btn btn-secondary btn-sm" data-actual-dec="${esc(p.id)}" style="padding:0 8px;line-height:1.6">-</button>
+                          <input type="number" min="0" step="1" data-actual-qty="${esc(p.id)}" value="${qty}" style="width:56px;text-align:center" />
+                          <button type="button" class="btn btn-secondary btn-sm" data-actual-inc="${esc(p.id)}" style="padding:0 8px;line-height:1.6">+</button>
+                        </span>
+                      </label>`;
+                    }).join('')}
+                  </div>
+                </div>`;
+              }).join('');
+
+              return `<div class="card" style="margin-top:10px;border:1px solid #e2e8f0" data-actual-group="${gi}" data-nut-id="${repNut.id || ''}" data-segment-id="${repSeg.id}">
+                <div class="card-body" style="padding:12px">
+                  <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+                    <div>
+                      <div style="font-weight:700">${esc(g.from)} → ${esc(g.to)}</div>
+                      <div class="strategy-muted" style="font-size:12px;margin-top:2px">Prévu : ${Math.round(water)} ml eau · ${Math.round(carbs)} g glucides · ${Math.round(sodium)} mg sodium</div>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm strategy-no-print" data-actual-save-group="${gi}">Enregistrer</button>
+                  </div>
+                  ${productRows}
+                  <div style="margin-top:10px"><label style="font-size:12px;color:#475569">Notes</label>
+                    <input type="text" data-actual-notes value="${esc(actual.notes || '')}" style="width:100%;margin-top:4px" placeholder="Ex: coca au ravito, peu mangé..." />
+                  </div>
+                </div>
+              </div>`;
+            }).join('');
+          })()}
           <p class="strategy-muted" id="nut-actual-msg" style="margin-top:8px"></p>
         </div></div>
 
@@ -1654,7 +1711,10 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     root.querySelector('[data-strategy-refresh]')?.addEventListener('click', async () => {
       const btn = root.querySelector('[data-strategy-refresh]');
       if (btn) { btn.disabled = true; btn.textContent = 'Actualisation...'; }
-      try { await doRecalc('actualisation manuelle'); }
+      try {
+        state.nutritionProducts = null; // force refresh
+        await doRecalc('actualisation manuelle');
+      }
       catch (_) { /* doRecalc handles state */ }
     });
     root.querySelector('[data-strategy-print]')?.addEventListener('click', () => window.print());
@@ -2171,29 +2231,82 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     });
 
     const nutActualMsg = () => root.querySelector('#nut-actual-msg');
-    root.querySelectorAll('[data-nut-actual-save]').forEach(btn => {
+    // +/- and checkbox behavior for actual nutrition groups
+    root.querySelectorAll('[data-actual-group]').forEach(group => {
+      const syncRow = (pid) => {
+        const qtyInput = group.querySelector(`[data-actual-qty="${CSS.escape(String(pid))}"]`);
+        const chk = group.querySelector(`[data-actual-check="${CSS.escape(String(pid))}"]`);
+        if (!qtyInput || !chk) return;
+        const v = Math.max(0, Math.round(Number(qtyInput.value || 0) || 0));
+        qtyInput.value = String(v);
+        chk.checked = v > 0;
+        const label = chk.closest('[data-actual-item]');
+        if (label) label.style.background = v > 0 ? '#f0fdf4' : '#fff';
+      };
+      group.querySelectorAll('[data-actual-inc]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const pid = btn.getAttribute('data-actual-inc');
+          const qtyInput = group.querySelector(`[data-actual-qty="${CSS.escape(String(pid))}"]`);
+          if (!qtyInput) return;
+          qtyInput.value = String(Math.max(0, Math.round(Number(qtyInput.value || 0) || 0)) + 1);
+          syncRow(pid);
+        });
+      });
+      group.querySelectorAll('[data-actual-dec]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const pid = btn.getAttribute('data-actual-dec');
+          const qtyInput = group.querySelector(`[data-actual-qty="${CSS.escape(String(pid))}"]`);
+          if (!qtyInput) return;
+          qtyInput.value = String(Math.max(0, Math.round(Number(qtyInput.value || 0) || 0) - 1));
+          syncRow(pid);
+        });
+      });
+      group.querySelectorAll('[data-actual-check]').forEach(chk => {
+        chk.addEventListener('change', () => {
+          const pid = chk.getAttribute('data-actual-check');
+          const qtyInput = group.querySelector(`[data-actual-qty="${CSS.escape(String(pid))}"]`);
+          if (!qtyInput) return;
+          if (chk.checked && (Math.round(Number(qtyInput.value || 0) || 0) <= 0)) qtyInput.value = '1';
+          if (!chk.checked) qtyInput.value = '0';
+          syncRow(pid);
+        });
+      });
+      group.querySelectorAll('[data-actual-qty]').forEach(inp => {
+        inp.addEventListener('input', () => syncRow(inp.getAttribute('data-actual-qty')));
+      });
+    });
+
+    root.querySelectorAll('[data-actual-save-group]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const segmentId = Number(btn.getAttribute('data-nut-actual-save'));
-        const row = root.querySelector(`[data-nut-actual-row="${segmentId}"]`);
-        if (!row) return;
+        const gi = btn.getAttribute('data-actual-save-group');
+        const group = root.querySelector(`[data-actual-group="${gi}"]`);
+        if (!group) return;
         btn.disabled = true;
-        const nutId = row.getAttribute('data-nut-id');
-        const get = (name) => row.querySelector(`[data-nut-actual-field="${name}"]`)?.value ?? '';
-        const actual = {
-          eau_ml: valOrNull(get('eau_ml')) != null ? Math.round(valOrNull(get('eau_ml'))) : null,
-          glucides_g: valOrNull(get('glucides_g')),
-          sodium_mg: valOrNull(get('sodium_mg')),
-          notes: strOrNull(get('notes')),
-        };
+        const nutId = group.getAttribute('data-nut-id');
+        const segmentId = Number(group.getAttribute('data-segment-id'));
+        const items = {};
+        group.querySelectorAll('[data-actual-qty]').forEach(inp => {
+          const pid = inp.getAttribute('data-actual-qty');
+          const qty = Math.max(0, Math.round(Number(inp.value || 0) || 0));
+          if (qty > 0) items[String(pid)] = qty;
+        });
+        const notes = strOrNull(group.querySelector('[data-actual-notes]')?.value ?? '');
+        const actual = { items, notes };
         try {
+          let saved;
           if (nutId) {
-            await updateNutritionSegment(roadbook.id, Number(nutId), { actual_plan_json: actual });
+            saved = await updateNutritionSegment(roadbook.id, Number(nutId), { actual_plan_json: actual });
           } else {
-            await createNutritionSegment(roadbook.id, { segment_id: segmentId, actual_plan_json: actual });
+            saved = await createNutritionSegment(roadbook.id, { segment_id: segmentId, actual_plan_json: actual });
           }
+          // update local state only (no compare/full reload needed)
+          const segIdNum = Number(segmentId);
+          const idx = (state.nutrition || []).findIndex(x => Number(x.segment_id) === segIdNum);
+          const merged = { ...(idx >= 0 ? state.nutrition[idx] : {}), ...(saved || {}), segment_id: segIdNum, actual_plan_json: actual };
+          if (idx >= 0) state.nutrition[idx] = merged; else (state.nutrition = state.nutrition || []).push(merged);
+          if (merged.id) group.setAttribute('data-nut-id', String(merged.id));
           if (nutActualMsg()) nutActualMsg().textContent = 'Consommation r?elle enregistr?e.';
-          state.nutritionProducts = state.nutritionProducts || [];
-          await load(true, true);
+          btn.disabled = false;
         } catch (e) {
           if (nutActualMsg()) nutActualMsg().textContent = `Erreur nutrition r?elle: ${e?.data?.detail || e?.message || 'inconnue'}`;
           btn.disabled = false;

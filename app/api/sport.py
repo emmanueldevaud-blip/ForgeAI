@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPException, Query, UploadFile
@@ -1050,7 +1051,25 @@ async def recalculate_roadbook_strategy(
     service: StrategyService = Depends(get_strategy_write_service),
 ):
     try:
+        t0 = time.perf_counter()
         result = await service.recalculate(roadbook_id, persist=data.persist)
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+        result["perf"] = {"recalculate_ms": elapsed_ms, "persist": bool(data.persist)}
+        if data.persist:
+            try:
+                roadbook = await service.get_owned_roadbook(roadbook_id)
+                checkpoints = await service.load_checkpoints(roadbook_id)
+                strategies = await service.load_strategies(roadbook_id)
+                fp = service._projection_fingerprint(roadbook, checkpoints, strategies)
+                from app.services.strategy_service import _COMPARE_CACHE, _COMPARE_CACHE_MAX
+                _COMPARE_CACHE[(roadbook_id, fp)] = result
+                if len(_COMPARE_CACHE) > _COMPARE_CACHE_MAX:
+                    for k in list(_COMPARE_CACHE.keys())[: len(_COMPARE_CACHE) - _COMPARE_CACHE_MAX]:
+                        _COMPARE_CACHE.pop(k, None)
+                result["projection_fingerprint"] = fp
+                result["projection_status"] = "up_to_date"
+            except Exception:
+                logger.debug("Unable to prime strategy compare cache after recalc", exc_info=True)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     return result
@@ -1059,12 +1078,25 @@ async def recalculate_roadbook_strategy(
 @router.post("/roadbooks/{roadbook_id}/strategies/compare", response_model=StrategyCompareResponse)
 async def compare_roadbook_strategies(
     roadbook_id: int,
+    recompute: bool = Query(False, description="Force recalculation instead of using cached/persisted projection"),
     service: StrategyService = Depends(get_strategy_service),
 ):
     try:
-        result = await service.compare(roadbook_id, persist=False)
+        t0 = time.perf_counter()
+        result = await service.compare(roadbook_id, persist=False, recompute=recompute)
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+        # coherence is always computed from current DB state (never stale cache)
+        result["coherence"] = service.validate_coherence(await service.get_owned_roadbook(roadbook_id), await service.load_checkpoints(roadbook_id), None)
+        perf = result.get("perf") if isinstance(result.get("perf"), dict) else {}
+        perf.update({"compare_ms": elapsed_ms, "recompute": bool(recompute), "cache_status": result.get("projection_status")})
+        result["perf"] = perf
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except Exception as e:
+        logger.exception("Strategy compare failed")
+        raise HTTPException(status_code=500, detail=f"strategy compare failed: {e}")
     return result
 
 @router.get("/garmin", response_model=GarminConnectionResponse)

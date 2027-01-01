@@ -6,6 +6,7 @@ No frontend/API concerns here.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import time
 from typing import Any, Optional
 
 from sqlalchemy import delete, select
@@ -36,6 +37,11 @@ from app.services.strategy_engine import (
 
 
 SCENARIO_ORDER = ["equilibre", "ambitieux"]
+
+# Small in-process projection cache (no DB schema change). Keyed by roadbook+fingerprint.
+_COMPARE_CACHE: dict[tuple[int, str], dict[str, Any]] = {}
+_COMPARE_CACHE_MAX = 64
+
 
 
 def _utc(dt: datetime | None) -> datetime | None:
@@ -1065,9 +1071,98 @@ class StrategyService:
 
         await self.db.flush()
 
-    async def compare(self, roadbook_id: int, persist: bool = False) -> dict[str, Any]:
+    def _projection_fingerprint(self, roadbook, checkpoints, strategies) -> str:
+        import hashlib, json
+        cp = []
+        for c in checkpoints:
+            cp.append((
+                c.id,
+                c.ord_idx,
+                float(c.km_cumule or 0),
+                float(c.km_depuis_precedent or 0),
+                float(c.dplus_depuis_precedent or 0),
+                float(c.dminus_depuis_precedent or 0),
+                # both stop fields matter (build uses stop_duration_min else temps_arret_prevu_min)
+                float(c.temps_arret_prevu_min) if c.temps_arret_prevu_min is not None else None,
+                float(c.stop_duration_min) if c.stop_duration_min is not None else None,
+                float(c.barrier_time_min_from_start) if c.barrier_time_min_from_start is not None else None,
+                bool(c.has_ravitaillement),
+            ))
+        st = []
+        for s in strategies:
+            st.append((
+                s.id,
+                s.scenario_type,
+                bool(s.is_selected),
+                s.pace_multiplier,
+                s.fatigue_base_pct_per_hour,
+                s.fatigue_dplus_pct_per_1000m,
+                s.night_slowdown_pct,
+                s.walk_grade_up_pct_threshold,
+                s.walk_speed_kmh,
+                s.stop_multiplier,
+                s.target_finish_min,
+                # parameters_json covers coeffs, night_enabled, night_window, nutrition targets, selected products etc.
+                json.dumps(s.parameters_json or {}, sort_keys=True, default=str),
+            ))
+        payload = {
+            'v': 2,
+            'rb': (
+                roadbook.id,
+                roadbook.date_heure_depart.isoformat() if roadbook.date_heure_depart else None,
+                float(roadbook.distance_totale_km or 0),
+                float(roadbook.dplus_totaux_m or 0),
+                float(roadbook.dminus_totaux_m or 0),
+                float(roadbook.temps_arret_total_min or 0) if roadbook.temps_arret_total_min is not None else None,
+            ),
+            'cp': cp,
+            'st': st,
+        }
+        return hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode('utf-8')).hexdigest()
+
+    async def compare(self, roadbook_id: int, persist: bool = False, recompute: bool = True) -> dict[str, Any]:
         # compare without forcing selected-segment persistence by default
-        return await self.recalculate(roadbook_id, persist=persist)
+        if not recompute:
+            roadbook = await self.get_owned_roadbook(roadbook_id)
+            checkpoints = await self.load_checkpoints(roadbook_id)
+            strategies = await self.load_strategies(roadbook_id)
+            fp = self._projection_fingerprint(roadbook, checkpoints, strategies)
+            cached = _COMPARE_CACHE.get((roadbook_id, fp))
+            if cached is not None:
+                out = dict(cached)
+                out["projection_status"] = "up_to_date_cache_hit"
+                out["projection_fingerprint"] = fp
+                out["perf"] = {**(out.get("perf") or {}), "cache_hit": True}
+                return out
+            # no valid cache -> compute in memory (no persist)
+            t0 = time.perf_counter()
+            result = await self.recalculate(roadbook_id, persist=False)
+            compute_ms = round((time.perf_counter() - t0) * 1000, 2)
+            fp2 = self._projection_fingerprint(roadbook, checkpoints, await self.load_strategies(roadbook_id))
+            _COMPARE_CACHE[(roadbook_id, fp2)] = result
+            if len(_COMPARE_CACHE) > _COMPARE_CACHE_MAX:
+                # drop oldest-ish arbitrary
+                for k in list(_COMPARE_CACHE.keys())[: len(_COMPARE_CACHE) - _COMPARE_CACHE_MAX]:
+                    _COMPARE_CACHE.pop(k, None)
+            result["projection_status"] = "computed_cache_miss"
+            result["projection_fingerprint"] = fp2
+            result["perf"] = {**(result.get("perf") or {}), "cache_hit": False, "compute_ms": compute_ms}
+            return result
+        t0 = time.perf_counter()
+        result = await self.recalculate(roadbook_id, persist=persist)
+        compute_ms = round((time.perf_counter() - t0) * 1000, 2)
+        try:
+            roadbook = await self.get_owned_roadbook(roadbook_id)
+            checkpoints = await self.load_checkpoints(roadbook_id)
+            strategies = await self.load_strategies(roadbook_id)
+            fp = self._projection_fingerprint(roadbook, checkpoints, strategies)
+            _COMPARE_CACHE[(roadbook_id, fp)] = result
+            result["projection_fingerprint"] = fp
+        except Exception:
+            pass
+        result["projection_status"] = "recomputed"
+        result["perf"] = {**(result.get("perf") or {}), "cache_hit": False, "compute_ms": compute_ms}
+        return result
 
     async def select_scenario(self, roadbook_id: int, scenario_type: str) -> RaceStrategy:
         roadbook = await self.get_owned_roadbook(roadbook_id)

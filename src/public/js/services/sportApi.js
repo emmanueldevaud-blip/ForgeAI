@@ -207,8 +207,9 @@ export async function recalculateRoadbook(roadbookId, data = {}) {
   return sportApi.post(`/roadbooks/${encodeURIComponent(roadbookId)}/recalculate`, data);
 }
 
-export async function compareRoadbookStrategies(roadbookId) {
-  return sportApi.post(`/roadbooks/${encodeURIComponent(roadbookId)}/strategies/compare`, {});
+export async function compareRoadbookStrategies(roadbookId, opts = {}) {
+  const recompute = opts && opts.recompute ? 'true' : 'false';
+  return sportApi.post(`/roadbooks/${encodeURIComponent(roadbookId)}/strategies/compare?recompute=${recompute}`, {});
 }
 
 export async function getInstagramAuthUrl() {

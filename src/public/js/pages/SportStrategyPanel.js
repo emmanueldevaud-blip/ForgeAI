@@ -212,10 +212,13 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     checkpoints: [], segments: [], nutrition: [], strategies: [], nutritionProducts: [],
     comparison: null, loading: true, error: null, busy: false,
     selectedScenario: null, segmentMsg: null, nutritionMsg: null,
-    activeTab: (['strategie','nutrition','params','analyse'].includes(initialTab)) ? initialTab : 'roadbook',
+    activeTab: (['strategie','nutrition','nutrition_analyse','params','analyse'].includes(initialTab)) ? initialTab : 'roadbook',
     productSelectionDirty: false,
     analysis: { loading: false, error: null, activities: [], selectedActivityId: null, applied: '', segmentLoading: false, segmentError: null, segmentAnalysis: null, segmentActivityId: null },
     coach: { messages: [], loading: false, sending: false, error: null, conversationId: null, draft: '', autoKey: null, autoLoading: false, open: false },
+    nutritionSubTab: 'synthese',
+    nutActualMsg: null,
+    nutActualDetail: {},
   };
 
   const modal = document.createElement('div');
@@ -761,6 +764,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
   function render() {
     if (!root) return;
+    const _scrollTop = root.scrollTop || 0;
+    const _modalBody = root.querySelector('.modal-body');
+    const _modalScroll = _modalBody ? _modalBody.scrollTop : 0;
     if (state.loading) { root.innerHTML = '<p class="strategy-muted">Chargement de la fiche course…</p>'; return; }
     const errorHtml = state.error ? `<div class="alert alert-danger" role="alert" style="margin-bottom:12px">${esc(state.error)}</div>` : '';
     const cmp = state.comparison;
@@ -1203,9 +1209,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           </div>` : ''}
         </div></div>
         <div class="card" data-course-section="nutrition_analyse" style="margin-bottom:16px"><div class="card-body">
-          <div class="sport-eyebrow">Nutrition</div>
-          <h3 style="margin:4px 0 8px">Analyse nutritionnelle</h3>
-          <p class="strategy-muted" style="margin:0 0 10px">Coche ce que tu as réellement consommé (ravito en ravito) et ajuste la quantité.</p>
           ${(() => {
             const cps = [...(state.checkpoints||[])].sort((a,b)=>(Number(a.ord_idx??0)-Number(b.ord_idx??0)));
             const segments = [...(state.segments||[])].sort((a,b)=>(Number(a.ord_idx??0)-Number(b.ord_idx??0)));
@@ -1226,8 +1229,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               const isRavito = !!destCp?.has_ravitaillement;
               if (isRavito || isLast) { groups.push(current); current = null; }
             }
-            if (!groups.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>';
-            if (!products.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun aliment sélectionné en Paramètres.</p>';
             const typeLabel = {gel:'Gels', barre:'Barres', solide:'Solide', boisson:'Boisson', capsule:'Capsules', autre:'Autres'};
             const typeOrder = ['boisson','gel','barre','solide','capsule','autre'];
             const groupedProducts = {};
@@ -1283,90 +1284,334 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               return out;
             };
 
-            return groups.map((g, gi) => {
-              // representative segment = last in group
+            const groupData = groups.map((g, gi) => {
               const repSeg = g.segments[g.segments.length - 1];
               const repNut = (state.nutrition || []).find(x => Number(x.segment_id) === Number(repSeg.id)) || {};
               const actual = (repNut.actual_plan_json && typeof repNut.actual_plan_json === 'object') ? repNut.actual_plan_json : {};
               const items = (actual.items && typeof actual.items === 'object') ? actual.items : {};
-              // planned totals for reference
-              let water=0, carbs=0, sodium=0;
+              const hasLegacy = !actual.items && (actual.eau_ml != null || actual.glucides_g != null || actual.sodium_mg != null);
+              const entered = Object.keys(items).length > 0 || hasLegacy; // non renseign? si aucun aliment saisi
+              let water=0, carbs=0, sodium=0, durMin=0;
               for (const seg of g.segments) {
                 const n = (state.nutrition || []).find(x => Number(x.segment_id) === Number(seg.id)) || {};
                 const d = Number(n.duree_estimee_min ?? seg.duree_totale_min ?? 0) || 0;
+                durMin += d;
                 water += Number(n.eau_ml ?? ((Number(n.target_water_ml_per_h)||0) * d/60)) || 0;
                 carbs += Number(n.glucides_g ?? ((Number(n.target_carbs_g_per_h)||0) * d/60)) || 0;
                 sodium += Number(n.sodium_mg ?? ((Number(n.target_sodium_mg_per_h)||0) * d/60)) || 0;
               }
               const plannedQty = suggestQtyForGroup(carbs, water, sodium);
-              // compute actual totals from selected product quantities
               let actualWater=0, actualCarbs=0, actualSodium=0;
-              for (const p of products) {
-                const qty = Math.max(0, Number(items[String(p.id)] ?? items[p.id] ?? 0) || 0);
-                if (!qty) continue;
-                actualWater += qty * (Number(p.volume_ml) || 0);
-                actualCarbs += qty * (Number(p.glucides_g) || 0);
-                actualSodium += qty * (Number(p.sodium_mg) || 0);
+              if (hasLegacy && Object.keys(items).length === 0) {
+                actualWater = Number(actual.eau_ml) || 0;
+                actualCarbs = Number(actual.glucides_g) || 0;
+                actualSodium = Number(actual.sodium_mg) || 0;
+              } else {
+                for (const p of products) {
+                  const hasKey = Object.prototype.hasOwnProperty.call(items, String(p.id)) || Object.prototype.hasOwnProperty.call(items, p.id);
+                  if (!hasKey) continue;
+                  const qty = Math.max(0, Number(items[String(p.id)] ?? items[p.id] ?? 0) || 0);
+                  actualWater += qty * (Number(p.volume_ml) || 0);
+                  actualCarbs += qty * (Number(p.glucides_g) || 0);
+                  actualSodium += qty * (Number(p.sodium_mg) || 0);
+                }
               }
-              const fmtDelta = (a, b, unit) => {
-                const d = Math.round((a - b) * 10) / 10;
-                const sign = d > 0 ? '+' : '';
-                const color = Math.abs(d) < 0.01 ? '#64748b' : (d < 0 ? '#dc2626' : '#166534');
-                return `<span style="color:${color};font-weight:600">${sign}${d % 1 === 0 ? d.toFixed(0) : d.toFixed(1)} ${unit}</span>`;
-              };
-              const productRows = `
-                <div style="overflow:auto;margin-top:10px">
-                  <table class="strategy-table" style="width:100%;max-width:860px">
-                    <thead><tr><th style="width:60px">Pris</th><th>Aliment</th><th>Type</th><th style="width:70px">Prévu</th><th style="width:190px">Réel (qté)</th><th style="width:80px">Écart</th></tr></thead>
-                    <tbody>
-                      ${typeKeys.map(k => (groupedProducts[k] || []).map(p => {
-                        const planned = Math.max(0, Number(plannedQty.get(p.id) || 0) || 0);
-                        const qty = Math.max(0, Number(items[String(p.id)] ?? items[p.id] ?? 0) || 0);
-                        const checked = qty > 0;
-                        const delta = Math.round((qty - planned) * 10) / 10;
-                        const deltaLabel = (planned === 0 && qty === 0) ? '<span class="strategy-muted">-</span>' : `<span style="color:${delta===0?'#64748b':(delta<0?'#dc2626':'#166534')};font-weight:600">${delta>0?'+':''}${delta}</span>`;
-                        return `<tr data-actual-item style="background:${checked?'#f0fdf4':'#fff'}">
-                          <td style="text-align:center"><input type="checkbox" data-actual-check="${esc(p.id)}" ${checked ? 'checked' : ''} /></td>
-                          <td>${esc(p.nom)}</td>
-                          <td style="color:#64748b;font-size:12px">${esc(typeLabel[k] || k)}</td>
-                          <td style="text-align:center">${planned > 0 ? planned : '<span class="strategy-muted">-</span>'}</td>
-                          <td>
-                            <span style="display:inline-flex;align-items:center;gap:6px">
-                              <button type="button" class="btn btn-secondary btn-sm" data-actual-dec="${esc(p.id)}" style="padding:0 10px;line-height:1.8">-</button>
-                              <input type="number" min="0" step="1" data-actual-qty="${esc(p.id)}" value="${qty}" style="width:64px;text-align:center" />
-                              <button type="button" class="btn btn-secondary btn-sm" data-actual-inc="${esc(p.id)}" style="padding:0 10px;line-height:1.8">+</button>
-                            </span>
-                          </td>
-                          <td style="text-align:center">${deltaLabel}</td>
-                        </tr>`;
-                      }).join('')).join('')}
-                    </tbody>
-                  </table>
-                </div>`;
+              return { gi, g, repSeg, repNut, actual, items, entered, water, carbs, sodium, durMin, plannedQty, actualWater, actualCarbs, actualSodium };
+            });
 
-              return `<div class="card" style="margin-top:10px;border:1px solid #e2e8f0" data-actual-group="${gi}" data-nut-id="${repNut.id || ''}" data-segment-id="${repSeg.id}">
-                <div class="card-body" style="padding:12px">
-                  <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
-                    <div>
-                      <div style="font-weight:700">${esc(g.from)} → ${esc(g.to)}</div>
-                      <div class="strategy-muted" style="font-size:12px;margin-top:4px">Cible : ${Math.round(water)} ml eau · ${Math.round(carbs)} g glucides · ${Math.round(sodium)} mg sodium</div>
-                    </div>
-                    <button type="button" class="btn btn-secondary btn-sm strategy-no-print" data-actual-save-group="${gi}">Enregistrer</button>
+            const enteredGroups = groupData.filter(g => g.entered);
+            const missingCount = groupData.length - enteredGroups.length;
+            const sum = (arr, k) => arr.reduce((a,b)=>a + (Number(b[k])||0), 0);
+            const totals = {
+              waterPlan: sum(groupData, 'water'), waterReal: sum(enteredGroups, 'actualWater'),
+              carbsPlan: sum(groupData, 'carbs'), carbsReal: sum(enteredGroups, 'actualCarbs'),
+              sodiumPlan: sum(groupData, 'sodium'), sodiumReal: sum(enteredGroups, 'actualSodium'),
+            };
+            const pct = (real, plan) => plan > 0 ? ((real/plan)*100) : null;
+            const gapPct = (real, plan) => plan > 0 ? (((real-plan)/plan)*100) : null;
+            const fmtSigned = (v, digits=0) => { if (v==null || !isFinite(v)) return '-'; const s=v>0?'+':''; return s + (digits?Number(v).toFixed(digits):String(Math.round(v))); };
+            const statusColor = (gp) => { if (gp==null) return '#94a3b8'; const a=Math.abs(gp); if (a<=10) return '#16a34a'; if (a<=25) return '#d97706'; return '#dc2626'; };
+            const statusBg = (gp) => { if (gp==null) return '#f1f5f9'; const a=Math.abs(gp); if (a<=10) return '#dcfce7'; if (a<=25) return '#fef3c7'; return '#fee2e2'; };
+            const statusLabel = (gp) => { if (gp==null) return 'Non renseigné'; const a=Math.abs(gp); if (a<=10) return 'Proche'; if (a<=25) return 'À surveiller'; return 'Écart important'; };
+
+            const sub = (['synthese','ravitaillements','evolution','enseignements'].includes(state.nutritionSubTab)) ? state.nutritionSubTab : 'synthese';
+            const subBtn = (key, label) => `<button type="button" class="sport-tab${sub===key?' active':''}" data-nut-subtab="${key}">${label}</button>`;
+            const roadbookCompleted = !isFutureCourse;
+            const completionLabel = roadbookCompleted ? 'Course termin?e' : 'Course ? venir';
+            const goalDate = state.roadbook?.goal_date || state.roadbook?.date || state.roadbook?.race_date || '';
+
+            const syntheseHtml = () => {
+              const cards = [
+                { key:'Eau', plan: totals.waterPlan/1000, real: totals.waterReal/1000, unit:'L', digits:2, rawPlan: totals.waterPlan, rawReal: totals.waterReal, rawUnit:'ml' },
+                { key:'Glucides', plan: totals.carbsPlan, real: totals.carbsReal, unit:'g', digits:0, rawPlan: totals.carbsPlan, rawReal: totals.carbsReal, rawUnit:'g' },
+                { key:'Sodium', plan: totals.sodiumPlan/1000, real: totals.sodiumReal/1000, unit:'g', digits:2, rawPlan: totals.sodiumPlan, rawReal: totals.sodiumReal, rawUnit:'mg', displayPlan: totals.sodiumPlan, displayReal: totals.sodiumReal, displayUnit:'mg' },
+              ];
+              const summaryCards = cards.map(c => {
+                const p = gapPct(c.rawReal, c.rawPlan);
+                const color = statusColor(p);
+                const bg = statusBg(p);
+                const realDisplay = c.displayReal != null ? `${Math.round(c.displayReal)} ${c.displayUnit}` : `${num(c.real,c.digits)} ${c.unit}`;
+                const planDisplay = c.displayPlan != null ? `${Math.round(c.displayPlan)} ${c.displayUnit}` : `${num(c.plan,c.digits)} ${c.unit}`;
+                const gapDisplay = c.displayReal != null ? `${fmtSigned(c.displayReal - c.displayPlan,0)} ${c.displayUnit}` : `${fmtSigned(c.real-c.plan, c.digits)} ${c.unit}`;
+                return `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;min-width:220px;flex:1">
+                  <div style="font-size:12px;color:#64748b;font-weight:700;text-transform:uppercase;letter-spacing:.04em">${esc(c.key)}</div>
+                  <div style="font-size:28px;font-weight:800;color:#0f172a;margin-top:6px">${realDisplay}</div>
+                  <div style="font-size:13px;color:#475569;margin-top:4px">Prévu : ${planDisplay}</div>
+                  <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <span style="background:${bg};color:${color};padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700">${statusLabel(p)}</span>
+                    <span style="font-size:12px;color:#475569">Écart : ${gapDisplay}${p!=null?` (${fmtSigned(p,1)} %)`:''}</span>
                   </div>
-                  <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12px">
-                    <span><strong>Eau</strong> prévu ${Math.round(water)} ml · réel ${Math.round(actualWater)} ml · écart ${fmtDelta(actualWater, water, 'ml')}</span>
-                    <span><strong>Glucides</strong> prévu ${Math.round(carbs)} g · réel ${Math.round(actualCarbs)} g · écart ${fmtDelta(actualCarbs, carbs, 'g')}</span>
-                    <span><strong>Sodium</strong> prévu ${Math.round(sodium)} mg · réel ${Math.round(actualSodium)} mg · écart ${fmtDelta(actualSodium, sodium, 'mg')}</span>
+                </div>`;
+              }).join('');
+
+              const bar = (label, real, plan, unit) => {
+                const p = pct(real, plan);
+                const gp = gapPct(real, plan);
+                const color = statusColor(gp);
+                const width = p==null ? 0 : Math.max(0, Math.min(140, p));
+                const marker = 100;
+                return `<div style="margin-top:14px">
+                  <div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:6px"><strong>${esc(label)}</strong><span style="color:#475569">${Math.round(real)} / ${Math.round(plan)} ${unit} (${p!=null?Math.round(p)+'%':'-'})</span></div>
+                  <div style="position:relative;height:14px;background:#e2e8f0;border-radius:999px;overflow:hidden">
+                    <div style="position:absolute;left:0;top:0;bottom:0;width:${Math.min(width,100)}%;background:${color};border-radius:999px"></div>
+                    ${p>100?`<div style="position:absolute;left:100%;top:0;bottom:0;width:${Math.min(width-100,40)}%;background:${color};opacity:.35"></div>`:''}
+                    <div style="position:absolute;left:${marker}%;top:-2px;bottom:-2px;width:2px;background:#0f172a;opacity:.35" title="Objectif"></div>
                   </div>
-                  ${productRows}
-                  <div style="margin-top:10px"><label style="font-size:12px;color:#475569">Notes</label>
-                    <input type="text" data-actual-notes value="${esc(actual.notes || '')}" style="width:100%;margin-top:4px" placeholder="Ex: coca au ravito, peu mangé..." />
-                  </div>
+                </div>`;
+              };
+
+              const rows = groupData.map((d) => {
+                const wgp = gapPct(d.actualWater, d.water);
+                const cgp = gapPct(d.actualCarbs, d.carbs);
+                const sgp = gapPct(d.actualSodium, d.sodium);
+                const badge = (gp) => `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:${statusBg(gp)};color:${statusColor(gp)}">${statusLabel(gp)}</span>`;
+                const detailOpen = !!state.nutActualDetail[d.gi];
+                return `<tr style="background:${d.entered?'#fff':'#fafafa'}">
+                  <td><strong>${esc(d.g.from)} → ${esc(d.g.to)}</strong>${!d.entered?'<div style="font-size:11px;color:#b45309">Non renseigné</div>':''}</td>
+                  <td>${Math.round(d.actualWater)} / ${Math.round(d.water)} ml<div style="font-size:11px;color:${statusColor(wgp)}">${fmtSigned(wgp,1)}%</div></td>
+                  <td>${Math.round(d.actualCarbs)} / ${Math.round(d.carbs)} g<div style="font-size:11px;color:${statusColor(cgp)}">${fmtSigned(cgp,1)}%</div></td>
+                  <td>${Math.round(d.actualSodium)} / ${Math.round(d.sodium)} mg<div style="font-size:11px;color:${statusColor(sgp)}">${fmtSigned(sgp,1)}%</div></td>
+                  <td>${badge(wgp)}</td>
+                  <td><button type="button" class="btn btn-secondary btn-sm" data-nut-detail="${d.gi}">${detailOpen?'Masquer':'Voir détail'}</button></td>
+                </tr>${detailOpen ? `<tr><td colspan="6" style="background:#f8fafc"><div style="font-size:12px;color:#475569">Durée estimée: ${Math.round(d.durMin)} min. Notes: ${esc(d.actual.notes || '—')}. ${d.entered?'Données saisies.':'Aucune saisie réelle (exclu des totaux globaux).'} </div></td></tr>` : ''}`;
+              }).join('');
+
+              const takeaways = [];
+              if (missingCount > 0) takeaways.push(`${missingCount} tronçon(s) non renseigné(s) : totaux réels calculés sur les tronçons saisis uniquement.`);
+              const gWater = gapPct(totals.waterReal, sum(enteredGroups,'water'));
+              const gCarbs = gapPct(totals.carbsReal, sum(enteredGroups,'carbs'));
+              const gSodium = gapPct(totals.sodiumReal, sum(enteredGroups,'sodium'));
+              if (gWater!=null && Math.abs(gWater)>10) takeaways.push(`Hydratation : ${totals.waterReal < sum(enteredGroups,'water') ? 'en dessous' : 'au-dessus'} du prévu sur les tronçons saisis (${fmtSigned(gWater,1)} %, ${fmtSigned(totals.waterReal-sum(enteredGroups,'water'),0)} ml).`);
+              if (gCarbs!=null && Math.abs(gCarbs)>10) takeaways.push(`Glucides : ${totals.carbsReal < sum(enteredGroups,'carbs') ? 'en dessous' : 'au-dessus'} du prévu (${fmtSigned(gCarbs,1)} %, ${fmtSigned(totals.carbsReal-sum(enteredGroups,'carbs'),0)} g).`);
+              if (gSodium!=null && Math.abs(gSodium)>10) takeaways.push(`Sodium : ${totals.sodiumReal < sum(enteredGroups,'sodium') ? 'en dessous' : 'au-dessus'} du prévu (${fmtSigned(gSodium,1)} %, ${fmtSigned(totals.sodiumReal-sum(enteredGroups,'sodium'),0)} mg).`);
+              if (!takeaways.length) takeaways.push(enteredGroups.length ? 'Écarts globalement proches des objectifs sur les tronçons saisis.' : 'Aucune donnée réelle saisie pour le moment.');
+
+              return `
+                <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:14px">${summaryCards}</div>
+                ${missingCount>0?`<p class="strategy-muted" style="margin-top:10px">Données partielles : ${enteredGroups.length}/${groupData.length} tronçons renseignés. Les totaux réels excluent les tronçons non renseignés.</p>`:''}
+                <div style="margin-top:18px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:16px">
+                  <div style="font-weight:700;margin-bottom:6px">Comparaison prévu / réel (tronçons saisis)</div>
+                  ${bar('Hydratation', totals.waterReal, sum(enteredGroups,'water'), 'ml')}
+                  ${bar('Glucides', totals.carbsReal, sum(enteredGroups,'carbs'), 'g')}
+                  ${bar('Sodium', totals.sodiumReal, sum(enteredGroups,'sodium'), 'mg')}
                 </div>
+                <div style="margin-top:18px">
+                  <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
+                    <div style="font-weight:700">Détail par ravitaillement</div>
+                    <span class="strategy-muted" style="font-size:12px">Prévu / réel / écart</span>
+                  </div>
+                  <div style="overflow:auto;margin-top:10px"><table class="strategy-table" style="width:100%">
+                    <thead><tr><th>Tronçon</th><th>Eau</th><th>Glucides</th><th>Sodium</th><th>Statut</th><th></th></tr></thead>
+                    <tbody>${rows || '<tr><td colspan="6" class="strategy-muted">Aucun tronçon.</td></tr>'}</tbody>
+                  </table></div>
+                </div>
+                <div style="margin-top:18px;background:#0f172a;color:#e2e8f0;border-radius:14px;padding:16px">
+                  <div style="font-weight:700;margin-bottom:8px">À retenir</div>
+                  <ul style="margin:0;padding-left:18px;line-height:1.7">${takeaways.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
+                </div>`;
+            };
+
+            const ravitaillementsHtml = () => {
+              if (!groups.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>';
+              if (!products.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun aliment sélectionné en Paramètres.</p>';
+              return groupData.map((d) => {
+                const g = d.g;
+                const rows = typeKeys.map(k => (groupedProducts[k] || []).map(p => {
+                  const planned = Math.max(0, Number(d.plannedQty.get(p.id) || 0) || 0);
+                  const hasKey = Object.prototype.hasOwnProperty.call(d.items, String(p.id)) || Object.prototype.hasOwnProperty.call(d.items, p.id);
+                  const qty = hasKey ? Math.max(0, Number(d.items[String(p.id)] ?? d.items[p.id] ?? 0) || 0) : 0;
+                  const entered = hasKey;
+                  const delta = qty - planned;
+                  const deltaLabel = (!entered && planned===0) ? '<span class="strategy-muted">-</span>' : (!entered ? '<span class="strategy-muted">non saisi</span>' : `<span style="color:${delta===0?'#64748b':(delta<0?'#dc2626':'#166534')};font-weight:600">${delta>0?'+':''}${delta}</span>`);
+                  return `<tr data-actual-item style="background:${entered ? (qty>0?'#f0fdf4':'#fff7ed') : '#fff'}">
+                    <td style="text-align:center"><input type="checkbox" data-actual-check="${esc(p.id)}" ${entered ? 'checked' : ''} /></td>
+                    <td>${esc(p.nom)}</td>
+                    <td style="color:#64748b;font-size:12px">${esc(typeLabel[k] || k)}</td>
+                    <td style="text-align:center">${planned > 0 ? planned : '<span class="strategy-muted">-</span>'}</td>
+                    <td>
+                      <span style="display:inline-flex;align-items:center;gap:6px">
+                        <button type="button" class="btn btn-secondary btn-sm" data-actual-dec="${esc(p.id)}" style="padding:0 10px;line-height:1.8">-</button>
+                        <input type="number" min="0" step="1" data-actual-qty="${esc(p.id)}" value="${entered ? qty : 0}" placeholder="0" style="width:64px;text-align:center${!entered?';opacity:.55':''}" />
+                        <button type="button" class="btn btn-secondary btn-sm" data-actual-inc="${esc(p.id)}" style="padding:0 10px;line-height:1.8">+</button>
+                      </span>
+                    </td>
+                    <td style="text-align:center">${deltaLabel}</td>
+                  </tr>`;
+                }).join('')).join('');
+
+                const wgp = gapPct(d.actualWater, d.water); const cgp = gapPct(d.actualCarbs, d.carbs); const sgp = gapPct(d.actualSodium, d.sodium);
+                const mini = (label, real, plan, unit, gp) => `<span style="padding:4px 8px;border-radius:8px;background:${statusBg(gp)};color:${statusColor(gp)};font-size:12px"><strong>${label}</strong> ${Math.round(real)}/${Math.round(plan)} ${unit}</span>`;
+
+                return `<div class="card" style="margin-top:12px;border:1px solid #e2e8f0" data-actual-group="${d.gi}" data-nut-id="${d.repNut.id || ''}" data-segment-id="${d.repSeg.id}">
+                  <div class="card-body" style="padding:14px">
+                    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+                      <div>
+                        <div style="font-weight:700;font-size:16px">${esc(g.from)} → ${esc(g.to)}</div>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+                          ${mini('Eau', d.actualWater, d.water, 'ml', wgp)}
+                          ${mini('Glucides', d.actualCarbs, d.carbs, 'g', cgp)}
+                          ${mini('Sodium', d.actualSodium, d.sodium, 'mg', sgp)}
+                          <span style="padding:4px 8px;border-radius:8px;background:#f1f5f9;color:#475569;font-size:12px">${Math.round(d.durMin)} min</span>
+                        </div>
+                      </div>
+                      <div style="display:flex;gap:8px;align-items:center">
+                        <span class="strategy-muted" style="font-size:12px">${d.entered ? 'Saisi' : 'Non renseigné'}</span>
+                        <button type="button" class="btn btn-primary btn-sm strategy-no-print" data-actual-save-group="${d.gi}">Enregistrer</button>
+                      </div>
+                    </div>
+                    <div style="overflow:auto;margin-top:10px">
+                      <table class="strategy-table" style="width:100%;max-width:860px">
+                        <thead><tr><th style="width:60px">Pris</th><th>Aliment</th><th>Type</th><th style="width:70px">Prévu</th><th style="width:190px">Réel (qté)</th><th style="width:90px">Écart</th></tr></thead>
+                        <tbody>${rows}</tbody>
+                      </table>
+                    </div>
+                    <div style="margin-top:10px"><label style="font-size:12px;color:#475569">Notes</label>
+                      <input type="text" data-actual-notes value="${esc(d.actual.notes || '')}" style="width:100%;margin-top:4px" placeholder="Ex: coca au ravito, peu mangé..." />
+                    </div>
+                  </div>
+                </div>`;
+              }).join('');
+            };
+
+            const evolutionHtml = () => {
+              if (!groupData.length) return '<p class="strategy-muted">Aucune donnée.</p>';
+              const maxVal = (keyPlan, keyReal) => Math.max(1, ...groupData.map(d => Math.max(Number(d[keyPlan])||0, Number(d[keyReal])||0)));
+              const wMax = maxVal('water','actualWater');
+              const cMax = maxVal('carbs','actualCarbs');
+              const sMax = maxVal('sodium','actualSodium');
+              const chart = (title, unit, planKey, realKey, maxV, colorReal, colorPlan) => {
+                const rows = groupData.map(d => {
+                  const plan = Number(d[planKey])||0;
+                  const real = Number(d[realKey])||0;
+                  const ph = Math.round((plan/maxV)*100);
+                  const rh = Math.round((real/maxV)*100);
+                  return `<div style="flex:1;min-width:70px;text-align:center">
+                    <div style="height:160px;display:flex;align-items:flex-end;justify-content:center;gap:6px;padding:0 4px;border-bottom:1px solid #cbd5e1">
+                      <div title="Prévu ${Math.round(plan)} ${unit}" style="width:18px;height:${Math.max(2,ph)}%;background:${colorPlan};border-radius:4px 4px 0 0;opacity:.55"></div>
+                      <div title="Réel ${Math.round(real)} ${unit}" style="width:18px;height:${Math.max(2,rh)}%;background:${d.entered?colorReal:'#cbd5e1'};border-radius:4px 4px 0 0"></div>
+                    </div>
+                    <div style="font-size:10px;color:#64748b;margin-top:6px;line-height:1.2">${esc(d.g.to)}</div>
+                    <div style="font-size:10px;color:#0f172a;margin-top:2px">${d.entered?Math.round(real):'—'} / ${Math.round(plan)}</div>
+                  </div>`;
+                }).join('');
+                return `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px;margin-top:12px">
+                  <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+                    <div style="font-weight:700">${esc(title)}</div>
+                    <div style="font-size:12px;color:#64748b"><span style="display:inline-block;width:10px;height:10px;background:${colorPlan};opacity:.55;border-radius:2px"></span> Prévu <span style="display:inline-block;width:10px;height:10px;background:${colorReal};border-radius:2px;margin-left:8px"></span> Réel (${unit})</div>
+                  </div>
+                  <div style="display:flex;gap:8px;overflow:auto;margin-top:12px">${rows}</div>
+                </div>`;
+              };
+              const missing = groupData.filter(d=>!d.entered).length;
+              return `
+                ${missing?`<p class="strategy-muted" style="margin-top:8px">${missing} tronçon(s) non renseigné(s) : barres réelles grisées, pas d'interpolation.</p>`:''}
+                ${chart('Hydratation par tronçon','ml','water','actualWater',wMax,'#0ea5e9','#93c5fd')}
+                ${chart('Glucides par tronçon','g','carbs','actualCarbs',cMax,'#f59e0b','#fcd34d')}
+                ${chart('Sodium par tronçon','mg','sodium','actualSodium',sMax,'#8b5cf6','#c4b5fd')}
+              `;
+            };
+
+            const enseignementsHtml = () => {
+              if (!groupData.length) return '<p class="strategy-muted">Aucune donnée.</p>';
+              const entered = groupData.filter(d=>d.entered);
+              const facts = [];
+              const hypotheses = [];
+              const recos = [];
+              if (!entered.length) {
+                facts.push('Aucune consommation réelle saisie.');
+                recos.push('Renseigne les ravitaillements consommés pour obtenir une analyse.');
+              } else {
+                const gWater = gapPct(sum(entered,'actualWater'), sum(entered,'water'));
+                const gCarbs = gapPct(sum(entered,'actualCarbs'), sum(entered,'carbs'));
+                const gSodium = gapPct(sum(entered,'actualSodium'), sum(entered,'sodium'));
+                if (gWater!=null) facts.push(`Hydratation réelle ${fmtSigned(gWater,1)} % vs prévu sur les tronçons saisis.`);
+                if (gCarbs!=null) facts.push(`Glucides réels ${fmtSigned(gCarbs,1)} % vs prévu sur les tronçons saisis.`);
+                if (gSodium!=null) facts.push(`Sodium réel ${fmtSigned(gSodium,1)} % vs prévu sur les tronçons saisis.`);
+
+                const prodStats = products.map(p => {
+                  let planned=0, real=0, realKnown=0;
+                  for (const d of groupData) {
+                    planned += Number(d.plannedQty.get(p.id)||0);
+                    const hasKey = Object.prototype.hasOwnProperty.call(d.items, String(p.id)) || Object.prototype.hasOwnProperty.call(d.items, p.id);
+                    if (d.entered && hasKey) { real += Number(d.items[String(p.id)] ?? d.items[p.id] ?? 0) || 0; realKnown++; }
+                  }
+                  return { p, planned, real, realKnown };
+                }).filter(x => x.planned>0 || x.real>0);
+                const under = prodStats.filter(x => x.planned>0 && x.real < x.planned).sort((a,b)=> (a.real-a.planned)-(b.real-b.planned)).slice(0,4);
+                const over = prodStats.filter(x => x.real > x.planned).sort((a,b)=> (b.real-b.planned)-(a.real-a.planned)).slice(0,4);
+                if (under.length) facts.push(`Sous-consommés vs suggestion : ${under.map(x=>`${x.p.nom} (${x.real}/${x.planned})`).join(', ')}.`);
+                if (over.length) facts.push(`Sur-consommés vs suggestion : ${over.map(x=>`${x.p.nom} (${x.real}/${x.planned})`).join(', ')}.`);
+
+                const worst = [...entered].map(d=>({d,score:Math.abs(gapPct(d.actualCarbs,d.carbs)||0)+Math.abs(gapPct(d.actualWater,d.water)||0)+Math.abs(gapPct(d.actualSodium,d.sodium)||0)})).sort((a,b)=>b.score-a.score)[0];
+                if (worst && worst.score>30) facts.push(`Plus gros écart cumulé : ${worst.d.g.from} → ${worst.d.g.to}.`);
+
+                if (entered.length>=2) {
+                  const first = entered[0]; const last = entered[entered.length-1];
+                  const c1 = (first.durMin>0)?(first.actualCarbs/(first.durMin/60)):null;
+                  const c2 = (last.durMin>0)?(last.actualCarbs/(last.durMin/60)):null;
+                  if (c1!=null && c2!=null && Math.abs(c2-c1) > 5) hypotheses.push(`Les glucides/h estimés varient entre le début (${Math.round(c1)} g/h) et la fin (${Math.round(c2)} g/h) sur les tronçons saisis (estimation basée sur durées planifiées).`);
+                }
+                if (gCarbs!=null && gCarbs < -10) recos.push(`Prévoir une stratégie glucides plus facile à exécuter (aliments plus tolérés/fractionnés) pour se rapprocher de la cible.`);
+                if (gWater!=null && gWater < -10) recos.push(`Anticiper les besoins hydriques par tronçon (repères visuels/flasques) pour limiter le sous-apport.`);
+                if (gSodium!=null && Math.abs(gSodium) > 15) recos.push(`Ajuster la répartition sodium (boisson/capsules) selon les conditions et la tolérance.`);
+                if (!recos.length) recos.push('Conserver la structure actuelle et confirmer sur une prochaine sortie longue.');
+              }
+              hypotheses.push('Les constats ci-dessus sont calculés à partir des données saisies ; ils ne constituent pas un avis médical.');
+
+              const block = (title, items, color) => `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px;margin-top:12px">
+                <div style="font-weight:700;color:${color};margin-bottom:8px">${esc(title)}</div>
+                <ul style="margin:0;padding-left:18px;line-height:1.7;color:#334155">${items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>
               </div>`;
-            }).join('');
-          })()}
+              return `
+                <p class="strategy-muted" style="margin-top:8px">Analyse basée sur les données saisies. Aucune modification automatique de la stratégie.</p>
+                ${block('Constats (données)', facts.length?facts:['Aucun constat.'], '#0f172a')}
+                ${block('Hypothèses (à confirmer)', hypotheses, '#92400e')}
+                ${block('Pistes pour la prochaine course', recos, '#166534')}
+              `;
+            };
+
+            return `
+          <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+            <div>
+              <div class="sport-eyebrow">Nutrition</div>
+              <h3 style="margin:4px 0 4px">Analyse nutritionnelle</h3>
+              <div class="strategy-muted">${esc(state.roadbook?.name || '')}${goalDate ? ` · ${esc(String(goalDate))}` : ''}${(state.roadbook?.distance_km||state.roadbook?.distance_totale_km)?` · ${num(state.roadbook.distance_km || state.roadbook.distance_totale_km,1)} km`:''}${(state.roadbook?.dplus_m||state.roadbook?.denivele_positif_total_m)?` · D+ ${Math.round(Number(state.roadbook.dplus_m || state.roadbook.denivele_positif_total_m))} m`:''} · ${completionLabel}</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm strategy-no-print" onclick="window.print()">Imprimer / PDF</button>
+          </div>
+          <div class="sport-tabs" style="margin-top:12px">
+            ${subBtn('synthese','Synthèse')}
+            ${subBtn('ravitaillements','Ravitaillements')}
+            ${subBtn('evolution','Évolution')}
+            ${subBtn('enseignements','Enseignements')}
+          </div>
           <p class="strategy-muted" id="nut-actual-msg" style="margin-top:8px">${esc(state.nutActualMsg || '')}</p>
+          <div data-nut-subtab-panel="synthese" style="display:${sub==='synthese'?'block':'none'}">${syntheseHtml()}</div>
+          <div data-nut-subtab-panel="ravitaillements" style="display:${sub==='ravitaillements'?'block':'none'}">${ravitaillementsHtml()}</div>
+          <div data-nut-subtab-panel="evolution" style="display:${sub==='evolution'?'block':'none'}">${evolutionHtml()}</div>
+          <div data-nut-subtab-panel="enseignements" style="display:${sub==='enseignements'?'block':'none'}">${enseignementsHtml()}</div>
+          `;
+          })()}
         </div></div>
 
         ${analysisSectionHtml()}
@@ -1705,6 +1950,10 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     root.style.marginRight = (state.coach?.open && canShift) ? 'min(560px, calc(100vw - 24px))' : '';
     root.style.transition = 'margin-right .2s ease';
     bind();
+    // restore scroll after full re-render
+    const _mb = root.querySelector('.modal-body');
+    if (_mb && _modalScroll) _mb.scrollTop = _modalScroll;
+    root.scrollTop = _scrollTop;
   }
 
   function bind() {
@@ -1911,7 +2160,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           if (autoMsg()) autoMsg().textContent = 'Param\u00e8tres enregistr\u00e9s. Recalcul termin\u00e9 (affichage mis \u00e0 jour au prochain affichage).';
           return;
         }
-        await load(true, true);
+        // Recalc already returned fresh comparison; reload lists only (no second compare call).
+        await load(false, true);
         if (onChanged) await onChanged();
       } catch (e) {
         state.error = e?.data?.detail || e?.message || 'Erreur de recalcul';
@@ -1936,7 +2186,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           btn.disabled = true;
           await selectStrategy(roadbook.id, strat.id, scenarioType);
           state.selectedScenario = scenarioType;
-          await load(true, true);
+          // selectStrategy already recalculated server-side; refresh lists + comparison (read/compute, no double persist)
+          state.comparison = await compareRoadbookStrategies(roadbook.id, { recompute: false }).catch(() => state.comparison);
+          await load(false, true);
           if (onChanged) await onChanged();
         } catch (e) {
           state.error = e?.data?.detail || e?.message || 'Erreur de sélection';
@@ -1998,7 +2250,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         await createCheckpoint(roadbook.id, full);
         if (cpMsg()) cpMsg().textContent = 'Checkpoint ajouté.';
         state.focusLastCheckpoint = true;
-        await load(Boolean(state.comparison));
+        await load(false, true);
         scheduleRecalc(800);
       } catch (e) {
         if (cpMsg()) cpMsg().textContent = `Erreur ajout: ${e?.data?.detail || e?.message || 'inconnue'}`;
@@ -2310,17 +2562,35 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     });
 
     const nutActualMsg = () => root.querySelector('#nut-actual-msg');
+
+    root.querySelectorAll('[data-nut-subtab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.nutritionSubTab = btn.getAttribute('data-nut-subtab') || 'synthese';
+        render();
+      });
+    });
+    root.querySelectorAll('[data-nut-detail]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const k = String(btn.getAttribute('data-nut-detail'));
+        state.nutActualDetail = { ...(state.nutActualDetail || {}), [k]: !state.nutActualDetail?.[k] };
+        render();
+      });
+    });
+
     // +/- and checkbox behavior for actual nutrition groups
     root.querySelectorAll('[data-actual-group]').forEach(group => {
-      const syncRow = (pid) => {
+      const syncRow = (pid, opts = {}) => {
         const qtyInput = group.querySelector(`[data-actual-qty="${CSS.escape(String(pid))}"]`);
         const chk = group.querySelector(`[data-actual-check="${CSS.escape(String(pid))}"]`);
         if (!qtyInput || !chk) return;
         const v = Math.max(0, Math.round(Number(qtyInput.value || 0) || 0));
         qtyInput.value = String(v);
-        chk.checked = v > 0;
-        const label = chk.closest('[data-actual-item]');
-        if (label) label.style.background = v > 0 ? '#f0fdf4' : '#fff';
+        if (opts.forceChecked !== undefined) chk.checked = !!opts.forceChecked;
+        // checked = entered (can be 0). unchecked = not entered.
+        const entered = chk.checked;
+        qtyInput.style.opacity = entered ? '1' : '.55';
+        const row = chk.closest('[data-actual-item]');
+        if (row) row.style.background = !entered ? '#fff' : (v > 0 ? '#f0fdf4' : '#fff7ed');
       };
       group.querySelectorAll('[data-actual-inc]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -2328,7 +2598,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           const qtyInput = group.querySelector(`[data-actual-qty="${CSS.escape(String(pid))}"]`);
           if (!qtyInput) return;
           qtyInput.value = String(Math.max(0, Math.round(Number(qtyInput.value || 0) || 0)) + 1);
-          syncRow(pid);
+          syncRow(pid, { forceChecked: true });
         });
       });
       group.querySelectorAll('[data-actual-dec]').forEach(btn => {
@@ -2336,8 +2606,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           const pid = btn.getAttribute('data-actual-dec');
           const qtyInput = group.querySelector(`[data-actual-qty="${CSS.escape(String(pid))}"]`);
           if (!qtyInput) return;
-          qtyInput.value = String(Math.max(0, Math.round(Number(qtyInput.value || 0) || 0) - 1));
-          syncRow(pid);
+          const next = Math.max(0, Math.round(Number(qtyInput.value || 0) || 0) - 1);
+          qtyInput.value = String(next);
+          syncRow(pid, { forceChecked: true }); // remains entered even at 0
         });
       });
       group.querySelectorAll('[data-actual-check]').forEach(chk => {
@@ -2346,12 +2617,16 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           const qtyInput = group.querySelector(`[data-actual-qty="${CSS.escape(String(pid))}"]`);
           if (!qtyInput) return;
           if (chk.checked && (Math.round(Number(qtyInput.value || 0) || 0) <= 0)) qtyInput.value = '1';
-          if (!chk.checked) qtyInput.value = '0';
-          syncRow(pid);
+          // if unchecked -> not entered (keep value but mark not entered; save will ignore)
+          syncRow(pid, { forceChecked: chk.checked });
         });
       });
       group.querySelectorAll('[data-actual-qty]').forEach(inp => {
-        inp.addEventListener('input', () => syncRow(inp.getAttribute('data-actual-qty')));
+        inp.addEventListener('input', () => {
+          const pid = inp.getAttribute('data-actual-qty');
+          const chk = group.querySelector(`[data-actual-check="${CSS.escape(String(pid))}"]`);
+          syncRow(pid, { forceChecked: chk ? chk.checked : true });
+        });
       });
     });
 
@@ -2366,8 +2641,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         const items = {};
         group.querySelectorAll('[data-actual-qty]').forEach(inp => {
           const pid = inp.getAttribute('data-actual-qty');
+          const chk = group.querySelector(`[data-actual-check="${CSS.escape(String(pid))}"]`);
+          const entered = !!chk?.checked;
+          if (!entered) return; // not entered => absent
           const qty = Math.max(0, Math.round(Number(inp.value || 0) || 0));
-          if (qty > 0) items[String(pid)] = qty;
+          items[String(pid)] = qty; // 0 is valid (explicitly entered as 0)
         });
         const notes = strOrNull(group.querySelector('[data-actual-notes]')?.value ?? '');
         const actual = { items, notes };

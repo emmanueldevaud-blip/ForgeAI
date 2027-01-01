@@ -321,9 +321,7 @@ export function dryingTimeline(cycle) {
     ? `Phase ${currentIndex} sur ${total} · ${percentLabel}`
     : (isCycleDone ? `Terminé · ${percentLabel}` : `Non démarré · ${percentLabel}`);
 
-  const dataNote = (!allDurationsKnown || (!phaseStartedAt && hasCurrent && !isCycleDone))
-    ? `<div style="margin-top:8px;font-size:11px;color:#8b96a3">Progression calculée à partir des données disponibles${!allDurationsKnown ? ' (durées de phase manquantes)' : ''}${(!phaseStartedAt && hasCurrent && !isCycleDone) ? ' (date de début de phase manquante)' : ''}.</div>`
-    : '';
+  const dataNote = '';
 
   return `
     <div class="domo-phase-progress" style="background:#fff">

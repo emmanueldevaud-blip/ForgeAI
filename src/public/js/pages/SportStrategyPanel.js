@@ -797,7 +797,11 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       const d = new Date(s + 'T23:59:59');
       return !Number.isNaN(d.getTime()) && d.getTime() > Date.now();
     })();
-    const allowedTabs = ['strategie','nutrition','nutrition_analyse','params'].concat(isFutureCourse ? [] : ['analyse']);
+    const isCourseDone = ['done','completed','achieved'].includes(String(goal?.status || state.roadbook?.status || '').toLowerCase());
+  const allowedTabs = ['strategie','nutrition']
+    .concat(isCourseDone ? ['nutrition_analyse'] : [])
+    .concat(['params'])
+    .concat(isFutureCourse ? [] : ['analyse']);
     const tab = allowedTabs.includes(state.activeTab) ? state.activeTab : 'roadbook';
     const tabBtn = (key, label) => `<button type="button" id="course-tab-${key}" class="tab-button ${tab===key?'tab-button--active':''}" data-course-tab="${key}" role="tab" aria-controls="course-panel-${key}" aria-selected="${tab===key?'true':'false'}" tabindex="${tab===key?'0':'-1'}">${label}</button>`;
 
@@ -866,7 +870,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           ${tabBtn('strategie','Stratégie de course')}
           ${isFutureCourse ? '' : tabBtn('analyse','Analyse de course')}
           ${tabBtn('nutrition','Stratégie nutritionnelle')}
-          ${tabBtn('nutrition_analyse','Analyse nutritionnelle')}
+          ${isCourseDone ? tabBtn('nutrition_analyse','Analyse nutritionnelle') : ''}
           ${tabBtn('params','Paramètres')}
       </div>
 
@@ -1326,10 +1330,12 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             const enteredGroups = groupData.filter(g => g.entered);
             const missingCount = groupData.length - enteredGroups.length;
             const sum = (arr, k) => arr.reduce((a,b)=>a + (Number(b[k])||0), 0);
+            const planGroups = (enteredGroups.length > 0 && enteredGroups.length < groupData.length) ? enteredGroups : groupData;
             const totals = {
-              waterPlan: sum(groupData, 'water'), waterReal: sum(enteredGroups, 'actualWater'),
-              carbsPlan: sum(groupData, 'carbs'), carbsReal: sum(enteredGroups, 'actualCarbs'),
-              sodiumPlan: sum(groupData, 'sodium'), sodiumReal: sum(enteredGroups, 'actualSodium'),
+              waterPlan: sum(planGroups, 'water'), waterReal: sum(enteredGroups, 'actualWater'),
+              carbsPlan: sum(planGroups, 'carbs'), carbsReal: sum(enteredGroups, 'actualCarbs'),
+              sodiumPlan: sum(planGroups, 'sodium'), sodiumReal: sum(enteredGroups, 'actualSodium'),
+              waterPlanAll: sum(groupData, 'water'), carbsPlanAll: sum(groupData, 'carbs'), sodiumPlanAll: sum(groupData, 'sodium'),
             };
             const pct = (real, plan) => plan > 0 ? ((real/plan)*100) : null;
             const gapPct = (real, plan) => plan > 0 ? (((real-plan)/plan)*100) : null;
@@ -1408,23 +1414,23 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               if (gWater!=null && Math.abs(gWater)>10) takeaways.push(`Hydratation : ${totals.waterReal < sum(enteredGroups,'water') ? 'en dessous' : 'au-dessus'} du prévu sur les tronçons saisis (${fmtSigned(gWater,1)} %, ${fmtSigned(totals.waterReal-sum(enteredGroups,'water'),0)} ml).`);
               if (gCarbs!=null && Math.abs(gCarbs)>10) takeaways.push(`Glucides : ${totals.carbsReal < sum(enteredGroups,'carbs') ? 'en dessous' : 'au-dessus'} du prévu (${fmtSigned(gCarbs,1)} %, ${fmtSigned(totals.carbsReal-sum(enteredGroups,'carbs'),0)} g).`);
               if (gSodium!=null && Math.abs(gSodium)>10) takeaways.push(`Sodium : ${totals.sodiumReal < sum(enteredGroups,'sodium') ? 'en dessous' : 'au-dessus'} du prévu (${fmtSigned(gSodium,1)} %, ${fmtSigned(totals.sodiumReal-sum(enteredGroups,'sodium'),0)} mg).`);
-              // Pertinent insights (ex-enseignements)
+              // Pertinent insights (ex-enseignements) — compare on entered groups only
               if (enteredGroups.length) {
                 const worst = [...enteredGroups].map(d => ({ d, score: Math.abs(gapPct(d.actualCarbs,d.carbs)||0) + Math.abs(gapPct(d.actualWater,d.water)||0) + Math.abs(gapPct(d.actualSodium,d.sodium)||0) })).sort((a,b)=>b.score-a.score)[0];
                 if (worst && worst.score > 30) takeaways.push(`Plus gros écart cumulé : ${worst.d.g.from} → ${worst.d.g.to}.`);
                 const prodStats = products.map(p => {
                   let planned=0, real=0;
-                  for (const d of groupData) { planned += Number(d.plannedQty.get(p.id)||0); const hasKey = Object.prototype.hasOwnProperty.call(d.items, String(p.id)) || Object.prototype.hasOwnProperty.call(d.items, p.id); if (d.entered && hasKey) real += Number(d.items[String(p.id)] ?? d.items[p.id] ?? 0) || 0; }
+                  for (const d of enteredGroups) { planned += Number(d.plannedQty.get(p.id)||0); const hasKey = Object.prototype.hasOwnProperty.call(d.items, String(p.id)) || Object.prototype.hasOwnProperty.call(d.items, p.id); if (hasKey) real += Number(d.items[String(p.id)] ?? d.items[p.id] ?? 0) || 0; }
                   return { p, planned, real };
                 }).filter(x => x.planned>0 || x.real>0);
                 const under = prodStats.filter(x => x.planned>0 && x.real < x.planned).sort((a,b)=> (a.real-a.planned)-(b.real-b.planned)).slice(0,3);
-                if (under.length) takeaways.push(`Sous-consommés vs suggestion : ${under.map(x=>`${x.p.nom} (${x.real}/${x.planned})`).join(', ')}.`);
+                if (under.length) takeaways.push(`Sous-consommés vs suggestion (tronçons saisis) : ${under.map(x=>`${x.p.nom} (${x.real}/${x.planned})`).join(', ')}.`);
               }
               if (!takeaways.length) takeaways.push(enteredGroups.length ? 'Écarts globalement proches des objectifs sur les tronçons saisis.' : 'Aucune donnée réelle saisie pour le moment.');
 
               return `
                 <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:14px">${summaryCards}</div>
-                ${missingCount>0?`<p class="strategy-muted" style="margin-top:10px">Données partielles : ${enteredGroups.length}/${groupData.length} tronçons renseignés. Les totaux réels excluent les tronçons non renseignés.</p>`:''}
+                ${missingCount>0?`<p class="strategy-muted" style="margin-top:10px">Données partielles : ${enteredGroups.length}/${groupData.length} tronçons renseignés. Les comparaisons ci-dessous portent sur les tronçons saisis uniquement.</p>`:''}
                 <div style="margin-top:18px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:16px">
                   <div style="font-weight:700;margin-bottom:6px">Comparaison prévu / réel (tronçons saisis)</div>
                   ${bar('Hydratation', totals.waterReal, sum(enteredGroups,'water'), 'ml')}

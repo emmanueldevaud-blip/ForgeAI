@@ -33,6 +33,18 @@ async def test_domotique_status_seed_and_outputs(client, admin_headers, domo_see
 
 
 @pytest.mark.asyncio
+async def test_domotique_dashboard_exposes_connection_and_cycle_timeline(client, admin_headers, domo_seed):
+    response = await client.get("/domotique/dashboard", headers=admin_headers)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["connection"]["online"] is False
+    assert payload["connection"]["connected_since"] is None
+    assert payload["cycle"]["phases"] == []
+    assert payload["cycle"]["current_phase_order"] is None
+
+
+@pytest.mark.asyncio
 async def test_domotique_profiles_seeded(client, admin_headers, domo_seed):
     response = await client.get("/domotique/profiles", headers=admin_headers)
 

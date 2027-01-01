@@ -1242,6 +1242,20 @@ async def get_dashboard(
     )
     events = events_q.scalars().all()
 
+    # La duree de connexion n'est fiable que si le dernier evenement de
+    # transition est une connexion; last_seen indique seulement le dernier poll.
+    connection_event = (
+        await db.execute(
+            select(DomotiqueEvent)
+            .where(
+                DomotiqueEvent.device_id == device.id,
+                DomotiqueEvent.type.in_(["comm_connect", "comm_disconnect"]),
+            )
+            .order_by(DomotiqueEvent.created_at.desc())
+            .limit(1)
+        )
+    ).scalars().first()
+
     sensors = {s.key: s for s in (status.sensors or [])}
     temp = sensors.get("temperature")
     hum = sensors.get("humidity")
@@ -1259,6 +1273,11 @@ async def get_dashboard(
             "online": device.status == "online",
             "stale": bool(status.stale),
             "last_seen_at": device.last_seen,
+            "connected_since": (
+                connection_event.created_at
+                if device.status == "online" and connection_event and connection_event.type == "comm_connect"
+                else None
+            ),
         },
         "sensors": {
             "temperature": {
@@ -1283,7 +1302,10 @@ async def get_dashboard(
             "name": cycle.name if cycle else None,
             "profile_name": cycle.profile_name if cycle else None,
             "current_phase_name": cycle.current_phase_name if cycle else None,
+            "current_phase_order": cycle.current_phase_order if cycle else None,
+            "phase_started_at": cycle.phase_started_at if cycle else None,
             "started_at": cycle.started_at if cycle else None,
+            "phases": cycle.phases if cycle else [],
         },
         "recent_events": [
             {

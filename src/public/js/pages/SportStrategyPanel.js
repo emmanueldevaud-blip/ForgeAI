@@ -1122,15 +1122,16 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 const effortDrink = byType('boisson').find(p => !isWater(p) && Number(p.volume_ml) > 0) || byType('boisson').find(p => Number(p.volume_ml) > 0 && p !== waterProd) || null;
                 const waterVol = Number(waterProd.volume_ml) || 500;
                 const effortVol = Number(effortDrink?.volume_ml) || waterVol;
-                // prioritize water: allocate total portions, give water the majority (>=2/3 when possible)
+                // Rule: split 50/50 water vs effort drink, remainder goes to water (water > effort drink).
                 const totalPortions = Math.max(1, Math.ceil(waterNeed / waterVol));
-                let waterQty = Math.max(1, Math.ceil(totalPortions * 2 / 3));
-                let drinkQty = Math.max(0, totalPortions - waterQty);
-                // ensure at least half water (already true) and keep water privileged
+                let waterQty = Math.ceil(totalPortions / 2);
+                let drinkQty = Math.floor(totalPortions / 2);
+                // remainder (odd portions) goes to water
+                if (waterQty + drinkQty < totalPortions) waterQty = totalPortions - drinkQty;
+                // if no effort drink product available, put everything as water
+                if (!effortDrink) { waterQty = totalPortions; drinkQty = 0; }
+                // ensure water is never less than effort drink
                 if (drinkQty > waterQty) { const t = drinkQty; drinkQty = waterQty; waterQty = t; }
-                if (drinkQty === 0 && waterNeed > waterVol) { waterQty = Math.max(waterQty, 1); drinkQty = 1; waterQty = Math.max(1, totalPortions - drinkQty); }
-                // For small needs still keep 1 water
-                if (totalPortions === 1) { waterQty = 1; drinkQty = 0; }
                 picks.push({ type: 'boisson', label: `${waterQty}x ${waterProd.nom}` });
                 if (drinkQty > 0) {
                   if (effortDrink && Number(effortDrink.volume_ml) > 0) {
@@ -1272,12 +1273,13 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 const waterProd = products.find(p => isWater(p) && Number(p.volume_ml) > 0) || { id: '__water__', nom: 'Eau', volume_ml: 500 };
                 const effortDrink = byType('boisson').find(p => !isWater(p) && Number(p.volume_ml) > 0) || byType('boisson').find(p => Number(p.volume_ml) > 0 && p.id !== waterProd.id) || null;
                 const waterVol = Number(waterProd.volume_ml) || 500;
+                // Rule: split 50/50 water vs effort drink, remainder goes to water (water > effort drink).
                 const totalPortions = Math.max(1, Math.ceil(waterNeed / waterVol));
-                let waterQty = Math.max(1, Math.ceil(totalPortions * 2 / 3));
-                let drinkQty = Math.max(0, totalPortions - waterQty);
+                let waterQty = Math.ceil(totalPortions / 2);
+                let drinkQty = Math.floor(totalPortions / 2);
+                if (waterQty + drinkQty < totalPortions) waterQty = totalPortions - drinkQty;
+                if (!effortDrink) { waterQty = totalPortions; drinkQty = 0; }
                 if (drinkQty > waterQty) { const t = drinkQty; drinkQty = waterQty; waterQty = t; }
-                if (drinkQty === 0 && waterNeed > waterVol) { drinkQty = 1; waterQty = Math.max(1, totalPortions - drinkQty); }
-                if (totalPortions === 1) { waterQty = 1; drinkQty = 0; }
                 if (waterProd.id !== '__water__') out.set(waterProd.id, (out.get(waterProd.id) || 0) + waterQty);
                 if (drinkQty > 0 && effortDrink) out.set(effortDrink.id, (out.get(effortDrink.id) || 0) + drinkQty);
               }
@@ -1475,8 +1477,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                         </div>
                       </div>
                       <div style="display:flex;gap:8px;align-items:center">
-                        <span class="strategy-muted" style="font-size:12px">${d.entered ? 'Saisi' : 'Non renseigné'}</span>
-                        <button type="button" class="btn btn-primary btn-sm strategy-no-print" data-actual-save-group="${d.gi}">Enregistrer</button>
+                        <span class="strategy-muted" style="font-size:12px" data-actual-status="${d.gi}">${d.entered ? 'Saisi' : 'Non renseigné'} · enregistrement auto</span>
                       </div>
                     </div>
                     <div style="overflow:auto;margin-top:10px">
@@ -2630,44 +2631,66 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       });
     });
 
-    root.querySelectorAll('[data-actual-save-group]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const gi = btn.getAttribute('data-actual-save-group');
-        const group = root.querySelector(`[data-actual-group="${gi}"]`);
-        if (!group) return;
-        btn.disabled = true;
-        const nutId = group.getAttribute('data-nut-id');
-        const segmentId = Number(group.getAttribute('data-segment-id'));
-        const items = {};
-        group.querySelectorAll('[data-actual-qty]').forEach(inp => {
-          const pid = inp.getAttribute('data-actual-qty');
-          const chk = group.querySelector(`[data-actual-check="${CSS.escape(String(pid))}"]`);
-          const entered = !!chk?.checked;
-          if (!entered) return; // not entered => absent
-          const qty = Math.max(0, Math.round(Number(inp.value || 0) || 0));
-          items[String(pid)] = qty; // 0 is valid (explicitly entered as 0)
-        });
-        const notes = strOrNull(group.querySelector('[data-actual-notes]')?.value ?? '');
-        const actual = { items, notes };
-        try {
+    // Auto-save real nutrition (no manual save button, no recalc/compare/full reload)
+    const _nutSaveTimers = new Map();
+    const _nutSaveInflight = new Map();
+    const queueActualSave = (group, delay = 700) => {
+      if (!group) return;
+      const gi = group.getAttribute('data-actual-group') || '';
+      const statusEl = group.querySelector(`[data-actual-status="${gi}"]`) || nutActualMsg();
+      if (statusEl) statusEl.textContent = 'Enregistrement…';
+      const prev = _nutSaveTimers.get(gi);
+      if (prev) clearTimeout(prev);
+      _nutSaveTimers.set(gi, setTimeout(async () => {
+        _nutSaveTimers.delete(gi);
+        // serialize per group
+        const prevInflight = _nutSaveInflight.get(gi) || Promise.resolve();
+        const job = prevInflight.catch(() => {}).then(async () => {
+          const nutId = group.getAttribute('data-nut-id');
+          const segmentId = Number(group.getAttribute('data-segment-id'));
+          const items = {};
+          group.querySelectorAll('[data-actual-qty]').forEach(inp => {
+            const pid = inp.getAttribute('data-actual-qty');
+            const chk = group.querySelector(`[data-actual-check="${CSS.escape(String(pid))}"]`);
+            const entered = !!chk?.checked;
+            if (!entered) return; // not entered => absent
+            const qty = Math.max(0, Math.round(Number(inp.value || 0) || 0));
+            items[String(pid)] = qty; // 0 is valid (explicitly entered as 0)
+          });
+          const notes = strOrNull(group.querySelector('[data-actual-notes]')?.value ?? '');
+          const actual = { items, notes };
           let saved;
           if (nutId) {
             saved = await updateNutritionSegment(roadbook.id, Number(nutId), { actual_plan_json: actual });
           } else {
             saved = await createNutritionSegment(roadbook.id, { segment_id: segmentId, actual_plan_json: actual });
           }
-          // update local state only (no compare/full reload needed)
           const segIdNum = Number(segmentId);
           const idx = (state.nutrition || []).findIndex(x => Number(x.segment_id) === segIdNum);
           const merged = { ...(idx >= 0 ? state.nutrition[idx] : {}), ...(saved || {}), segment_id: segIdNum, actual_plan_json: actual };
           if (idx >= 0) state.nutrition[idx] = merged; else (state.nutrition = state.nutrition || []).push(merged);
           if (merged.id) group.setAttribute('data-nut-id', String(merged.id));
-          state.nutActualMsg = 'Consommation r?elle enregistr?e.';
-          render();
-        } catch (e) {
-          if (nutActualMsg()) nutActualMsg().textContent = `Erreur nutrition r?elle: ${e?.data?.detail || e?.message || 'inconnue'}`;
-          btn.disabled = false;
-        }
+          state.nutActualMsg = 'Consommation réelle enregistrée automatiquement.';
+          const s = group.querySelector(`[data-actual-status="${gi}"]`) || nutActualMsg();
+          if (s) s.textContent = 'Enregistré automatiquement';
+        }).catch((e) => {
+          const s = group.querySelector(`[data-actual-status="${gi}"]`) || nutActualMsg();
+          if (s) s.textContent = `Erreur enregistrement: ${e?.data?.detail || e?.message || 'inconnue'}`;
+        });
+        _nutSaveInflight.set(gi, job);
+        await job;
+      }, delay));
+    };
+
+    // Bind auto-save triggers on actual nutrition groups
+    root.querySelectorAll('[data-actual-group]').forEach(group => {
+      group.querySelectorAll('[data-actual-qty],[data-actual-notes]').forEach(inp => {
+        inp.addEventListener('input', () => queueActualSave(group, 800));
+        inp.addEventListener('change', () => queueActualSave(group, 0));
+      });
+      group.querySelectorAll('[data-actual-check],[data-actual-inc],[data-actual-dec]').forEach(el => {
+        el.addEventListener('click', () => queueActualSave(group, 250));
+        el.addEventListener('change', () => queueActualSave(group, 250));
       });
     });
     // Params tab handlers

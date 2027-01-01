@@ -1611,7 +1611,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       sectionGroups.get(key).push(section);
     });
     const printRoot = root.querySelector('.strategy-print-root');
-    for (const key of ['roadbook', 'strategie', 'nutrition', 'params', 'analyse']) {
+    for (const key of ['roadbook', 'strategie', 'nutrition', 'nutrition_analyse', 'params', 'analyse']) {
       const sections = sectionGroups.get(key) || [];
       if (!sections.length || !printRoot) continue;
       const panel = document.createElement('div');
@@ -1634,7 +1634,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     root.querySelectorAll('[data-course-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-course-tab');
-        if (!['roadbook','strategie','nutrition','params','analyse'].includes(next)) return;
+        if (!['roadbook','strategie','nutrition','nutrition_analyse','params','analyse'].includes(next)) return;
         state.activeTab = next;
         render();
       });

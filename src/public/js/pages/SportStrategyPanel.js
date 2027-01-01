@@ -1234,6 +1234,55 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             for (const p of products) { const k=(String(p.type_produit||'autre').toLowerCase()); (groupedProducts[k]=groupedProducts[k]||[]).push(p); }
             const typeKeys = [...typeOrder.filter(k=>groupedProducts[k]), ...Object.keys(groupedProducts).filter(k=>!typeOrder.includes(k))];
 
+            const suggestQtyForGroup = (carbsNeed, waterNeed, sodiumNeed) => {
+              const out = new Map();
+              if (!products.length) return out;
+              const byType = (t) => products.filter(p => String(p.type_produit||'').toLowerCase() === t);
+              const others = products.filter(p => !['boisson','gel','solide','barre','capsule'].includes(String(p.type_produit||'').toLowerCase()));
+              let carbsLeft = carbsNeed;
+              const carbOrder = [...byType('gel'), ...byType('barre'), ...byType('solide'), ...others.filter(p=>Number(p.glucides_g)>0), ...byType('boisson').filter(p=>Number(p.glucides_g)>0)].filter(p => Number(p.glucides_g) > 0);
+              let guard = 0;
+              while (carbsLeft > 0 && carbOrder.length && guard < 60) {
+                for (const p of carbOrder) {
+                  if (carbsLeft <= 0) break;
+                  const per = Number(p.glucides_g) || 0; if (per <= 0) continue;
+                  out.set(p.id, (out.get(p.id) || 0) + 1);
+                  carbsLeft -= per; guard++; if (guard >= 60) break;
+                }
+              }
+              for (const p of [...byType('solide'), ...byType('barre'), ...byType('gel'), ...others]) {
+                const t = String(p.type_produit||'').toLowerCase();
+                if (t === 'boisson' || t === 'capsule') continue;
+                if (!out.has(p.id)) out.set(p.id, 1);
+              }
+              let sodiumLeft = sodiumNeed - Array.from(out.entries()).reduce((acc,[id,qty])=>{ const prod=products.find(pp=>pp.id===id); return acc + ((prod?Number(prod.sodium_mg)||0:0)*qty); },0);
+              const caps = byType('capsule').filter(p => Number(p.sodium_mg) > 0);
+              guard = 0;
+              while (sodiumLeft > 0 && caps.length && guard < 40) {
+                for (const p of caps) {
+                  if (sodiumLeft <= 0) break;
+                  const per = Number(p.sodium_mg) || 0; if (per <= 0) continue;
+                  out.set(p.id, (out.get(p.id) || 0) + 1);
+                  sodiumLeft -= per; guard++; if (guard >= 40) break;
+                }
+              }
+              if (waterNeed > 0) {
+                const isWater = (p) => /eau|water/i.test(String(p.nom||'')) || String(p.type_produit||'').toLowerCase() === 'eau';
+                const waterProd = products.find(p => isWater(p) && Number(p.volume_ml) > 0) || { id: '__water__', nom: 'Eau', volume_ml: 500 };
+                const effortDrink = byType('boisson').find(p => !isWater(p) && Number(p.volume_ml) > 0) || byType('boisson').find(p => Number(p.volume_ml) > 0 && p.id !== waterProd.id) || null;
+                const waterVol = Number(waterProd.volume_ml) || 500;
+                const totalPortions = Math.max(1, Math.ceil(waterNeed / waterVol));
+                let waterQty = Math.max(1, Math.ceil(totalPortions * 2 / 3));
+                let drinkQty = Math.max(0, totalPortions - waterQty);
+                if (drinkQty > waterQty) { const t = drinkQty; drinkQty = waterQty; waterQty = t; }
+                if (drinkQty === 0 && waterNeed > waterVol) { drinkQty = 1; waterQty = Math.max(1, totalPortions - drinkQty); }
+                if (totalPortions === 1) { waterQty = 1; drinkQty = 0; }
+                if (waterProd.id !== '__water__') out.set(waterProd.id, (out.get(waterProd.id) || 0) + waterQty);
+                if (drinkQty > 0 && effortDrink) out.set(effortDrink.id, (out.get(effortDrink.id) || 0) + drinkQty);
+              }
+              return out;
+            };
+
             return groups.map((g, gi) => {
               // representative segment = last in group
               const repSeg = g.segments[g.segments.length - 1];
@@ -1249,18 +1298,38 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 carbs += Number(n.glucides_g ?? ((Number(n.target_carbs_g_per_h)||0) * d/60)) || 0;
                 sodium += Number(n.sodium_mg ?? ((Number(n.target_sodium_mg_per_h)||0) * d/60)) || 0;
               }
+              const plannedQty = suggestQtyForGroup(carbs, water, sodium);
+              // compute actual totals from selected product quantities
+              let actualWater=0, actualCarbs=0, actualSodium=0;
+              for (const p of products) {
+                const qty = Math.max(0, Number(items[String(p.id)] ?? items[p.id] ?? 0) || 0);
+                if (!qty) continue;
+                actualWater += qty * (Number(p.volume_ml) || 0);
+                actualCarbs += qty * (Number(p.glucides_g) || 0);
+                actualSodium += qty * (Number(p.sodium_mg) || 0);
+              }
+              const fmtDelta = (a, b, unit) => {
+                const d = Math.round((a - b) * 10) / 10;
+                const sign = d > 0 ? '+' : '';
+                const color = Math.abs(d) < 0.01 ? '#64748b' : (d < 0 ? '#dc2626' : '#166534');
+                return `<span style="color:${color};font-weight:600">${sign}${d % 1 === 0 ? d.toFixed(0) : d.toFixed(1)} ${unit}</span>`;
+              };
               const productRows = `
                 <div style="overflow:auto;margin-top:10px">
-                  <table class="strategy-table" style="width:100%;max-width:760px">
-                    <thead><tr><th style="width:70px">Pris</th><th>Aliment</th><th>Type</th><th style="width:180px">Quantité</th></tr></thead>
+                  <table class="strategy-table" style="width:100%;max-width:860px">
+                    <thead><tr><th style="width:60px">Pris</th><th>Aliment</th><th>Type</th><th style="width:70px">Prévu</th><th style="width:190px">Réel (qté)</th><th style="width:80px">Écart</th></tr></thead>
                     <tbody>
                       ${typeKeys.map(k => (groupedProducts[k] || []).map(p => {
+                        const planned = Math.max(0, Number(plannedQty.get(p.id) || 0) || 0);
                         const qty = Math.max(0, Number(items[String(p.id)] ?? items[p.id] ?? 0) || 0);
                         const checked = qty > 0;
+                        const delta = Math.round((qty - planned) * 10) / 10;
+                        const deltaLabel = (planned === 0 && qty === 0) ? '<span class="strategy-muted">-</span>' : `<span style="color:${delta===0?'#64748b':(delta<0?'#dc2626':'#166534')};font-weight:600">${delta>0?'+':''}${delta}</span>`;
                         return `<tr data-actual-item style="background:${checked?'#f0fdf4':'#fff'}">
                           <td style="text-align:center"><input type="checkbox" data-actual-check="${esc(p.id)}" ${checked ? 'checked' : ''} /></td>
                           <td>${esc(p.nom)}</td>
                           <td style="color:#64748b;font-size:12px">${esc(typeLabel[k] || k)}</td>
+                          <td style="text-align:center">${planned > 0 ? planned : '<span class="strategy-muted">-</span>'}</td>
                           <td>
                             <span style="display:inline-flex;align-items:center;gap:6px">
                               <button type="button" class="btn btn-secondary btn-sm" data-actual-dec="${esc(p.id)}" style="padding:0 10px;line-height:1.8">-</button>
@@ -1268,6 +1337,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                               <button type="button" class="btn btn-secondary btn-sm" data-actual-inc="${esc(p.id)}" style="padding:0 10px;line-height:1.8">+</button>
                             </span>
                           </td>
+                          <td style="text-align:center">${deltaLabel}</td>
                         </tr>`;
                       }).join('')).join('')}
                     </tbody>
@@ -1279,9 +1349,14 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
                     <div>
                       <div style="font-weight:700">${esc(g.from)} → ${esc(g.to)}</div>
-                      <div class="strategy-muted" style="font-size:12px;margin-top:2px">Prévu : ${Math.round(water)} ml eau · ${Math.round(carbs)} g glucides · ${Math.round(sodium)} mg sodium</div>
+                      <div class="strategy-muted" style="font-size:12px;margin-top:4px">Cible : ${Math.round(water)} ml eau · ${Math.round(carbs)} g glucides · ${Math.round(sodium)} mg sodium</div>
                     </div>
                     <button type="button" class="btn btn-secondary btn-sm strategy-no-print" data-actual-save-group="${gi}">Enregistrer</button>
+                  </div>
+                  <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12px">
+                    <span><strong>Eau</strong> prévu ${Math.round(water)} ml · réel ${Math.round(actualWater)} ml · écart ${fmtDelta(actualWater, water, 'ml')}</span>
+                    <span><strong>Glucides</strong> prévu ${Math.round(carbs)} g · réel ${Math.round(actualCarbs)} g · écart ${fmtDelta(actualCarbs, carbs, 'g')}</span>
+                    <span><strong>Sodium</strong> prévu ${Math.round(sodium)} mg · réel ${Math.round(actualSodium)} mg · écart ${fmtDelta(actualSodium, sodium, 'mg')}</span>
                   </div>
                   ${productRows}
                   <div style="margin-top:10px"><label style="font-size:12px;color:#475569">Notes</label>
@@ -1291,7 +1366,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               </div>`;
             }).join('');
           })()}
-          <p class="strategy-muted" id="nut-actual-msg" style="margin-top:8px"></p>
+          <p class="strategy-muted" id="nut-actual-msg" style="margin-top:8px">${esc(state.nutActualMsg || '')}</p>
         </div></div>
 
         ${analysisSectionHtml()}
@@ -2309,8 +2384,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           const merged = { ...(idx >= 0 ? state.nutrition[idx] : {}), ...(saved || {}), segment_id: segIdNum, actual_plan_json: actual };
           if (idx >= 0) state.nutrition[idx] = merged; else (state.nutrition = state.nutrition || []).push(merged);
           if (merged.id) group.setAttribute('data-nut-id', String(merged.id));
-          if (nutActualMsg()) nutActualMsg().textContent = 'Consommation r?elle enregistr?e.';
-          btn.disabled = false;
+          state.nutActualMsg = 'Consommation r?elle enregistr?e.';
+          render();
         } catch (e) {
           if (nutActualMsg()) nutActualMsg().textContent = `Erreur nutrition r?elle: ${e?.data?.detail || e?.message || 'inconnue'}`;
           btn.disabled = false;

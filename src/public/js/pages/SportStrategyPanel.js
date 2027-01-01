@@ -399,7 +399,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
   }
 
   async function maybeAutoCoachSummary() {
-    const tab = (['strategie','nutrition','params','analyse'].includes(state.activeTab)) ? state.activeTab : 'roadbook';
+    const tab = (['strategie','nutrition','nutrition_analyse','params','analyse'].includes(state.activeTab)) ? state.activeTab : 'roadbook';
     if (!['analyse', 'strategie', 'params'].includes(tab)) return;
     const goalId = goal?.id || state.roadbook?.sport_goal_id || null;
     const roadbookId = state.roadbook?.id || null;
@@ -791,7 +791,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
       const d = new Date(s + 'T23:59:59');
       return !Number.isNaN(d.getTime()) && d.getTime() > Date.now();
     })();
-    const allowedTabs = ['strategie','nutrition','params'].concat(isFutureCourse ? [] : ['analyse']);
+    const allowedTabs = ['strategie','nutrition','nutrition_analyse','params'].concat(isFutureCourse ? [] : ['analyse']);
     const tab = allowedTabs.includes(state.activeTab) ? state.activeTab : 'roadbook';
     const tabBtn = (key, label) => `<button type="button" id="course-tab-${key}" class="tab-button ${tab===key?'tab-button--active':''}" data-course-tab="${key}" role="tab" aria-controls="course-panel-${key}" aria-selected="${tab===key?'true':'false'}" tabindex="${tab===key?'0':'-1'}">${label}</button>`;
 
@@ -860,6 +860,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           ${tabBtn('strategie','Stratégie de course')}
           ${isFutureCourse ? '' : tabBtn('analyse','Analyse de course')}
           ${tabBtn('nutrition','Stratégie nutritionnelle')}
+          ${tabBtn('nutrition_analyse','Analyse nutritionnelle')}
           ${tabBtn('params','Paramètres')}
       </div>
 
@@ -1083,6 +1084,14 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 const take = carbCounts.get(p.id) || 0;
                 if (take > 0) picks.push({ type: p.type_produit || 'autre', label: `${take}x ${p.nom}`, _id: p.id, _take: take });
               }
+              // add selected non-carb foods for diversity (e.g. saucisson/sal?) even if they don't contribute to carb target
+              const pickedIds = new Set(picks.map(p => p._id));
+              for (const p of [...byType('solide'), ...byType('barre'), ...byType('gel'), ...others]) {
+                if (pickedIds.has(p.id)) continue;
+                const t = String(p.type_produit||'').toLowerCase();
+                if (t === 'boisson' || t === 'capsule') continue;
+                picks.push({ type: p.type_produit || 'autre', label: `1x ${p.nom}`, _id: p.id, _take: 1 });
+              }
               let sodiumLeft = sodiumNeed - picks.reduce((acc,pk)=>{ const prod=products.find(pp=>pp.id===pk._id); return acc + ((prod?Number(prod.sodium_mg)||0:0) * (Number(pk._take)||0)); },0);
               const caps = byType('capsule').filter(p => Number(p.sodium_mg) > 0);
               const capCounts = new Map();
@@ -1193,6 +1202,37 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             <div>Eau : ${num(nutrition.water_ml,0)} ml (${num((nutrition.water_ml||0)/(nutrition.hours||1),0)} ml/h) · Glucides : ${num(nutrition.carbs_g,0)} g (${num((nutrition.carbs_g||0)/(nutrition.hours||1),0)} g/h) · Sodium (réf.) : ${num(nutrition.sodium_g,2)} g (${num((nutrition.sodium_g||0)/(nutrition.hours||1),2)} g/h)</div>
           </div>` : ''}
         </div></div>
+        <div class="card" data-course-section="nutrition_analyse" style="margin-bottom:16px"><div class="card-body">
+          <div class="sport-eyebrow">Nutrition</div>
+          <h3 style="margin:4px 0 8px">Analyse nutritionnelle</h3>
+          <p class="strategy-muted" style="margin:0 0 10px">Saisis ce que tu as réellement consommé pour comparer avec le prévu.</p>
+          ${state.segments.length ? `
+          <div style="overflow:auto;margin-top:10px"><table class="strategy-table strategy-editor">
+            <thead><tr><th>Segment</th><th>Prévu eau (ml)</th><th>Réel eau (ml)</th><th>Prévu glucides (g)</th><th>Réel glucides (g)</th><th>Prévu sodium (mg)</th><th>Réel sodium (mg)</th><th>Notes</th><th class="strategy-no-print">Action</th></tr></thead>
+            <tbody>
+              ${state.segments.map((s) => {
+                const n = (state.nutrition || []).find(x => Number(x.segment_id) === Number(s.id)) || {};
+                const actual = (n.actual_plan_json && typeof n.actual_plan_json === 'object') ? n.actual_plan_json : {};
+                const plannedWater = n.eau_ml ?? '';
+                const plannedCarbs = n.glucides_g ?? '';
+                const plannedSodium = n.sodium_mg ?? '';
+                return `<tr data-nut-actual-row="${s.id}" data-nut-id="${n.id || ''}">
+                  <td>${esc(s.name || `Segment ${s.id}`)}</td>
+                  <td>${plannedWater !== '' ? esc(String(plannedWater)) : '<span class="strategy-muted">-</span>'}</td>
+                  <td><input data-nut-actual-field="eau_ml" type="number" step="10" value="${esc(actual.eau_ml ?? '')}" style="width:90px" /></td>
+                  <td>${plannedCarbs !== '' ? esc(String(plannedCarbs)) : '<span class="strategy-muted">-</span>'}</td>
+                  <td><input data-nut-actual-field="glucides_g" type="number" step="1" value="${esc(actual.glucides_g ?? '')}" style="width:90px" /></td>
+                  <td>${plannedSodium !== '' ? esc(String(plannedSodium)) : '<span class="strategy-muted">-</span>'}</td>
+                  <td><input data-nut-actual-field="sodium_mg" type="number" step="10" value="${esc(actual.sodium_mg ?? '')}" style="width:90px" /></td>
+                  <td><input data-nut-actual-field="notes" type="text" value="${esc(actual.notes ?? '')}" style="min-width:160px" /></td>
+                  <td class="strategy-no-print"><button type="button" class="btn btn-secondary btn-sm" data-nut-actual-save="${s.id}">Enregistrer</button></td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table></div>` : '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>'}
+          <p class="strategy-muted" id="nut-actual-msg" style="margin-top:8px"></p>
+        </div></div>
+
         ${analysisSectionHtml()}
         ${coachChatSectionHtml()}
 
@@ -1533,7 +1573,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
 
   function bind() {
     if (!root) return;
-    const tab = (['strategie','nutrition','params','analyse'].includes(state.activeTab)) ? state.activeTab : 'roadbook';
+    const tab = (['strategie','nutrition','nutrition_analyse','params','analyse'].includes(state.activeTab)) ? state.activeTab : 'roadbook';
     root.querySelectorAll('[data-course-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         const next = btn.getAttribute('data-course-tab');
@@ -2125,6 +2165,37 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           await load(Boolean(state.comparison));
         } catch (e) {
           if (nutMsg()) nutMsg().textContent = `Erreur nutrition: ${e?.data?.detail || e?.message || 'inconnue'}`;
+          btn.disabled = false;
+        }
+      });
+    });
+
+    const nutActualMsg = () => root.querySelector('#nut-actual-msg');
+    root.querySelectorAll('[data-nut-actual-save]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const segmentId = Number(btn.getAttribute('data-nut-actual-save'));
+        const row = root.querySelector(`[data-nut-actual-row="${segmentId}"]`);
+        if (!row) return;
+        btn.disabled = true;
+        const nutId = row.getAttribute('data-nut-id');
+        const get = (name) => row.querySelector(`[data-nut-actual-field="${name}"]`)?.value ?? '';
+        const actual = {
+          eau_ml: valOrNull(get('eau_ml')) != null ? Math.round(valOrNull(get('eau_ml'))) : null,
+          glucides_g: valOrNull(get('glucides_g')),
+          sodium_mg: valOrNull(get('sodium_mg')),
+          notes: strOrNull(get('notes')),
+        };
+        try {
+          if (nutId) {
+            await updateNutritionSegment(roadbook.id, Number(nutId), { actual_plan_json: actual });
+          } else {
+            await createNutritionSegment(roadbook.id, { segment_id: segmentId, actual_plan_json: actual });
+          }
+          if (nutActualMsg()) nutActualMsg().textContent = 'Consommation r?elle enregistr?e.';
+          state.nutritionProducts = state.nutritionProducts || [];
+          await load(true, true);
+        } catch (e) {
+          if (nutActualMsg()) nutActualMsg().textContent = `Erreur nutrition r?elle: ${e?.data?.detail || e?.message || 'inconnue'}`;
           btn.disabled = false;
         }
       });

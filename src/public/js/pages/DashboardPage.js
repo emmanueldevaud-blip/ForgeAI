@@ -1,7 +1,7 @@
 import { authStore } from '../stores/auth.js';
 import { getDashboardWidgets, getWidgetData } from '../services/dashboardApi.js';
 import { getDomotiqueDashboard, getDomotiqueHistory } from '../services/domotiqueApi.js?v=3';
-import { dryingTimeline, temperatureSparkline, temperatureTrend } from './DomotiqueDashboardPage.js?v=3';
+import { dryingTimeline, temperatureSparkline, temperatureTrend } from './DomotiqueDashboardPage.js?v=4';
 import { escapeHtml, num, relativeTime } from './domotique/domotiqueShared.js';
 import { renderLoadingState, renderErrorState } from '../components/DataState.js';
 

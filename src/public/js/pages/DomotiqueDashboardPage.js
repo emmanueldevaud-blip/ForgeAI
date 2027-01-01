@@ -211,14 +211,95 @@ export function temperatureSparkline(series) {
 
 export function dryingTimeline(cycle) {
   const phases = (cycle?.phases || []).slice().sort((a, b) => Number(a.order) - Number(b.order));
-  if (!cycle?.active || !phases.length || cycle.current_phase_order == null) return '<p class="text-muted">Aucune étape de séchage disponible.</p>';
-  return `<ol class="domo-drying-timeline" aria-label="Étapes du cycle de séchage">${phases.map((phase) => {
+  if (!cycle?.active || !phases.length || cycle.current_phase_order == null) {
+    return '<p class="text-muted">Aucune étape de séchage disponible.</p>';
+  }
+
+  const toDate = (value) => {
+    if (!value) return null;
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  };
+  const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const fmtDay = (d) => d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+  const fmtDayLong = (d) => d.toLocaleDateString('fr-FR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+
+  const startedAt = toDate(cycle.started_at);
+  const phaseStartedAt = toDate(cycle.phase_started_at);
+  const endedAt = toDate(cycle.ended_at);
+  const currentPhase = phases.find((p) => Number(p.order) === Number(cycle.current_phase_order)) || null;
+
+  // Explicit fallback when no real dates are available
+  if (!startedAt) {
+    const fallback = phases.map((phase) => {
+      const state = Number(phase.order) < Number(cycle.current_phase_order) ? 'done' : Number(phase.order) === Number(cycle.current_phase_order) ? 'current' : 'todo';
+      const label = state === 'done' ? 'Terminée' : state === 'current' ? 'En cours' : 'À venir';
+      const duration = phase.min_duration_hours != null || phase.max_duration_hours != null
+        ? `${phase.min_duration_hours != null ? `${num(phase.min_duration_hours)} h` : ''}${phase.min_duration_hours != null && phase.max_duration_hours != null ? ' à ' : ''}${phase.max_duration_hours != null ? `${num(phase.max_duration_hours)} h max` : ''}`
+        : '';
+      return `<li class="domo-drying-step is-${state}"><span class="domo-drying-step-state">${label}</span><strong>${escapeHtml(phase.name || 'Étape')}</strong>${duration ? `<span class="domo-drying-step-duration">${escapeHtml(duration)}</span>` : ''}<span class="domo-drying-step-duration">Date non disponible</span></li>`;
+    }).join('');
+    return `<div class="domo-drying-fallback"><p class="text-muted" style="margin:0 0 8px">Dates indisponibles : affichage par étapes (repli). La date de début du cycle n'est pas renseignée.</p><ol class="domo-drying-timeline" aria-label="Étapes du cycle de séchage">${fallback}</ol></div>`;
+  }
+
+  // Day-by-day view from real start date
+  const startDay = dayStart(startedAt);
+  const endDay = dayStart(endedAt || new Date());
+  const maxDays = 45;
+  const totalDays = Math.max(1, Math.min(maxDays, Math.round((endDay - startDay) / 86400000) + 1));
+  const truncated = Math.round((endDay - startDay) / 86400000) + 1 > maxDays;
+  const phaseStartDay = phaseStartedAt ? dayStart(phaseStartedAt) : null;
+
+  const rows = [];
+  for (let i = 0; i < totalDays; i += 1) {
+    const d = new Date(startDay.getFullYear(), startDay.getMonth(), startDay.getDate() + i);
+    const isStart = i === 0;
+    const isCurrentPhaseStart = phaseStartDay && d.getTime() === phaseStartDay.getTime();
+    const isEnd = endedAt && d.getTime() === endDay.getTime();
+    const isToday = !endedAt && d.getTime() === dayStart(new Date()).getTime();
+
+    let marker = '';
+    let markerClass = 'is-muted';
+    if (isEnd) {
+      marker = `Fin du cycle${cycle.status_label ? ` (${escapeHtml(cycle.status_label)})` : ''}`;
+      markerClass = 'is-done';
+    } else if (isCurrentPhaseStart) {
+      marker = `Début phase actuelle : ${escapeHtml(currentPhase?.name || 'Phase')}`;
+      markerClass = 'is-current';
+    } else if (isStart) {
+      marker = 'Début du cycle';
+      markerClass = 'is-done';
+    } else if (isToday) {
+      marker = `En cours${currentPhase?.name ? ` — ${escapeHtml(currentPhase.name)}` : ''}`;
+      markerClass = 'is-current';
+    }
+
+    const bg = markerClass==='is-current' ? '#eff6ff' : (markerClass==='is-done' ? '#f0fdf4' : '#f8fafc');
+    const border = markerClass==='is-current' ? '#bfdbfe' : (markerClass==='is-done' ? '#bbf7d0' : '#e2e8f0');
+    rows.push(`<li class="domo-drying-day ${markerClass}" style="display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid ${border};background:${bg};border-radius:8px"><span class="domo-drying-day-date" title="${escapeHtml(fmtDayLong(d))}" style="min-width:92px;font-weight:600;color:#334155;text-transform:capitalize">${escapeHtml(fmtDay(d))}</span><span class="domo-drying-day-marker" style="color:#475569">${marker || '<span class=\"text-muted\">—</span>'}</span></li>`);
+  }
+
+  const phasesSummary = phases.map((phase) => {
     const state = Number(phase.order) < Number(cycle.current_phase_order) ? 'done' : Number(phase.order) === Number(cycle.current_phase_order) ? 'current' : 'todo';
     const label = state === 'done' ? 'Terminée' : state === 'current' ? 'En cours' : 'À venir';
     const duration = phase.min_duration_hours != null || phase.max_duration_hours != null
-      ? `${phase.min_duration_hours != null ? `${num(phase.min_duration_hours)} h` : ''}${phase.min_duration_hours != null && phase.max_duration_hours != null ? ' – ' : ''}${phase.max_duration_hours != null ? `${num(phase.max_duration_hours)} h max` : ''}` : '';
-    return `<li class="domo-drying-step is-${state}"><span class="domo-drying-step-state">${label}</span><strong>${escapeHtml(phase.name || 'Étape')}</strong>${duration ? `<span class="domo-drying-step-duration">${escapeHtml(duration)}</span>` : ''}</li>`;
-  }).join('')}</ol>`;
+      ? `${phase.min_duration_hours != null ? `${num(phase.min_duration_hours)} h` : ''}${phase.min_duration_hours != null && phase.max_duration_hours != null ? ' à ' : ''}${phase.max_duration_hours != null ? `${num(phase.max_duration_hours)} h max` : ''}`
+      : '';
+    const dateInfo = (state === 'current' && phaseStartedAt)
+      ? `Début réel : ${escapeHtml(phaseStartedAt.toLocaleDateString('fr-FR'))}`
+      : (state === 'done' ? 'Date de fin non disponible' : 'Date de début non disponible');
+    return `<li class="domo-drying-step is-${state}"><span class="domo-drying-step-state">${label}</span><strong>${escapeHtml(phase.name || 'Étape')}</strong>${duration ? `<span class="domo-drying-step-duration">${escapeHtml(duration)}</span>` : ''}<span class="domo-drying-step-duration">${dateInfo}</span></li>`;
+  }).join('');
+
+  return `
+    <div class="domo-drying-by-day">
+      <p class="text-muted" style="margin:0 0 8px">Vue par jour (dates réelles). ${truncated ? `Affichage limité aux ${maxDays} premiers jours.` : ''}${!phaseStartedAt ? ' Date de début de phase actuelle indisponible.' : ''}</p>
+      <ol class="domo-drying-day-list" aria-label="Timeline de séchage par jour" style="list-style:none;padding:0;margin:0;display:grid;gap:6px">${rows.join('')}</ol>
+      <details style="margin-top:10px">
+        <summary class="text-muted" style="cursor:pointer">Détail des étapes</summary>
+        <ol class="domo-drying-timeline" aria-label="Étapes du cycle de séchage" style="margin-top:8px">${phasesSummary}</ol>
+      </details>
+    </div>`;
 }
 
 export function createDomotiqueDashboardPage(router) {

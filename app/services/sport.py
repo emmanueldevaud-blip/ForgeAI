@@ -315,10 +315,10 @@ class SportService:
         activities = list(result.scalars().all())
         current = [item for item in activities if period_start <= item.started_at.date() <= today]
         previous = [item for item in activities if previous_start <= item.started_at.date() < period_start]
-        goals_result = await self.db.execute(
-            select(SportGoal).where(SportGoal.athlete_id == athlete.id).order_by(SportGoal.target_date.asc())
-        )
-        goals = list(goals_result.scalars().all())
+        # Le schema du dashboard expose aussi les roadbooks liés à chaque
+        # objectif; charger les relations via list_goals évite un lazy load
+        # synchrone lors de la validation de réponse FastAPI/SQLAlchemy async.
+        goals = await self.list_goals()
         athlete_zones = (athlete.metadata_json or {}).get("heart_rate_zones")
         current_summary = self._summary(current)
         previous_summary = self._summary(previous)

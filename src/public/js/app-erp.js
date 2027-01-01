@@ -20,7 +20,7 @@ import { createChiffrageAnalyticsPage } from './pages/ChiffrageAnalyticsPage.js?
 import { createBuildingRefsPage } from './pages/BuildingRefsPage.js';
 import { createEquipmentPage } from './pages/EquipmentPage.js?v=2';
 import { createEquipmentRefsPage } from './pages/EquipmentRefsPage.js';
-import { createDashboardPage } from './pages/DashboardPage.js?v=3';
+import { createDashboardPage } from './pages/DashboardPage.js?v=4';
 import { createMaintenanceRequestsPage } from './pages/MaintenanceRequestsPage.js';
 import { createMaintenanceWorkOrdersPage } from './pages/MaintenanceWorkOrdersPage.js';
 import { createMaintenancePreventivePage } from './pages/MaintenancePreventivePage.js';

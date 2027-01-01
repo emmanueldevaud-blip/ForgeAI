@@ -4169,6 +4169,29 @@
   text-decoration: underline;
 }
 
+/* ---- Aperçu domotique du tableau de bord général ---- */
+.dash-domotique-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-3);
+}
+.dash-domotique-card {
+  min-width: 0;
+  padding: var(--spacing-4);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+}
+.dash-domotique-card h3 { margin: 0 0 var(--spacing-2); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.dash-domotique-status { display: flex; align-items: center; gap: var(--spacing-2); margin: 0; color: var(--color-text-primary); font-size: var(--font-size-lg); font-weight: var(--font-weight-bold); }
+.dash-domotique-secondary { margin: var(--spacing-1) 0 0; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.dash-domotique-value { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-xl); font-weight: var(--font-weight-bold); }
+.dash-domotique-card .domo-temp-trend, .dash-domotique-card .domo-sparkline-wrap { margin-top: var(--spacing-2); }
+.dash-domotique-card .domo-drying-timeline { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.dash-domotique-loading, .dash-domotique-message { margin: 0; padding: var(--spacing-4); color: var(--color-text-secondary); }
+.dash-domotique-message { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-3); }
+@media (max-width: 760px) { .dash-domotique-grid { grid-template-columns: 1fr; } }
+
 /* ---- Cartes indicateurs ---- */
 .dash-grid {
   display: grid;

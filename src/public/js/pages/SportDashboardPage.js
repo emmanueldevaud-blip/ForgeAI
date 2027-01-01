@@ -1,4 +1,4 @@
-import { getSportAthleteProfile, getSportDashboard, updateSportHeartRateConfig } from '../services/sportApi.js?v=21';
+import { getSportAthleteProfile, getSportDashboard, getTrainingPlan, updateSportHeartRateConfig } from '../services/sportApi.js?v=21';
 import { renderLoadingState } from '../components/DataState.js';
 
 const PERIODS = [
@@ -22,24 +22,31 @@ export class SportDashboardPage {
     this.metric = 'distance_m';
     this.error = null;
     this.profile = null;
+    this.trainingPlan = null;
+    this.planError = null;
     this.loading = false;
   }
 
   async initialize() {
     this.loading = true;
     this.error = null;
-    try {
-      this.data = await getSportDashboard(this.period);
-    } catch (error) {
-      this.error = error;
+    const [dashboardResult, planResult, profileResult] = await Promise.allSettled([
+      getSportDashboard(this.period),
+      getTrainingPlan(new Date().getFullYear()),
+      getSportAthleteProfile(),
+    ]);
+    if (dashboardResult.status === 'fulfilled') this.data = dashboardResult.value;
+    else this.error = dashboardResult.reason;
+    if (planResult.status === 'fulfilled') {
+      const result = planResult.value;
+      this.trainingPlan = result?.id ? result : result?.plan || null;
+      this.planError = null;
+    } else {
+      this.trainingPlan = null;
+      this.planError = planResult.reason;
     }
-    try {
-      this.profile = await getSportAthleteProfile();
-    } catch (error) {
-      this.profile = null;
-    } finally {
-      this.loading = false;
-    }
+    this.profile = profileResult.status === 'fulfilled' ? profileResult.value : null;
+    this.loading = false;
   }
 
   render() {
@@ -75,6 +82,11 @@ export class SportDashboardPage {
         ${summary.avg_pace_sec_km != null ? this._summaryCard('Allure moyenne', this._pace(summary.avg_pace_sec_km), this._trendFor(data, 'avg_pace_sec_km'), 'pace') : ''}
         ${summary.avg_heart_rate != null ? this._summaryCard('FC moyenne', `${Math.round(summary.avg_heart_rate)} bpm`, this._trendFor(data, 'avg_heart_rate'), 'heart') : ''}
       </section>
+      <section class="sport-dashboard-grid sport-welcome-grid" aria-label="Vue d’ensemble sportive">
+        ${this._welcomeGoal(data.goals || [])}
+        ${this._welcomePlan()}
+        ${this._welcomeActivity(data.latest_activity)}
+      </section>
       ${this._trendStrip(data)}
       ${this._analysisFindings(data.analysis || {})}
       <section class="sport-dashboard-grid sport-dashboard-grid--main">
@@ -88,16 +100,38 @@ export class SportDashboardPage {
         <div class="card sport-card sport-card--wide"><div class="card-header"><div><span class="sport-eyebrow">TENDANCE</span><h2>Dernières semaines</h2></div></div><div class="card-body">${this._weeklyChart(data.weekly || [])}</div></div>
         <div class="card sport-card"><div class="card-header"><div><span class="sport-eyebrow">RÉPARTITION</span><h2>Sports pratiqués</h2></div></div><div class="card-body">${this._sports(data.sports || [])}</div></div>
       </section>
-      <section class="sport-dashboard-grid sport-dashboard-grid--main">
-        <div class="card sport-card sport-card--featured"><div class="card-header"><div><span class="sport-eyebrow">À RETENIR</span><h2>Dernière activité</h2></div></div><div class="card-body">${data.latest_activity ? this._featuredActivity(data.latest_activity) : this._empty('Aucune activité disponible', 'Importe une activité pour commencer à suivre ta progression.')}</div></div>
+      <section class="sport-dashboard-grid">
         <div class="card sport-card"><div class="card-header"><div><span class="sport-eyebrow">HISTORIQUE</span><h2>Activités récentes</h2></div><button class="btn btn-sm btn-secondary" data-action="activities">Tout voir</button></div><div class="card-body sport-recent-list">${this._recent(data.recent_activities || [])}</div></div>
       </section>
-      <section class="sport-dashboard-grid sport-dashboard-grid--three">
-         ${this._elevation(data.elevation || {})}
-         ${this._goal(data.goals || [], data.goal_analysis || [])}
-      </section>
+      ${this._elevation(data.elevation || {})}
     `;
     this._bindEvents();
+  }
+
+  _welcomeGoal(goals) {
+    const active = goals.filter(goal => goal.status === 'active');
+    active.sort((a, b) => (a.target_date || '9999-12-31').localeCompare(b.target_date || '9999-12-31'));
+    const goal = active[0];
+    const statusLabels = { active: 'Actif', completed: 'Atteint', paused: 'En pause', canceled: 'Annulé' };
+    return `<article class="card sport-card sport-welcome-card"><div class="card-header"><div><span class="sport-eyebrow">PROCHAIN OBJECTIF</span><h2>${goal ? this._escape(goal.name) : 'Aucun objectif actif'}</h2></div><a class="btn btn-sm btn-secondary" href="/sport/goals" data-link aria-label="Voir les objectifs sportifs">Objectifs</a></div><div class="card-body">${goal ? `<dl class="sport-welcome-details"><div><dt>Date</dt><dd>${goal.target_date ? this._date(goal.target_date) : 'Non définie'}</dd></div><div><dt>Statut</dt><dd><span class="sport-status">${this._escape(statusLabels[goal.status] || goal.status)}</span></dd></div></dl>` : this._empty('Aucun objectif actif', 'Les objectifs existants apparaîtront ici.')}</div></article>`;
+  }
+
+  _welcomePlan() {
+    const plan = this.trainingPlan;
+    const next = plan?.summary?.next_session;
+    const statusLabels = { active: 'En cours', draft: 'Brouillon', archived: 'Archivé' };
+    const body = this.planError
+      ? `<p class="sport-inline-error" role="alert">Le plan d’entraînement est momentanément indisponible.</p>`
+      : plan
+        ? `<dl class="sport-welcome-details"><div><dt>Statut</dt><dd><span class="sport-status">${this._escape(statusLabels[plan.status] || plan.status || 'Disponible')}</span></dd></div><div><dt>${next ? 'Prochaine séance' : 'Séances à venir'}</dt><dd>${next ? `${this._date(next.planned_date)} · ${this._escape(next.title || 'Séance')}` : `${plan.summary?.progress?.future_sessions ?? 0}`}</dd></div></dl>`
+        : this._empty('Aucun plan actif', 'Un plan apparaîtra ici lorsqu’il sera disponible.');
+    return `<article class="card sport-card sport-welcome-card"><div class="card-header"><div><span class="sport-eyebrow">PLAN D’ENTRAÎNEMENT</span><h2>${plan ? this._escape(plan.name || 'Plan en cours') : 'Plan en cours'}</h2></div><a class="btn btn-sm btn-secondary" href="/sport/plan" data-link>Ouvrir</a></div><div class="card-body">${body}</div></article>`;
+  }
+
+  _welcomeActivity(activity) {
+    if (!activity) return `<article class="card sport-card sport-welcome-card"><div class="card-header"><div><span class="sport-eyebrow">DERNIÈRE ACTIVITÉ</span><h2>Aucune activité</h2></div><a class="btn btn-sm btn-secondary" href="/sport/activities" data-link>Activités</a></div><div class="card-body">${this._empty('Aucune activité enregistrée', 'Les activités disponibles apparaîtront ici.')}</div></article>`;
+    const label = SPORT_LABELS[activity.sport_type] || activity.sport_type || 'Activité sportive';
+    return `<article class="card sport-card sport-welcome-card"><div class="card-header"><div><span class="sport-eyebrow">DERNIÈRE ACTIVITÉ</span><h2>${this._escape(activity.activity_name || label)}</h2></div><a class="btn btn-sm btn-secondary" href="/sport/activities" data-link>Activités</a></div><div class="card-body"><p class="sport-welcome-activity-type">${this._escape(label)}</p><p class="sport-welcome-activity-date">${this._date(activity.started_at)}</p><dl class="sport-welcome-details"><div><dt>Durée</dt><dd>${this._duration(activity.duration_seconds)}</dd></div>${activity.distance_m != null ? `<div><dt>Distance</dt><dd>${this._distance(activity.distance_m)}</dd></div>` : ''}${activity.elevation_gain_m != null ? `<div><dt>D+</dt><dd>${this._elevationValue(activity.elevation_gain_m)}</dd></div>` : ''}</dl></div></article>`;
   }
 
   _bindEvents() {

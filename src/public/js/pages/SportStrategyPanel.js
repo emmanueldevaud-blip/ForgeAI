@@ -1336,7 +1336,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             const statusBg = (gp) => { if (gp==null) return '#f1f5f9'; const a=Math.abs(gp); if (a<=10) return '#dcfce7'; if (a<=25) return '#fef3c7'; return '#fee2e2'; };
             const statusLabel = (gp) => { if (gp==null) return 'Non renseigné'; const a=Math.abs(gp); if (a<=10) return 'Proche'; if (a<=25) return 'À surveiller'; return 'Écart important'; };
 
-            const sub = (['synthese','ravitaillements','evolution','enseignements'].includes(state.nutritionSubTab)) ? state.nutritionSubTab : 'synthese';
+            const sub = (['synthese','ravitaillements'].includes(state.nutritionSubTab)) ? state.nutritionSubTab : 'synthese';
             const subBtn = (key, label) => `<button type="button" class="sport-tab${sub===key?' active':''}" data-nut-subtab="${key}">${label}</button>`;
             const roadbookCompleted = !isFutureCourse;
             const completionLabel = roadbookCompleted ? 'Course termin?e' : 'Course ? venir';
@@ -1406,6 +1406,18 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               if (gWater!=null && Math.abs(gWater)>10) takeaways.push(`Hydratation : ${totals.waterReal < sum(enteredGroups,'water') ? 'en dessous' : 'au-dessus'} du prévu sur les tronçons saisis (${fmtSigned(gWater,1)} %, ${fmtSigned(totals.waterReal-sum(enteredGroups,'water'),0)} ml).`);
               if (gCarbs!=null && Math.abs(gCarbs)>10) takeaways.push(`Glucides : ${totals.carbsReal < sum(enteredGroups,'carbs') ? 'en dessous' : 'au-dessus'} du prévu (${fmtSigned(gCarbs,1)} %, ${fmtSigned(totals.carbsReal-sum(enteredGroups,'carbs'),0)} g).`);
               if (gSodium!=null && Math.abs(gSodium)>10) takeaways.push(`Sodium : ${totals.sodiumReal < sum(enteredGroups,'sodium') ? 'en dessous' : 'au-dessus'} du prévu (${fmtSigned(gSodium,1)} %, ${fmtSigned(totals.sodiumReal-sum(enteredGroups,'sodium'),0)} mg).`);
+              // Pertinent insights (ex-enseignements)
+              if (enteredGroups.length) {
+                const worst = [...enteredGroups].map(d => ({ d, score: Math.abs(gapPct(d.actualCarbs,d.carbs)||0) + Math.abs(gapPct(d.actualWater,d.water)||0) + Math.abs(gapPct(d.actualSodium,d.sodium)||0) })).sort((a,b)=>b.score-a.score)[0];
+                if (worst && worst.score > 30) takeaways.push(`Plus gros écart cumulé : ${worst.d.g.from} → ${worst.d.g.to}.`);
+                const prodStats = products.map(p => {
+                  let planned=0, real=0;
+                  for (const d of groupData) { planned += Number(d.plannedQty.get(p.id)||0); const hasKey = Object.prototype.hasOwnProperty.call(d.items, String(p.id)) || Object.prototype.hasOwnProperty.call(d.items, p.id); if (d.entered && hasKey) real += Number(d.items[String(p.id)] ?? d.items[p.id] ?? 0) || 0; }
+                  return { p, planned, real };
+                }).filter(x => x.planned>0 || x.real>0);
+                const under = prodStats.filter(x => x.planned>0 && x.real < x.planned).sort((a,b)=> (a.real-a.planned)-(b.real-b.planned)).slice(0,3);
+                if (under.length) takeaways.push(`Sous-consommés vs suggestion : ${under.map(x=>`${x.p.nom} (${x.real}/${x.planned})`).join(', ')}.`);
+              }
               if (!takeaways.length) takeaways.push(enteredGroups.length ? 'Écarts globalement proches des objectifs sur les tronçons saisis.' : 'Aucune donnée réelle saisie pour le moment.');
 
               return `
@@ -1594,23 +1606,18 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             return `
           <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
             <div>
-              <div class="sport-eyebrow">Nutrition</div>
-              <h3 style="margin:4px 0 4px">Analyse nutritionnelle</h3>
-              <div class="strategy-muted">${esc(state.roadbook?.name || '')}${goalDate ? ` · ${esc(String(goalDate))}` : ''}${(state.roadbook?.distance_km||state.roadbook?.distance_totale_km)?` · ${num(state.roadbook.distance_km || state.roadbook.distance_totale_km,1)} km`:''}${(state.roadbook?.dplus_m||state.roadbook?.denivele_positif_total_m)?` · D+ ${Math.round(Number(state.roadbook.dplus_m || state.roadbook.denivele_positif_total_m))} m`:''} · ${completionLabel}</div>
+              <h3 style="margin:0 0 4px">Analyse nutritionnelle</h3>
+              <div class="strategy-muted">${esc(state.roadbook?.name || '')}${goalDate ? ` · ${esc(String(goalDate))}` : ''}${(state.roadbook?.dplus_m||state.roadbook?.denivele_positif_total_m)?` · D+ ${Math.round(Number(state.roadbook.dplus_m || state.roadbook.denivele_positif_total_m))} m`:''}</div>
             </div>
             <button type="button" class="btn btn-secondary btn-sm strategy-no-print" onclick="window.print()">Imprimer / PDF</button>
           </div>
           <div class="sport-tabs" style="margin-top:12px">
             ${subBtn('synthese','Synthèse')}
             ${subBtn('ravitaillements','Ravitaillements')}
-            ${subBtn('evolution','Évolution')}
-            ${subBtn('enseignements','Enseignements')}
           </div>
-          <p class="strategy-muted" id="nut-actual-msg" style="margin-top:8px">${esc(state.nutActualMsg || '')}</p>
-          <div data-nut-subtab-panel="synthese" style="display:${sub==='synthese'?'block':'none'}">${syntheseHtml()}</div>
+          <p class="strategy-muted" id="nut-actual-msg" style="margin:8px 0 0;min-height:0"></p>
+          <div data-nut-subtab-panel="synthese" style="display:${sub==='synthese'?'block':'none'}">${syntheseHtml()}${evolutionHtml()}</div>
           <div data-nut-subtab-panel="ravitaillements" style="display:${sub==='ravitaillements'?'block':'none'}">${ravitaillementsHtml()}</div>
-          <div data-nut-subtab-panel="evolution" style="display:${sub==='evolution'?'block':'none'}">${evolutionHtml()}</div>
-          <div data-nut-subtab-panel="enseignements" style="display:${sub==='enseignements'?'block':'none'}">${enseignementsHtml()}</div>
           `;
           })()}
         </div></div>
@@ -2670,7 +2677,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           const merged = { ...(idx >= 0 ? state.nutrition[idx] : {}), ...(saved || {}), segment_id: segIdNum, actual_plan_json: actual };
           if (idx >= 0) state.nutrition[idx] = merged; else (state.nutrition = state.nutrition || []).push(merged);
           if (merged.id) group.setAttribute('data-nut-id', String(merged.id));
-          state.nutActualMsg = 'Consommation réelle enregistrée automatiquement.';
+          state.nutActualMsg = '';
           const s = group.querySelector(`[data-actual-status="${gi}"]`) || nutActualMsg();
           if (s) s.textContent = 'Enregistré automatiquement';
         }).catch((e) => {

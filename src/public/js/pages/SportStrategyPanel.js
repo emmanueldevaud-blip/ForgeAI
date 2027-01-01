@@ -1313,7 +1313,9 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   const hasKey = Object.prototype.hasOwnProperty.call(items, String(p.id)) || Object.prototype.hasOwnProperty.call(items, p.id);
                   if (!hasKey) continue;
                   const qty = Math.max(0, Number(items[String(p.id)] ?? items[p.id] ?? 0) || 0);
-                  actualWater += qty * (Number(p.volume_ml) || 0);
+                  const pType = String(p.type_produit || '').toLowerCase();
+                  const isDrink = pType === 'boisson' || pType === 'eau' || /eau|water/i.test(String(p.nom||''));
+                  if (isDrink) actualWater += qty * (Number(p.volume_ml) || 0);
                   actualCarbs += qty * (Number(p.glucides_g) || 0);
                   actualSodium += qty * (Number(p.sodium_mg) || 0);
                 }
@@ -1337,7 +1339,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             const statusLabel = (gp) => { if (gp==null) return 'Non renseigné'; const a=Math.abs(gp); if (a<=10) return 'Proche'; if (a<=25) return 'À surveiller'; return 'Écart important'; };
 
             const sub = (['synthese','ravitaillements'].includes(state.nutritionSubTab)) ? state.nutritionSubTab : 'synthese';
-            const subBtn = (key, label) => `<button type="button" class="sport-tab${sub===key?' active':''}" data-nut-subtab="${key}">${label}</button>`;
+            const subBtn = (key, label) => `<button type="button" class="tab-button ${sub===key?'tab-button--active':''}" data-nut-subtab="${key}" aria-selected="${sub===key?'true':'false'}">${label}</button>`;
             const roadbookCompleted = !isFutureCourse;
             const completionLabel = roadbookCompleted ? 'Course termin?e' : 'Course ? venir';
             const goalDate = state.roadbook?.goal_date || state.roadbook?.date || state.roadbook?.race_date || '';
@@ -1609,7 +1611,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               <h3 style="margin:0 0 4px">Analyse nutritionnelle</h3>
               <div class="strategy-muted">${esc(state.roadbook?.name || '')}${goalDate ? ` · ${esc(String(goalDate))}` : ''}${(state.roadbook?.dplus_m||state.roadbook?.denivele_positif_total_m)?` · D+ ${Math.round(Number(state.roadbook.dplus_m || state.roadbook.denivele_positif_total_m))} m`:''}</div>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm strategy-no-print" onclick="window.print()">Imprimer / PDF</button>
           </div>
           <div class="sport-tabs" style="margin-top:12px">
             ${subBtn('synthese','Synthèse')}

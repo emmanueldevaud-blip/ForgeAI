@@ -1,5 +1,8 @@
 import { authStore } from '../stores/auth.js';
 import { getDashboardWidgets, getWidgetData } from '../services/dashboardApi.js';
+import { getDomotiqueDashboard, getDomotiqueHistory } from '../services/domotiqueApi.js?v=3';
+import { dryingTimeline, temperatureSparkline, temperatureTrend } from './DomotiqueDashboardPage.js?v=3';
+import { escapeHtml, num, relativeTime } from './domotique/domotiqueShared.js';
 import { renderLoadingState, renderErrorState } from '../components/DataState.js';
 
 const MODULE_META = {
@@ -97,6 +100,9 @@ export class DashboardPage {
     this.element = null;
     this.widgets = [];
     this.widgetData = {};
+    this.domotiqueOverview = null;
+    this.domotiqueOverviewLoading = false;
+    this.domotiqueOverviewError = false;
     this._authUnsubscribe = null;
     this._loading = false;
   }
@@ -116,11 +122,18 @@ export class DashboardPage {
     try {
       this.widgets = await getDashboardWidgets();
       this.widgetData = {};
+      this.domotiqueOverview = null;
+      this.domotiqueOverviewError = false;
 
       const fetches = this.widgets.map(async (w) => {
         await this._loadSingleWidget(w.id);
       });
 
+      const needsDomotique = this.widgets.some((widget) => widget.module === 'domotique');
+      if (needsDomotique) {
+        this.domotiqueOverviewLoading = true;
+        fetches.push(this._loadDomotiqueOverview());
+      }
       await Promise.all(fetches);
       this._renderWidgets();
     } catch (error) {
@@ -139,6 +152,84 @@ export class DashboardPage {
       console.error(`Erreur chargement widget ${widgetId}:`, e);
       this.widgetData[widgetId] = WIDGET_ERROR;
     }
+  }
+
+  async _loadDomotiqueOverview() {
+    try {
+      const [dashboard, history] = await Promise.all([
+        getDomotiqueDashboard(),
+        getDomotiqueHistory('1h').catch(() => null),
+      ]);
+      this.domotiqueOverview = { dashboard, history };
+      this.domotiqueOverviewError = false;
+    } catch (error) {
+      console.error('Erreur chargement des indicateurs domotiques:', error);
+      this.domotiqueOverview = null;
+      this.domotiqueOverviewError = true;
+    } finally {
+      this.domotiqueOverviewLoading = false;
+    }
+  }
+
+  async retryDomotiqueOverview() {
+    if (this.domotiqueOverviewLoading) return;
+    this.domotiqueOverviewLoading = true;
+    this.domotiqueOverviewError = false;
+    this._renderWidgets();
+    await this._loadDomotiqueOverview();
+    this._renderWidgets();
+  }
+
+  _renderDomotiqueOverview(meta) {
+    if (this.domotiqueOverviewLoading) {
+      return `<section class="dash-section dash-section--${meta.color}" aria-label="${meta.label}"><header class="dash-section-header"><span class="dash-section-icon" aria-hidden="true">${this._getIcon(meta.icon)}</span><h2 class="dash-section-title">${meta.label}</h2></header><p class="dash-domotique-loading" role="status">Chargement des indicateurs domotiques…</p></section>`;
+    }
+    if (this.domotiqueOverviewError || !this.domotiqueOverview?.dashboard) {
+      return `<section class="dash-section dash-section--${meta.color}" aria-label="${meta.label}"><header class="dash-section-header"><span class="dash-section-icon" aria-hidden="true">${this._getIcon(meta.icon)}</span><h2 class="dash-section-title">${meta.label}</h2>${meta.route ? `<a class="dash-section-link" href="${meta.route}" data-link>Ouvrir le module →</a>` : ''}</header><div class="dash-domotique-message" role="alert"><span>Les indicateurs domotiques sont indisponibles.</span><button type="button" class="dash-card-link" data-domotique-retry>Réessayer</button></div></section>`;
+    }
+
+    const data = this.domotiqueOverview.dashboard;
+    const connection = data.connection || {};
+    const temperature = data.sensors?.temperature || {};
+    const cycle = data.cycle || {};
+    const series = this.domotiqueOverview.history?.series?.temperature || [];
+    const trend = temperatureTrend(series);
+    const temperatureValue = temperature.corrected_value ?? temperature.value;
+    const connectionLabel = connection.online ? 'En ligne' : 'Hors ligne';
+    const connectionSince = connection.online && connection.connected_since
+      ? `Connectée depuis ${escapeHtml(relativeTime(connection.connected_since))}`
+      : data.device?.last_seen_at
+        ? `Dernier contact ${escapeHtml(relativeTime(data.device.last_seen_at))}`
+        : 'Aucune donnée de connexion';
+
+    return `
+      <section class="dash-section dash-section--${meta.color} dash-domotique-overview" aria-label="${meta.label}">
+        <header class="dash-section-header">
+          <span class="dash-section-icon" aria-hidden="true">${this._getIcon(meta.icon)}</span>
+          <h2 class="dash-section-title">${meta.label}</h2>
+          ${meta.route ? `<a class="dash-section-link" href="${meta.route}" data-link>Ouvrir le module →</a>` : ''}
+        </header>
+        <div class="dash-domotique-grid">
+          <article class="dash-domotique-card">
+            <h3>Connexion</h3>
+            <p class="dash-domotique-status ${connection.online ? 'is-online' : 'is-offline'}" role="status"><span class="domo-dot ${connection.online ? 'domo-dot--ok' : 'domo-dot--ko'}" aria-hidden="true"></span>${connectionLabel}</p>
+            <p class="dash-domotique-secondary">${connectionSince}</p>
+            ${connection.stale ? '<p class="dash-domotique-secondary">Données anciennes</p>' : ''}
+          </article>
+          <article class="dash-domotique-card">
+            <h3>Température</h3>
+            <p class="dash-domotique-value">${temperatureValue != null ? `${escapeHtml(num(temperatureValue))} °C` : 'Aucune mesure'}</p>
+            <p class="dash-domotique-secondary">${temperature.at ? `Relevé ${escapeHtml(relativeTime(temperature.at))}` : 'Capteur indisponible'}</p>
+            <p class="dash-domotique-secondary">${trend ? escapeHtml(trend.label) : 'Tendance indisponible'}</p>
+            ${temperatureSparkline(series)}
+          </article>
+          <article class="dash-domotique-card dash-domotique-card--timeline">
+            <h3>Séchage</h3>
+            <p class="dash-domotique-secondary">${cycle.active ? escapeHtml([cycle.name, cycle.current_phase_name].filter(Boolean).join(' · ') || cycle.status_label || 'Cycle actif') : 'Aucun cycle actif'}</p>
+            ${dryingTimeline(cycle)}
+          </article>
+        </div>
+      </section>`;
   }
 
   async retryWidget(widgetId) {
@@ -330,6 +421,7 @@ export class DashboardPage {
       </section>` : ''}
       ${sortedModules.map((moduleCode) => {
         const meta = MODULE_META[moduleCode] || { label: moduleCode, icon: 'dashboard', color: 'primary', route: '' };
+        if (moduleCode === 'domotique') return this._renderDomotiqueOverview(meta);
         const widgets = grouped[moduleCode];
         const heroIds = new Set(hero.map((h) => h.id));
         const excluded = new Set(SECTION_EXCLUDED[moduleCode] || []);
@@ -442,6 +534,7 @@ export class DashboardPage {
         if (widgetId) this.retryWidget(widgetId);
       });
     });
+    this.element.querySelector('[data-domotique-retry]')?.addEventListener('click', () => this.retryDomotiqueOverview());
     this.element.querySelectorAll('[data-link]').forEach((el) => {
       if (el.tagName === 'A') return; // les liens sont gérés par le routeur (data-link)
       const go = (event) => {

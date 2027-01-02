@@ -1069,7 +1069,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               if (isRavito || isLast) { groups.push(current); current = null; }
             }
             if (!groups.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>';
-            const suggestForNeeds = (carbsNeed, waterNeed, sodiumNeed) => {
+            const suggestForNeeds = (carbsNeed, waterNeed, sodiumNeed, durMin = 0) => {
               if (!products.length) return '<span class="strategy-muted">Aucun produit sélectionné</span>';
               const byType = (t) => products.filter(p => String(p.type_produit||'').toLowerCase() === t);
               const others = products.filter(p => !['boisson','gel','solide','barre','capsule'].includes(String(p.type_produit||'').toLowerCase()));
@@ -1101,24 +1101,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 if (t === 'boisson' || t === 'capsule') continue;
                 picks.push({ type: p.type_produit || 'autre', label: `1x ${p.nom}`, _id: p.id, _take: 1 });
               }
-              let sodiumLeft = sodiumNeed - picks.reduce((acc,pk)=>{ const prod=products.find(pp=>pp.id===pk._id); return acc + ((prod?Number(prod.sodium_mg)||0:0) * (Number(pk._take)||0)); },0);
-              const caps = byType('capsule').filter(p => Number(p.sodium_mg) > 0);
-              const capCounts = new Map();
-              guard = 0;
-              while (sodiumLeft > 0 && caps.length && guard < 40) {
-                for (const p of caps) {
-                  if (sodiumLeft <= 0) break;
-                  const per = Number(p.sodium_mg) || 0; if (per <= 0) continue;
-                  capCounts.set(p.id, (capCounts.get(p.id) || 0) + 1);
-                  sodiumLeft -= per;
-                  guard++;
-                  if (guard >= 40) break;
-                }
-              }
-              for (const p of caps) {
-                const take = capCounts.get(p.id) || 0;
-                if (take > 0) picks.push({ type: 'capsule', label: `${take}x ${p.nom}`, _id: p.id, _take: take });
-              }
+              // 1) Hydratation d'abord (conditionne les boissons d'effort) => sodium prioritaire via boisson d'effort
               if (waterNeed > 0) {
                 const isWater = (p) => /eau|water/i.test(String(p.nom||'')) || String(p.type_produit||'').toLowerCase() === 'eau';
                 const waterProd = products.find(p => isWater(p) && Number(p.volume_ml) > 0) || { nom: 'Eau', volume_ml: 500, type_produit: 'boisson' };
@@ -1142,10 +1125,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 if (drinkQty > 0 && effortDrink) {
                   const existing = picks.find(pk => pk._id === effortDrink.id);
                   if (existing) {
-                    const extra = Math.max(0, drinkQty - (Number(existing._take) || 0));
                     existing._take = Math.max(Number(existing._take)||0, drinkQty);
                     existing.label = `${existing._take}x ${effortDrink.nom}`;
-                    // if no extra, keep as-is
                   } else if (Number(effortDrink.volume_ml) > 0) {
                     picks.push({ type: 'boisson', label: `${drinkQty}x ${effortDrink.nom}`, _id: effortDrink.id, _take: drinkQty });
                   } else {
@@ -1153,6 +1134,52 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   }
                 } else if (drinkQty > 0 && !effortDrink) {
                   picks.push({ type: 'boisson', label: `${Math.round(drinkQty * effortVol)} ml boisson d'effort` });
+                }
+              }
+
+              // 2) Sodium restant après aliments + boissons d'effort => capsules (max 4/h de course)
+              let sodiumLeft = sodiumNeed - picks.reduce((acc,pk)=>{ const prod=products.find(pp=>pp.id===pk._id); return acc + ((prod?Number(prod.sodium_mg)||0:0) * (Number(pk._take)||0)); },0);
+              const caps = byType('capsule').filter(p => Number(p.sodium_mg) > 0);
+              const capCounts = new Map();
+              const maxCapsTotal = Math.max(0, Math.ceil(4 * ((Number(durMin) || 0) / 60)));
+              let capsUsed = 0;
+              guard = 0;
+              while (sodiumLeft > 0 && caps.length && guard < 40 && capsUsed < maxCapsTotal) {
+                for (const p of caps) {
+                  if (sodiumLeft <= 0 || capsUsed >= maxCapsTotal) break;
+                  const per = Number(p.sodium_mg) || 0; if (per <= 0) continue;
+                  capCounts.set(p.id, (capCounts.get(p.id) || 0) + 1);
+                  sodiumLeft -= per;
+                  capsUsed += 1;
+                  guard++;
+                  if (guard >= 40) break;
+                }
+              }
+              for (const p of caps) {
+                const take = capCounts.get(p.id) || 0;
+                if (take > 0) picks.push({ type: 'capsule', label: `${take}x ${p.nom}`, _id: p.id, _take: take });
+              }
+
+              // 3) Si sodium encore insuffisant, compléter avec autres aliments apportant du sodium
+              sodiumLeft = sodiumNeed - picks.reduce((acc,pk)=>{ const prod=products.find(pp=>pp.id===pk._id); return acc + ((prod?Number(prod.sodium_mg)||0:0) * (Number(pk._take)||0)); },0);
+              if (sodiumLeft > 0) {
+                const sodiumFoods = products.filter(p => {
+                  const t = String(p.type_produit||'').toLowerCase();
+                  if (t === 'capsule' || t === 'boisson') return false;
+                  return (Number(p.sodium_mg) || 0) > 0;
+                }).sort((a,b)=>(Number(b.sodium_mg)||0)-(Number(a.sodium_mg)||0));
+                guard = 0;
+                while (sodiumLeft > 0 && sodiumFoods.length && guard < 40) {
+                  for (const p of sodiumFoods) {
+                    if (sodiumLeft <= 0) break;
+                    const per = Number(p.sodium_mg) || 0; if (per <= 0) continue;
+                    const existing = picks.find(pk => pk._id === p.id);
+                    if (existing) { existing._take = (Number(existing._take)||0) + 1; existing.label = `${existing._take}x ${p.nom}`; }
+                    else picks.push({ type: p.type_produit || 'autre', label: `1x ${p.nom}`, _id: p.id, _take: 1 });
+                    sodiumLeft -= per;
+                    guard++;
+                    if (guard >= 40) break;
+                  }
                 }
               }
               if (!picks.length) return '<span class="strategy-muted">-</span>';
@@ -1184,7 +1211,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                     <td>${Math.round(water)}</td>
                     <td>${Math.round(carbs)}</td>
                     <td>${Math.round(sodium)}</td>
-                    <td>${suggestForNeeds(carbs, water, sodium)}</td>
+                    <td>${suggestForNeeds(carbs, water, sodium, durMin)}</td>
                   </tr>`;
                 }).join('')}
               </tbody>
@@ -1250,7 +1277,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             for (const p of products) { const k=(String(p.type_produit||'autre').toLowerCase()); (groupedProducts[k]=groupedProducts[k]||[]).push(p); }
             const typeKeys = [...typeOrder.filter(k=>groupedProducts[k]), ...Object.keys(groupedProducts).filter(k=>!typeOrder.includes(k))];
 
-            const suggestQtyForGroup = (carbsNeed, waterNeed, sodiumNeed) => {
+            const suggestQtyForGroup = (carbsNeed, waterNeed, sodiumNeed, durMin = 0) => {
               const out = new Map();
               if (!products.length) return out;
               const byType = (t) => products.filter(p => String(p.type_produit||'').toLowerCase() === t);
@@ -1271,17 +1298,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 if (t === 'boisson' || t === 'capsule') continue;
                 if (!out.has(p.id)) out.set(p.id, 1);
               }
-              let sodiumLeft = sodiumNeed - Array.from(out.entries()).reduce((acc,[id,qty])=>{ const prod=products.find(pp=>pp.id===id); return acc + ((prod?Number(prod.sodium_mg)||0:0)*qty); },0);
-              const caps = byType('capsule').filter(p => Number(p.sodium_mg) > 0);
-              guard = 0;
-              while (sodiumLeft > 0 && caps.length && guard < 40) {
-                for (const p of caps) {
-                  if (sodiumLeft <= 0) break;
-                  const per = Number(p.sodium_mg) || 0; if (per <= 0) continue;
-                  out.set(p.id, (out.get(p.id) || 0) + 1);
-                  sodiumLeft -= per; guard++; if (guard >= 40) break;
-                }
-              }
+              // 1) Hydratation d'abord (conditionne les boissons d'effort) => sodium prioritaire via boisson d'effort
               if (waterNeed > 0) {
                 const isWater = (p) => /eau|water/i.test(String(p.nom||'')) || String(p.type_produit||'').toLowerCase() === 'eau';
                 const waterProd = products.find(p => isWater(p) && Number(p.volume_ml) > 0) || { id: '__water__', nom: 'Eau', volume_ml: 500 };
@@ -1303,6 +1320,42 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 if (waterProd.id !== '__water__' && waterQty > 0) out.set(waterProd.id, (out.get(waterProd.id) || 0) + waterQty);
                 if (drinkQty > 0 && effortDrink) out.set(effortDrink.id, Math.max(out.get(effortDrink.id) || 0, drinkQty));
               }
+
+              // 2) Sodium restant après aliments + boissons d'effort => capsules (max 4/h de course)
+              let sodiumLeft = sodiumNeed - Array.from(out.entries()).reduce((acc,[id,qty])=>{ const prod=products.find(pp=>pp.id===id); return acc + ((prod?Number(prod.sodium_mg)||0:0)*qty); },0);
+              const caps = byType('capsule').filter(p => Number(p.sodium_mg) > 0);
+              const maxCapsTotal = Math.max(0, Math.ceil(4 * ((Number(durMin) || 0) / 60)));
+              let capsUsed = 0;
+              let guard2 = 0;
+              while (sodiumLeft > 0 && caps.length && guard2 < 40 && capsUsed < maxCapsTotal) {
+                for (const p of caps) {
+                  if (sodiumLeft <= 0 || capsUsed >= maxCapsTotal) break;
+                  const per = Number(p.sodium_mg) || 0; if (per <= 0) continue;
+                  out.set(p.id, (out.get(p.id) || 0) + 1);
+                  sodiumLeft -= per; capsUsed += 1; guard2++;
+                  if (guard2 >= 40) break;
+                }
+              }
+
+              // 3) Si sodium encore insuffisant, compléter avec autres aliments apportant du sodium
+              sodiumLeft = sodiumNeed - Array.from(out.entries()).reduce((acc,[id,qty])=>{ const prod=products.find(pp=>pp.id===id); return acc + ((prod?Number(prod.sodium_mg)||0:0)*qty); },0);
+              if (sodiumLeft > 0) {
+                const sodiumFoods = products.filter(p => {
+                  const t = String(p.type_produit||'').toLowerCase();
+                  if (t === 'capsule' || t === 'boisson') return false;
+                  return (Number(p.sodium_mg) || 0) > 0;
+                }).sort((a,b)=>(Number(b.sodium_mg)||0)-(Number(a.sodium_mg)||0));
+                guard2 = 0;
+                while (sodiumLeft > 0 && sodiumFoods.length && guard2 < 40) {
+                  for (const p of sodiumFoods) {
+                    if (sodiumLeft <= 0) break;
+                    const per = Number(p.sodium_mg) || 0; if (per <= 0) continue;
+                    out.set(p.id, (out.get(p.id) || 0) + 1);
+                    sodiumLeft -= per; guard2++;
+                    if (guard2 >= 40) break;
+                  }
+                }
+              }
               return out;
             };
 
@@ -1322,7 +1375,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 carbs += Number(n.glucides_g ?? ((Number(n.target_carbs_g_per_h)||0) * d/60)) || 0;
                 sodium += Number(n.sodium_mg ?? ((Number(n.target_sodium_mg_per_h)||0) * d/60)) || 0;
               }
-              const plannedQty = suggestQtyForGroup(carbs, water, sodium);
+              const plannedQty = suggestQtyForGroup(carbs, water, sodium, durMin);
               let actualWater=0, actualCarbs=0, actualSodium=0;
               if (hasLegacy && Object.keys(items).length === 0) {
                 actualWater = Number(actual.eau_ml) || 0;

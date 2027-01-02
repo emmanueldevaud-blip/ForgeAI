@@ -1060,22 +1060,43 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             for (let i=0;i<segments.length;i++) {
               const seg = segments[i];
               const destCp = cps[i+1] || null;
+              const fromCp = cps[i] || null;
               const fromName = (i===0) ? (cps[0]?.nom || 'Départ') : (cps[i]?.nom || `CP ${i}`);
-              if (!current) current = { from: fromName, to: destCp?.nom || seg.name || `Point ${i+2}`, segments: [] };
+              const startKm = (i===0) ? 0 : (Number(fromCp?.km_cumule ?? fromCp?.km_cumules ?? 0) || 0);
+              if (!current) current = { from: fromName, to: destCp?.nom || seg.name || `Point ${i+2}`, startKm, segments: [] };
               current.segments.push(seg);
               current.to = destCp?.nom || current.to;
               const isLast = i === segments.length - 1;
               const isRavito = !!destCp?.has_ravitaillement;
               if (isRavito || isLast) { groups.push(current); current = null; }
             }
+            const totalCourseKm = Number(rb?.distance_km || (_selScenario?.parameters_json?.distance_km) || (cps.length ? cps[cps.length-1]?.km_cumule : 0) || 0) || 0;
             if (!groups.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>';
-            const suggestForNeeds = (carbsNeed, waterNeed, sodiumNeed, durMin = 0) => {
+            const suggestForNeeds = (carbsNeed, waterNeed, sodiumNeed, durMin = 0, startKm = 0, totalCourseKm = 0) => {
               if (!products.length) return '<span class="strategy-muted">Aucun produit sélectionné</span>';
               const byType = (t) => products.filter(p => String(p.type_produit||'').toLowerCase() === t);
               const others = products.filter(p => !['boisson','gel','solide','barre','capsule'].includes(String(p.type_produit||'').toLowerCase()));
               const picks = [];
               let carbsLeft = carbsNeed;
-              const carbOrder = [...byType('gel'), ...byType('barre'), ...byType('solide'), ...others.filter(p=>Number(p.glucides_g)>0), ...byType('boisson').filter(p=>Number(p.glucides_g)>0)].filter(p => Number(p.glucides_g) > 0);
+              const isFruitPaste = (p) => /p[âa]te.*fruit|fruit.*p[âa]te/i.test(String(p.nom||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''));
+              const lateLongRace = (Number(totalCourseKm) > 50) && (Number(startKm) >= 50);
+              const carbProducts = products.filter(p => Number(p.glucides_g) > 0);
+              let carbOrder;
+              if (lateLongRace) {
+                // Sortie longue >50km et segment >=50km: limiter les solides, privilégier pâtes de fruits + gels + boissons glucidiques.
+                const gels = byType('gel').filter(p => Number(p.glucides_g) > 0);
+                const fruitPastes = carbProducts.filter(p => isFruitPaste(p) && String(p.type_produit||'').toLowerCase() !== 'boisson');
+                const drinkCarbs = byType('boisson').filter(p => Number(p.glucides_g) > 0);
+                const bars = byType('barre').filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
+                const solidsOther = byType('solide').filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
+                const othersCarb = others.filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
+                const seen = new Set();
+                carbOrder = [...gels, ...fruitPastes, ...drinkCarbs, ...bars, ...solidsOther, ...othersCarb].filter(p => {
+                  const id = p.id ?? p.nom; if (seen.has(id)) return false; seen.add(id); return true;
+                });
+              } else {
+                carbOrder = [...byType('gel'), ...byType('barre'), ...byType('solide'), ...others.filter(p=>Number(p.glucides_g)>0), ...byType('boisson').filter(p=>Number(p.glucides_g)>0)].filter(p => Number(p.glucides_g) > 0);
+              }
               // mix products for diversity (round-robin)
               const carbCounts = new Map();
               let guard = 0;
@@ -1099,6 +1120,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 if (pickedIds.has(p.id)) continue;
                 const t = String(p.type_produit||'').toLowerCase();
                 if (t === 'boisson' || t === 'capsule') continue;
+                if (lateLongRace && !isFruitPaste(p) && (t === 'solide' || t === 'barre')) continue; // après 50km: éviter solides/barres (sauf pâtes de fruits)
                 picks.push({ type: p.type_produit || 'autre', label: `1x ${p.nom}`, _id: p.id, _take: 1 });
               }
               // 1) Hydratation d'abord (conditionne les boissons d'effort) => sodium prioritaire via boisson d'effort
@@ -1194,6 +1216,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             return `
             <div style="overflow:auto;margin-top:10px"><table class="strategy-table">
               <thead><tr><th>Tronçon</th><th>Durée est.</th><th>Eau (ml)</th><th>Glucides (g)</th><th>Sodium (mg)</th><th>Aliments à emporter (suggestion)</th></tr></thead>
+              ${Number(totalCourseKm) > 50 ? `<caption style="caption-side:bottom;text-align:left;padding:8px 0 0"><span class="strategy-muted" style="font-size:12px">Sortie longue (&gt;50 km) : à partir du 50e km, la suggestion limite les solides/barres et privilégie les pâtes de fruits + gels + boissons glucidiques.</span></caption>` : ''}
               <tbody>
                 ${groups.map(g => {
                   let durMin=0, water=0, carbs=0, sodium=0;
@@ -1211,7 +1234,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                     <td>${Math.round(water)}</td>
                     <td>${Math.round(carbs)}</td>
                     <td>${Math.round(sodium)}</td>
-                    <td>${suggestForNeeds(carbs, water, sodium, durMin)}</td>
+                    <td>${suggestForNeeds(carbs, water, sodium, durMin, g.startKm||0, totalCourseKm)}</td>
                   </tr>`;
                 }).join('')}
               </tbody>
@@ -1263,27 +1286,48 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             for (let i=0;i<segments.length;i++) {
               const seg = segments[i];
               const destCp = cps[i+1] || null;
+              const fromCp = cps[i] || null;
               const fromName = (i===0) ? (cps[0]?.nom || 'Départ') : (cps[i]?.nom || `CP ${i}`);
-              if (!current) current = { from: fromName, to: destCp?.nom || seg.name || `Point ${i+2}`, segments: [] };
+              const startKm = (i===0) ? 0 : (Number(fromCp?.km_cumule ?? fromCp?.km_cumules ?? 0) || 0);
+              if (!current) current = { from: fromName, to: destCp?.nom || seg.name || `Point ${i+2}`, startKm, segments: [] };
               current.segments.push(seg);
               current.to = destCp?.nom || current.to;
               const isLast = i === segments.length - 1;
               const isRavito = !!destCp?.has_ravitaillement;
               if (isRavito || isLast) { groups.push(current); current = null; }
             }
+            const totalCourseKm = Number(rb?.distance_km || (_selScenario?.parameters_json?.distance_km) || (cps.length ? cps[cps.length-1]?.km_cumule : 0) || 0) || 0;
             const typeLabel = {gel:'Gels', barre:'Barres', solide:'Solide', boisson:'Boisson', capsule:'Capsules', autre:'Autres'};
             const typeOrder = ['boisson','gel','barre','solide','capsule','autre'];
             const groupedProducts = {};
             for (const p of products) { const k=(String(p.type_produit||'autre').toLowerCase()); (groupedProducts[k]=groupedProducts[k]||[]).push(p); }
             const typeKeys = [...typeOrder.filter(k=>groupedProducts[k]), ...Object.keys(groupedProducts).filter(k=>!typeOrder.includes(k))];
 
-            const suggestQtyForGroup = (carbsNeed, waterNeed, sodiumNeed, durMin = 0) => {
+            const suggestQtyForGroup = (carbsNeed, waterNeed, sodiumNeed, durMin = 0, startKm = 0, totalCourseKm = 0) => {
               const out = new Map();
               if (!products.length) return out;
               const byType = (t) => products.filter(p => String(p.type_produit||'').toLowerCase() === t);
               const others = products.filter(p => !['boisson','gel','solide','barre','capsule'].includes(String(p.type_produit||'').toLowerCase()));
               let carbsLeft = carbsNeed;
-              const carbOrder = [...byType('gel'), ...byType('barre'), ...byType('solide'), ...others.filter(p=>Number(p.glucides_g)>0), ...byType('boisson').filter(p=>Number(p.glucides_g)>0)].filter(p => Number(p.glucides_g) > 0);
+              const isFruitPaste = (p) => /p[âa]te.*fruit|fruit.*p[âa]te/i.test(String(p.nom||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''));
+              const lateLongRace = (Number(totalCourseKm) > 50) && (Number(startKm) >= 50);
+              const carbProducts = products.filter(p => Number(p.glucides_g) > 0);
+              let carbOrder;
+              if (lateLongRace) {
+                // Sortie longue >50km et segment >=50km: limiter les solides, privilégier pâtes de fruits + gels + boissons glucidiques.
+                const gels = byType('gel').filter(p => Number(p.glucides_g) > 0);
+                const fruitPastes = carbProducts.filter(p => isFruitPaste(p) && String(p.type_produit||'').toLowerCase() !== 'boisson');
+                const drinkCarbs = byType('boisson').filter(p => Number(p.glucides_g) > 0);
+                const bars = byType('barre').filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
+                const solidsOther = byType('solide').filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
+                const othersCarb = others.filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
+                const seen = new Set();
+                carbOrder = [...gels, ...fruitPastes, ...drinkCarbs, ...bars, ...solidsOther, ...othersCarb].filter(p => {
+                  const id = p.id ?? p.nom; if (seen.has(id)) return false; seen.add(id); return true;
+                });
+              } else {
+                carbOrder = [...byType('gel'), ...byType('barre'), ...byType('solide'), ...others.filter(p=>Number(p.glucides_g)>0), ...byType('boisson').filter(p=>Number(p.glucides_g)>0)].filter(p => Number(p.glucides_g) > 0);
+              }
               let guard = 0;
               while (carbsLeft > 0 && carbOrder.length && guard < 60) {
                 for (const p of carbOrder) {
@@ -1296,6 +1340,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               for (const p of [...byType('solide'), ...byType('barre'), ...byType('gel'), ...others]) {
                 const t = String(p.type_produit||'').toLowerCase();
                 if (t === 'boisson' || t === 'capsule') continue;
+                if (lateLongRace && !isFruitPaste(p) && (t === 'solide' || t === 'barre')) continue; // après 50km: éviter solides/barres (sauf pâtes de fruits)
                 if (!out.has(p.id)) out.set(p.id, 1);
               }
               // 1) Hydratation d'abord (conditionne les boissons d'effort) => sodium prioritaire via boisson d'effort
@@ -1375,7 +1420,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 carbs += Number(n.glucides_g ?? ((Number(n.target_carbs_g_per_h)||0) * d/60)) || 0;
                 sodium += Number(n.sodium_mg ?? ((Number(n.target_sodium_mg_per_h)||0) * d/60)) || 0;
               }
-              const plannedQty = suggestQtyForGroup(carbs, water, sodium, durMin);
+              const plannedQty = suggestQtyForGroup(carbs, water, sodium, durMin, g.startKm||0, totalCourseKm);
               let actualWater=0, actualCarbs=0, actualSodium=0;
               if (hasLegacy && Object.keys(items).length === 0) {
                 actualWater = Number(actual.eau_ml) || 0;

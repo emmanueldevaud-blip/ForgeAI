@@ -1125,23 +1125,34 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 const effortDrink = byType('boisson').find(p => !isWater(p) && Number(p.volume_ml) > 0) || byType('boisson').find(p => Number(p.volume_ml) > 0 && p !== waterProd) || null;
                 const waterVol = Number(waterProd.volume_ml) || 500;
                 const effortVol = Number(effortDrink?.volume_ml) || waterVol;
-                // Rule: split 50/50 water vs effort drink, remainder goes to water (water > effort drink).
+                // Rule: cover water need with 50/50 split (water > effort when odd), but do not double-count effort drinks already added for carbs.
                 const totalPortions = Math.max(1, Math.ceil(waterNeed / waterVol));
-                let waterQty = Math.ceil(totalPortions / 2);
-                let drinkQty = Math.floor(totalPortions / 2);
-                // remainder (odd portions) goes to water
-                if (waterQty + drinkQty < totalPortions) waterQty = totalPortions - drinkQty;
-                // if no effort drink product available, put everything as water
-                if (!effortDrink) { waterQty = totalPortions; drinkQty = 0; }
-                // ensure water is never less than effort drink
-                if (drinkQty > waterQty) { const t = drinkQty; drinkQty = waterQty; waterQty = t; }
-                picks.push({ type: 'boisson', label: `${waterQty}x ${waterProd.nom}` });
-                if (drinkQty > 0) {
-                  if (effortDrink && Number(effortDrink.volume_ml) > 0) {
-                    if (!picks.some(x => x.label.endsWith(effortDrink.nom))) picks.push({ type: 'boisson', label: `${drinkQty}x ${effortDrink.nom}` });
+                let targetWaterQty = Math.ceil(totalPortions / 2);
+                let targetDrinkQty = Math.floor(totalPortions / 2);
+                if (targetWaterQty + targetDrinkQty < totalPortions) targetWaterQty = totalPortions - targetDrinkQty;
+                if (!effortDrink) { targetWaterQty = Math.max(1, Math.ceil(waterNeed / waterVol)); targetDrinkQty = 0; }
+                if (targetDrinkQty > targetWaterQty) { const t = targetDrinkQty; targetDrinkQty = targetWaterQty; targetWaterQty = t; }
+                const alreadyEffortQty = effortDrink ? picks.filter(pk => pk._id === effortDrink.id).reduce((a,pk)=>a+(Number(pk._take)||0),0) : 0;
+                let drinkQty = Math.max(targetDrinkQty, alreadyEffortQty);
+                const effortMl = effortDrink ? drinkQty * (Number(effortDrink.volume_ml) || waterVol) : 0;
+                const waterMlNeeded = Math.max(0, waterNeed - effortMl);
+                let waterQty = waterMlNeeded > 0 ? Math.ceil(waterMlNeeded / waterVol) : 0;
+                if (!effortDrink) { waterQty = Math.max(1, Math.ceil(waterNeed / waterVol)); drinkQty = 0; }
+                if (waterQty > 0) picks.push({ type: 'boisson', label: `${waterQty}x ${waterProd.nom}` });
+                if (drinkQty > 0 && effortDrink) {
+                  const existing = picks.find(pk => pk._id === effortDrink.id);
+                  if (existing) {
+                    const extra = Math.max(0, drinkQty - (Number(existing._take) || 0));
+                    existing._take = Math.max(Number(existing._take)||0, drinkQty);
+                    existing.label = `${existing._take}x ${effortDrink.nom}`;
+                    // if no extra, keep as-is
+                  } else if (Number(effortDrink.volume_ml) > 0) {
+                    picks.push({ type: 'boisson', label: `${drinkQty}x ${effortDrink.nom}`, _id: effortDrink.id, _take: drinkQty });
                   } else {
                     picks.push({ type: 'boisson', label: `${Math.round(drinkQty * effortVol)} ml boisson d'effort` });
                   }
+                } else if (drinkQty > 0 && !effortDrink) {
+                  picks.push({ type: 'boisson', label: `${Math.round(drinkQty * effortVol)} ml boisson d'effort` });
                 }
               }
               if (!picks.length) return '<span class="strategy-muted">-</span>';
@@ -1276,15 +1287,21 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 const waterProd = products.find(p => isWater(p) && Number(p.volume_ml) > 0) || { id: '__water__', nom: 'Eau', volume_ml: 500 };
                 const effortDrink = byType('boisson').find(p => !isWater(p) && Number(p.volume_ml) > 0) || byType('boisson').find(p => Number(p.volume_ml) > 0 && p.id !== waterProd.id) || null;
                 const waterVol = Number(waterProd.volume_ml) || 500;
-                // Rule: split 50/50 water vs effort drink, remainder goes to water (water > effort drink).
+                // Rule: cover water need with 50/50 split (water > effort when odd), but do not double-count effort drinks already added for carbs.
                 const totalPortions = Math.max(1, Math.ceil(waterNeed / waterVol));
-                let waterQty = Math.ceil(totalPortions / 2);
-                let drinkQty = Math.floor(totalPortions / 2);
-                if (waterQty + drinkQty < totalPortions) waterQty = totalPortions - drinkQty;
-                if (!effortDrink) { waterQty = totalPortions; drinkQty = 0; }
-                if (drinkQty > waterQty) { const t = drinkQty; drinkQty = waterQty; waterQty = t; }
-                if (waterProd.id !== '__water__') out.set(waterProd.id, (out.get(waterProd.id) || 0) + waterQty);
-                if (drinkQty > 0 && effortDrink) out.set(effortDrink.id, (out.get(effortDrink.id) || 0) + drinkQty);
+                let targetWaterQty = Math.ceil(totalPortions / 2);
+                let targetDrinkQty = Math.floor(totalPortions / 2);
+                if (targetWaterQty + targetDrinkQty < totalPortions) targetWaterQty = totalPortions - targetDrinkQty;
+                if (!effortDrink) { targetWaterQty = Math.max(1, Math.ceil(waterNeed / waterVol)); targetDrinkQty = 0; }
+                if (targetDrinkQty > targetWaterQty) { const t = targetDrinkQty; targetDrinkQty = targetWaterQty; targetWaterQty = t; }
+                const alreadyEffortQty = effortDrink ? (out.get(effortDrink.id) || 0) : 0;
+                let drinkQty = Math.max(targetDrinkQty, alreadyEffortQty);
+                const effortMl = effortDrink ? drinkQty * (Number(effortDrink.volume_ml) || waterVol) : 0;
+                const waterMlNeeded = Math.max(0, waterNeed - effortMl);
+                let waterQty = waterMlNeeded > 0 ? Math.ceil(waterMlNeeded / waterVol) : 0;
+                if (!effortDrink) { waterQty = Math.max(1, Math.ceil(waterNeed / waterVol)); drinkQty = 0; }
+                if (waterProd.id !== '__water__' && waterQty > 0) out.set(waterProd.id, (out.get(waterProd.id) || 0) + waterQty);
+                if (drinkQty > 0 && effortDrink) out.set(effortDrink.id, Math.max(out.get(effortDrink.id) || 0, drinkQty));
               }
               return out;
             };

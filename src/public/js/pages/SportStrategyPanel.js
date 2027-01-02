@@ -1083,15 +1083,15 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               const carbProducts = products.filter(p => Number(p.glucides_g) > 0);
               let carbOrder;
               if (lateLongRace) {
-                // Sortie longue >50km et segment >=50km: limiter les solides, privilégier pâtes de fruits + gels + boissons glucidiques.
+                // Sortie longue >50km et segment >=50km: limiter les aliments solides (type solide), garder gels/barres/pâtes de fruits.
                 const gels = byType('gel').filter(p => Number(p.glucides_g) > 0);
                 const fruitPastes = carbProducts.filter(p => isFruitPaste(p) && String(p.type_produit||'').toLowerCase() !== 'boisson');
-                const drinkCarbs = byType('boisson').filter(p => Number(p.glucides_g) > 0);
                 const bars = byType('barre').filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
+                const drinkCarbs = byType('boisson').filter(p => Number(p.glucides_g) > 0);
                 const solidsOther = byType('solide').filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
                 const othersCarb = others.filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
                 const seen = new Set();
-                carbOrder = [...gels, ...fruitPastes, ...drinkCarbs, ...bars, ...solidsOther, ...othersCarb].filter(p => {
+                carbOrder = [...gels, ...fruitPastes, ...bars, ...drinkCarbs, ...solidsOther, ...othersCarb].filter(p => {
                   const id = p.id ?? p.nom; if (seen.has(id)) return false; seen.add(id); return true;
                 });
               } else {
@@ -1120,7 +1120,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 if (pickedIds.has(p.id)) continue;
                 const t = String(p.type_produit||'').toLowerCase();
                 if (t === 'boisson' || t === 'capsule') continue;
-                if (lateLongRace && !isFruitPaste(p) && (t === 'solide' || t === 'barre')) continue; // après 50km: éviter solides/barres (sauf pâtes de fruits)
+                if (lateLongRace && !isFruitPaste(p) && t === 'solide') continue; // après 50km: limiter aliments solides (sauf pâtes de fruits) ; barres/gels OK
                 picks.push({ type: p.type_produit || 'autre', label: `1x ${p.nom}`, _id: p.id, _take: 1 });
               }
               // 1) Hydratation d'abord (conditionne les boissons d'effort) => sodium prioritaire via boisson d'effort
@@ -1143,19 +1143,22 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                 const waterMlNeeded = Math.max(0, waterNeed - effortMl);
                 let waterQty = waterMlNeeded > 0 ? Math.ceil(waterMlNeeded / waterVol) : 0;
                 if (!effortDrink) { waterQty = Math.max(1, Math.ceil(waterNeed / waterVol)); drinkQty = 0; }
-                if (waterQty > 0) picks.push({ type: 'boisson', label: `${waterQty}x ${waterProd.nom}` });
+                if (waterQty > 0) picks.push({ type: 'boisson', label: `${waterQty}x ${waterProd.nom}`, _id: waterProd.id || '__water__', _take: waterQty, _volMl: (Number(waterProd.volume_ml)||waterVol), _carbsG: Number(waterProd.glucides_g)||0, _sodiumMg: Number(waterProd.sodium_mg)||0 });
                 if (drinkQty > 0 && effortDrink) {
                   const existing = picks.find(pk => pk._id === effortDrink.id);
                   if (existing) {
                     existing._take = Math.max(Number(existing._take)||0, drinkQty);
                     existing.label = `${existing._take}x ${effortDrink.nom}`;
+                    existing._volMl = Number(effortDrink.volume_ml)||existing._volMl||0;
+                    existing._carbsG = Number(effortDrink.glucides_g)||0;
+                    existing._sodiumMg = Number(effortDrink.sodium_mg)||0;
                   } else if (Number(effortDrink.volume_ml) > 0) {
-                    picks.push({ type: 'boisson', label: `${drinkQty}x ${effortDrink.nom}`, _id: effortDrink.id, _take: drinkQty });
+                    picks.push({ type: 'boisson', label: `${drinkQty}x ${effortDrink.nom}`, _id: effortDrink.id, _take: drinkQty, _volMl: Number(effortDrink.volume_ml)||0, _carbsG: Number(effortDrink.glucides_g)||0, _sodiumMg: Number(effortDrink.sodium_mg)||0 });
                   } else {
-                    picks.push({ type: 'boisson', label: `${Math.round(drinkQty * effortVol)} ml boisson d'effort` });
+                    picks.push({ type: 'boisson', label: `${Math.round(drinkQty * effortVol)} ml boisson d'effort`, _id: '__effort__', _take: drinkQty, _volMl: effortVol, _carbsG: Number(effortDrink.carbs_g)||0, _sodiumMg: Number(effortDrink.sodium_mg)||0 });
                   }
                 } else if (drinkQty > 0 && !effortDrink) {
-                  picks.push({ type: 'boisson', label: `${Math.round(drinkQty * effortVol)} ml boisson d'effort` });
+                  picks.push({ type: 'boisson', label: `${Math.round(drinkQty * effortVol)} ml boisson d'effort`, _id: '__effort__', _take: drinkQty, _volMl: effortVol, _carbsG: 0, _sodiumMg: 0 });
                 }
               }
 
@@ -1204,19 +1207,32 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   }
                 }
               }
-              if (!picks.length) return '<span class="strategy-muted">-</span>';
+              if (!picks.length) return { html: '<span class="strategy-muted">-</span>', text: '', waterMl: 0, carbsG: 0, sodiumMg: 0 };
               const order = ['gel','barre','solide','boisson','capsule','autre'];
               const groupsByType = {};
               for (const pk of picks) { const k=(pk.type||'autre').toLowerCase(); (groupsByType[k]=groupsByType[k]||[]).push(pk.label); }
               const labelType = {gel:'Gels', barre:'Barres', solide:'Solide', boisson:'Boisson', capsule:'Capsules', autre:'Autres'};
               const lines = order.filter(k=>groupsByType[k]).map(k=>`<div><strong>${labelType[k]||esc(k)}:</strong> ${groupsByType[k].map(esc).join(', ')}</div>`);
               for (const k of Object.keys(groupsByType)) { if (!order.includes(k)) lines.push(`<div><strong>${esc(k)}:</strong> ${groupsByType[k].map(esc).join(', ')}</div>`); }
-              return `<div style="font-size:12px;line-height:1.6">${lines.join('')}</div>`;
+              // totals from picks
+              let totalWaterMl = 0, totalCarbsG = 0, totalSodiumMg = 0;
+              for (const pk of picks) {
+                const qty = Number(pk._take) || 0;
+                const prod = pk._id && pk._id !== '__water__' && pk._id !== '__effort__' ? products.find(pp => pp.id === pk._id) : null;
+                const vol = (pk._volMl != null ? Number(pk._volMl) : (Number(prod?.volume_ml) || 0));
+                const carbs = (pk._carbsG != null ? Number(pk._carbsG) : (Number(prod?.glucides_g) || 0));
+                const sodium = (pk._sodiumMg != null ? Number(pk._sodiumMg) : (Number(prod?.sodium_mg) || 0));
+                totalWaterMl += vol * qty;
+                totalCarbsG += carbs * qty;
+                totalSodiumMg += sodium * qty;
+              }
+              const text = order.filter(k=>groupsByType[k]).map(k=>`${labelType[k]||k}: ${groupsByType[k].join(', ')}`).concat(Object.keys(groupsByType).filter(k=>!order.includes(k)).map(k=>`${k}: ${groupsByType[k].join(', ')}`)).join('\n');
+              return { html: `<div style="font-size:12px;line-height:1.6">${lines.join('')}</div>`, text, waterMl: Math.round(totalWaterMl), carbsG: Math.round(totalCarbsG), sodiumMg: Math.round(totalSodiumMg) };
             };
             return `
             <div style="overflow:auto;margin-top:10px"><table class="strategy-table">
               <thead><tr><th>Tronçon</th><th>Durée est.</th><th>Eau (ml)</th><th>Glucides (g)</th><th>Sodium (mg)</th><th>Aliments à emporter (suggestion)</th></tr></thead>
-              ${Number(totalCourseKm) > 50 ? `<caption style="caption-side:bottom;text-align:left;padding:8px 0 0"><span class="strategy-muted" style="font-size:12px">Sortie longue (&gt;50 km) : à partir du 50e km, la suggestion limite les solides/barres et privilégie les pâtes de fruits + gels + boissons glucidiques.</span></caption>` : ''}
+              ${Number(totalCourseKm) > 50 ? `<caption style="caption-side:bottom;text-align:left;padding:8px 0 0"><span class="strategy-muted" style="font-size:12px">Sortie longue (&gt;50 km) : à partir du 50e km, la suggestion limite les aliments solides (sauf pâtes de fruits) et privilégie gels, barres, pâtes de fruits et boissons glucidiques.</span></caption>` : ''}
               <tbody>
                 ${groups.map(g => {
                   let durMin=0, water=0, carbs=0, sodium=0;
@@ -1228,13 +1244,24 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                     carbs += Number(n.glucides_g ?? ((Number(n.target_carbs_g_per_h)||0) * d/60)) || 0;
                     sodium += Number(n.sodium_mg ?? ((Number(n.target_sodium_mg_per_h)||0) * d/60)) || 0;
                   }
-                  return `<tr>
+                  const sg = suggestForNeeds(carbs, water, sodium, durMin, g.startKm||0, totalCourseKm);
+                  const gKey = `${gi}__${String(g.from||'').slice(0,30)}__${String(g.to||'').slice(0,30)}`;
+                  const ovMap = (state._nutSugOverrides || {});
+                  const hasOverride = Object.prototype.hasOwnProperty.call(ovMap, gKey);
+                  const shownText = hasOverride ? String(ovMap[gKey] ?? '') : (sg.text || '');
+                  const suggVal = (v, unit) => `<div style="font-size:11px;color:#0f766e;margin-top:2px">Suggestion: <span data-sug-val-${unit}>${Math.round(v||0)}</span> ${unit}</div>`;
+                  const segIds = g.segments.map(s=>Number(s.id)).filter(Boolean).join(',');
+                  return `<tr data-sug-row="${esc(gKey)}" data-sug-startkm="${Number(g.startKm||0)}" data-sug-segids="${esc(segIds)}" data-sug-gi="${gi}">
                     <td><strong>${esc(g.from)} → ${esc(g.to)}</strong></td>
-                    <td>${Math.round(durMin)} min</td>
-                    <td>${Math.round(water)}</td>
-                    <td>${Math.round(carbs)}</td>
-                    <td>${Math.round(sodium)}</td>
-                    <td>${suggestForNeeds(carbs, water, sodium, durMin, g.startKm||0, totalCourseKm)}</td>
+                    <td data-sug-dur="${Math.round(durMin)}">${Math.round(durMin)} min</td>
+                    <td><div><span data-sug-planned-water="${Math.round(water)}">${Math.round(water)}</span> ml</div><div style="font-size:11px;color:#0f766e;margin-top:2px">Suggestion: <span data-sug-suggested-water>${Math.round(sg.waterMl||0)}</span> ml</div></td>
+                    <td><div><span data-sug-planned-carbs="${Math.round(carbs)}">${Math.round(carbs)}</span> g</div><div style="font-size:11px;color:#0f766e;margin-top:2px">Suggestion: <span data-sug-suggested-carbs>${Math.round(sg.carbsG||0)}</span> g</div></td>
+                    <td><div><span data-sug-planned-sodium="${Math.round(sodium)}">${Math.round(sodium)}</span> mg</div><div style="font-size:11px;color:#0f766e;margin-top:2px">Suggestion: <span data-sug-suggested-sodium>${Math.round(sg.sodiumMg||0)}</span> mg</div></td>
+                    <td>
+                      <div style="font-size:11px;color:#64748b;margin-bottom:4px">${hasOverride ? 'Suggestion modifiée (éditable)' : 'Suggestion (éditable)'}${hasOverride ? ` <button type="button" class="btn btn-secondary btn-sm" data-sug-reset="${esc(gKey)}" style="padding:0 6px;font-size:10px">Réinitialiser</button>` : ''}</div>
+                      <textarea data-sug-edit="${esc(gKey)}" data-sug-auto="${esc(sg.text || '')}" rows="3" style="width:100%;min-width:220px;font-size:12px;line-height:1.4;padding:6px;border:1px solid #cbd5e1;border-radius:6px;resize:vertical">${esc(shownText)}</textarea>
+                      <div class="strategy-muted" data-sug-status="${esc(gKey)}" style="font-size:11px;min-height:1.1em;margin-top:2px"></div>
+                    </td>
                   </tr>`;
                 }).join('')}
               </tbody>
@@ -1314,15 +1341,15 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               const carbProducts = products.filter(p => Number(p.glucides_g) > 0);
               let carbOrder;
               if (lateLongRace) {
-                // Sortie longue >50km et segment >=50km: limiter les solides, privilégier pâtes de fruits + gels + boissons glucidiques.
+                // Sortie longue >50km et segment >=50km: limiter les aliments solides (type solide), garder gels/barres/pâtes de fruits.
                 const gels = byType('gel').filter(p => Number(p.glucides_g) > 0);
                 const fruitPastes = carbProducts.filter(p => isFruitPaste(p) && String(p.type_produit||'').toLowerCase() !== 'boisson');
-                const drinkCarbs = byType('boisson').filter(p => Number(p.glucides_g) > 0);
                 const bars = byType('barre').filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
+                const drinkCarbs = byType('boisson').filter(p => Number(p.glucides_g) > 0);
                 const solidsOther = byType('solide').filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
                 const othersCarb = others.filter(p => Number(p.glucides_g) > 0 && !isFruitPaste(p));
                 const seen = new Set();
-                carbOrder = [...gels, ...fruitPastes, ...drinkCarbs, ...bars, ...solidsOther, ...othersCarb].filter(p => {
+                carbOrder = [...gels, ...fruitPastes, ...bars, ...drinkCarbs, ...solidsOther, ...othersCarb].filter(p => {
                   const id = p.id ?? p.nom; if (seen.has(id)) return false; seen.add(id); return true;
                 });
               } else {
@@ -1340,7 +1367,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               for (const p of [...byType('solide'), ...byType('barre'), ...byType('gel'), ...others]) {
                 const t = String(p.type_produit||'').toLowerCase();
                 if (t === 'boisson' || t === 'capsule') continue;
-                if (lateLongRace && !isFruitPaste(p) && (t === 'solide' || t === 'barre')) continue; // après 50km: éviter solides/barres (sauf pâtes de fruits)
+                if (lateLongRace && !isFruitPaste(p) && t === 'solide') continue; // après 50km: limiter aliments solides (sauf pâtes de fruits) ; barres/gels OK
                 if (!out.has(p.id)) out.set(p.id, 1);
               }
               // 1) Hydratation d'abord (conditionne les boissons d'effort) => sodium prioritaire via boisson d'effort
@@ -2653,6 +2680,60 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     });
 
     const nutMsg = () => root.querySelector('[data-nut-editor-msg]');
+    // Nutrition suggestion overrides (editable per group)
+    const _nutStrat = (state.strategies || []).find(s => s.name === state.selectedScenario) || (state.strategies || []).find(s => s.is_selected) || (state.strategies || [])[0] || null;
+    const _nutStratKey = String(_nutStrat?.id || state.selectedScenario || '');
+    if (state._nutSugOverrides === undefined || state._nutSugOverridesScenario !== _nutStratKey) {
+      state._nutSugOverrides = { ...(((_nutStrat?.parameters_json || {}).nutrition_group_suggestions) || {}) };
+      state._nutSugOverridesScenario = _nutStratKey;
+    }
+    root.querySelectorAll('[data-sug-edit]').forEach(ta => {
+      ta.addEventListener('input', () => {
+        const k = ta.getAttribute('data-sug-edit');
+        state._nutSugOverrides = { ...(state._nutSugOverrides || {}), [k]: ta.value };
+        const stEl = root.querySelector(`[data-sug-status="${CSS.escape(k)}"]`);
+        if (stEl) stEl.textContent = 'Modifié...';
+        clearTimeout(ta._sugTimer);
+        ta._sugTimer = setTimeout(async () => {
+          try {
+            const strat = (state.strategies || []).find(s => s.name === state.selectedScenario) || (state.strategies || []).find(s => s.is_selected) || (state.strategies || [])[0];
+            if (!strat) return;
+            const params = { ...(strat.parameters_json || {}), nutrition_group_suggestions: { ...((strat.parameters_json||{}).nutrition_group_suggestions||{}), ...(state._nutSugOverrides||{}) } };
+            await updateStrategy(roadbook.id, strat.id, { parameters_json: params });
+            strat.parameters_json = params;
+            if (stEl) stEl.textContent = 'Suggestion sauvegardée';
+          } catch (e) {
+            if (stEl) stEl.textContent = `Erreur: ${e?.data?.detail || e?.message || 'inconnue'}`;
+          }
+        }, 800);
+      });
+    });
+    root.querySelectorAll('[data-sug-reset]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const k = btn.getAttribute('data-sug-reset');
+        const ta = root.querySelector(`[data-sug-edit="${CSS.escape(k)}"]`);
+        const auto = ta?.getAttribute('data-sug-auto') || '';
+        const next = { ...(state._nutSugOverrides || {}) };
+        delete next[k];
+        state._nutSugOverrides = next;
+        if (ta) ta.value = auto;
+        const stEl = root.querySelector(`[data-sug-status="${CSS.escape(k)}"]`);
+        if (stEl) stEl.textContent = 'Réinitialisation...';
+        try {
+          const strat = (state.strategies || []).find(s => s.name === state.selectedScenario) || (state.strategies || []).find(s => s.is_selected) || (state.strategies || [])[0];
+          if (!strat) return;
+          const m = { ...((strat.parameters_json||{}).nutrition_group_suggestions||{}) };
+          delete m[k];
+          const params = { ...(strat.parameters_json || {}), nutrition_group_suggestions: m };
+          await updateStrategy(roadbook.id, strat.id, { parameters_json: params });
+          strat.parameters_json = params;
+          render();
+        } catch (e) {
+          if (stEl) stEl.textContent = `Erreur: ${e?.data?.detail || e?.message || 'inconnue'}`;
+        }
+      });
+    });
+
     root.querySelectorAll('[data-nut-save]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const segmentId = Number(btn.getAttribute('data-nut-save'));
@@ -2688,6 +2769,34 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         state.nutActualDetail = { ...(state.nutActualDetail || {}), [k]: !state.nutActualDetail?.[k] };
         render();
       });
+    });
+
+    // Real-time update of nutrition strategy summary planned totals when detail inputs change
+    const updateSugSummaryFromInputs = () => {
+      root.querySelectorAll('[data-sug-row]').forEach(row => {
+        const ids = (row.getAttribute('data-sug-segids') || '').split(',').map(x=>Number(x)).filter(Boolean);
+        if (!ids.length) return;
+        let water=0, carbs=0, sodium=0, durMin=0;
+        ids.forEach(id => {
+          const r = root.querySelector(`[data-nut-row="${id}"]`);
+          if (!r) return;
+          const g = (name) => { const v = r.querySelector(`[data-nut-field="${name}"]`)?.value; const n = Number(v); return (v !== '' && v != null && Number.isFinite(n)) ? n : 0; };
+          const d = g('duree_estimee_min');
+          durMin += d;
+          water += g('eau_ml');
+          carbs += g('glucides_g');
+          sodium += g('sodium_mg');
+        });
+        const set = (attr, val) => { const el = row.querySelector(`[${attr}]`); if (el) el.textContent = String(Math.round(val)); };
+        set('data-sug-planned-water', water);
+        set('data-sug-planned-carbs', carbs);
+        set('data-sug-planned-sodium', sodium);
+        const durCell = row.querySelector('[data-sug-dur]'); if (durCell) durCell.textContent = `${Math.round(durMin)} min`;
+      });
+    };
+    root.querySelectorAll('[data-nut-field]').forEach(inp => {
+      inp.addEventListener('input', updateSugSummaryFromInputs);
+      inp.addEventListener('change', updateSugSummaryFromInputs);
     });
 
     // +/- and checkbox behavior for actual nutrition groups

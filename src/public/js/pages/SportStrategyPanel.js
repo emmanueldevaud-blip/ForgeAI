@@ -1073,7 +1073,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             const totalCourseKm = Number(rb?.distance_km || (_selScenario?.parameters_json?.distance_km) || (cps.length ? cps[cps.length-1]?.km_cumule : 0) || 0) || 0;
             if (!groups.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>';
             const suggestForNeeds = (carbsNeed, waterNeed, sodiumNeed, durMin = 0, startKm = 0, totalCourseKm = 0) => {
-              if (!products.length) return '<span class="strategy-muted">Aucun produit sélectionné</span>';
+              if (!products.length) return { html: '<span class="strategy-muted">Aucun produit sélectionné</span>', text: '', waterMl: 0, carbsG: 0, sodiumMg: 0 };
               const byType = (t) => products.filter(p => String(p.type_produit||'').toLowerCase() === t);
               const others = products.filter(p => !['boisson','gel','solide','barre','capsule'].includes(String(p.type_produit||'').toLowerCase()));
               const picks = [];

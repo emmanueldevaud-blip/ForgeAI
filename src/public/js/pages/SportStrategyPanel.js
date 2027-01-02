@@ -1399,7 +1399,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                   <td>${Math.round(d.actualSodium)} / ${Math.round(d.sodium)} mg<div style="font-size:11px;color:${statusColor(sgp)}">${fmtSigned(sgp,1)}%</div></td>
                   <td>${badge(wgp)}</td>
                   <td><button type="button" class="btn btn-secondary btn-sm" data-nut-detail="${d.gi}">${detailOpen?'Masquer':'Voir détail'}</button></td>
-                </tr>${detailOpen ? `<tr><td colspan="6" style="background:#f8fafc"><div style="font-size:12px;color:#475569">Durée estimée: ${Math.round(d.durMin)} min. Notes: ${esc(d.actual.notes || '—')}. ${d.entered?'Données saisies.':'Aucune saisie réelle (exclu des totaux globaux).'} </div></td></tr>` : ''}`;
+                </tr>${detailOpen ? `<tr><td colspan="6" style="background:#f8fafc;padding:10px">${ravitaillementGroupHtml(d)}</td></tr>` : ''}`;
               }).join('');
 
               const takeaways = [];
@@ -1443,24 +1443,17 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                     <tbody>${rows || '<tr><td colspan="6" class="strategy-muted">Aucun tronçon.</td></tr>'}</tbody>
                   </table></div>
                 </div>
-                                <div style="margin-top:18px">
-                  <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
-                    <div style="font-weight:700">Saisie réelle par ravitaillement</div>
-                    <span class="strategy-muted" style="font-size:12px">Coche / ajuste les quantités consommées</span>
-                  </div>
-                  ${ravitaillementsHtml()}
-                </div>
-<div style="margin-top:18px;background:#0f172a;color:#e2e8f0;border-radius:14px;padding:16px">
+                                <div style="margin-top:18px;background:#0f172a;color:#e2e8f0;border-radius:14px;padding:16px">
                   <div style="font-weight:700;margin-bottom:8px">À retenir</div>
                   <ul style="margin:0;padding-left:18px;line-height:1.7">${takeaways.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
                 </div>`;
             };
 
-            function ravitaillementsHtml() {
+            function ravitaillementGroupHtml(d) {
+              if (!d) return '';
               if (!groups.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>';
               if (!products.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun aliment sélectionné en Paramètres.</p>';
-              return groupData.map((d) => {
-                const g = d.g;
+              const g = d.g;
                 const rows = typeKeys.map(k => (groupedProducts[k] || []).map(p => {
                   const planned = Math.max(0, Number(d.plannedQty.get(p.id) || 0) || 0);
                   const hasKey = Object.prototype.hasOwnProperty.call(d.items, String(p.id)) || Object.prototype.hasOwnProperty.call(d.items, p.id);
@@ -1514,7 +1507,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                     </div>
                   </div>
                 </div>`;
-              }).join('');
             };
 
             const evolutionHtml = () => {

@@ -1,7 +1,7 @@
 ﻿import { router, createAuthGuard, createNotFoundPage, createForbiddenPage } from './router/router.js?v=2';
 import { authStore } from './stores/auth.js';
 import { modulesStore } from './stores/modules.js';
-import { AppShell } from './components/AppShell.js?v=11';
+import { AppShell } from './components/AppShell.js?v=12';
 import { createModulePlaceholderPage } from './pages/ModulePlaceholder.js?v=3';
 import { createLoginPage } from './pages/LoginPage.js?v=1';
 import { createRegisterPage } from './pages/RegisterPage.js';
@@ -43,7 +43,7 @@ import { createSportDashboardPage } from './pages/SportDashboardPage.js?v=6';
 import { createSportActivitiesPage } from './pages/SportActivitiesPage.js?v=4';
 import { createSportGarminPage } from './pages/SportGarminPage.js?v=5';
 import { createSportHealthPage } from './pages/SportHealthPage.js?v=2';
-import { createSportGoalsPage } from './pages/SportGoalsPage.js?v=25';
+import { createSportGoalsPage } from './pages/SportGoalsPage.js?v=26';
 import { createSportTrainingPlanPage } from './pages/SportTrainingPlanPage.js?v=1';
 import { createAgendaPage } from './pages/AgendaPage.js?v=78';
 import { createAgendaSettingsPage } from './pages/AgendaSettingsPage.js?v=5';

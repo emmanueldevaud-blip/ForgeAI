@@ -216,7 +216,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     productSelectionDirty: false,
     analysis: { loading: false, error: null, activities: [], selectedActivityId: null, applied: '', segmentLoading: false, segmentError: null, segmentAnalysis: null, segmentActivityId: null },
     coach: { messages: [], loading: false, sending: false, error: null, conversationId: null, draft: '', autoKey: null, autoLoading: false, open: false },
-    nutritionSubTab: 'synthese',
     nutActualMsg: null,
     nutActualDetail: {},
   };
@@ -1343,9 +1342,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
             const statusColor = (gp) => { if (gp==null) return '#94a3b8'; const a=Math.abs(gp); if (a<=10) return '#16a34a'; if (a<=25) return '#d97706'; return '#dc2626'; };
             const statusBg = (gp) => { if (gp==null) return '#f1f5f9'; const a=Math.abs(gp); if (a<=10) return '#dcfce7'; if (a<=25) return '#fef3c7'; return '#fee2e2'; };
             const statusLabel = (gp) => { if (gp==null) return 'Non renseigné'; const a=Math.abs(gp); if (a<=10) return 'Proche'; if (a<=25) return 'À surveiller'; return 'Écart important'; };
-
-            const sub = (['synthese','ravitaillements'].includes(state.nutritionSubTab)) ? state.nutritionSubTab : 'synthese';
-            const subBtn = (key, label) => `<button type="button" class="tab-button ${sub===key?'tab-button--active':''}" data-nut-subtab="${key}" aria-selected="${sub===key?'true':'false'}">${label}</button>`;
             const roadbookCompleted = !isFutureCourse;
             const completionLabel = roadbookCompleted ? 'Course termin?e' : 'Course ? venir';
             const goalDate = state.roadbook?.goal_date || state.roadbook?.date || state.roadbook?.race_date || '';
@@ -1447,13 +1443,20 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
                     <tbody>${rows || '<tr><td colspan="6" class="strategy-muted">Aucun tronçon.</td></tr>'}</tbody>
                   </table></div>
                 </div>
-                <div style="margin-top:18px;background:#0f172a;color:#e2e8f0;border-radius:14px;padding:16px">
+                                <div style="margin-top:18px">
+                  <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
+                    <div style="font-weight:700">Saisie réelle par ravitaillement</div>
+                    <span class="strategy-muted" style="font-size:12px">Coche / ajuste les quantités consommées</span>
+                  </div>
+                  ${ravitaillementsHtml()}
+                </div>
+<div style="margin-top:18px;background:#0f172a;color:#e2e8f0;border-radius:14px;padding:16px">
                   <div style="font-weight:700;margin-bottom:8px">À retenir</div>
                   <ul style="margin:0;padding-left:18px;line-height:1.7">${takeaways.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
                 </div>`;
             };
 
-            const ravitaillementsHtml = () => {
+            function ravitaillementsHtml() {
               if (!groups.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun segment disponible. Recalcule d\'abord.</p>';
               if (!products.length) return '<p class="strategy-muted" style="margin-top:8px">Aucun aliment sélectionné en Paramètres.</p>';
               return groupData.map((d) => {
@@ -1618,13 +1621,8 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
               <div class="strategy-muted">${esc(state.roadbook?.name || '')}${goalDate ? ` · ${esc(String(goalDate))}` : ''}${(state.roadbook?.dplus_m||state.roadbook?.denivele_positif_total_m)?` · D+ ${Math.round(Number(state.roadbook.dplus_m || state.roadbook.denivele_positif_total_m))} m`:''}</div>
             </div>
           </div>
-          <div class="sport-tabs" style="margin-top:12px">
-            ${subBtn('synthese','Synthèse')}
-            ${subBtn('ravitaillements','Ravitaillements')}
-          </div>
-          <p class="strategy-muted" id="nut-actual-msg" style="margin:8px 0 0;min-height:0"></p>
-          <div data-nut-subtab-panel="synthese" style="display:${sub==='synthese'?'block':'none'}">${syntheseHtml()}${evolutionHtml()}</div>
-          <div data-nut-subtab-panel="ravitaillements" style="display:${sub==='ravitaillements'?'block':'none'}">${ravitaillementsHtml()}</div>
+          <p class="strategy-muted" id="nut-actual-msg" style="margin:8px 0 0;min-height:1.2em">${esc(state.nutActualMsg || '')}</p>
+          <div data-nut-analysis-content>${syntheseHtml()}${evolutionHtml()}</div>
           `;
           })()}
         </div></div>
@@ -2577,13 +2575,6 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     });
 
     const nutActualMsg = () => root.querySelector('#nut-actual-msg');
-
-    root.querySelectorAll('[data-nut-subtab]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.nutritionSubTab = btn.getAttribute('data-nut-subtab') || 'synthese';
-        render();
-      });
-    });
     root.querySelectorAll('[data-nut-detail]').forEach(btn => {
       btn.addEventListener('click', () => {
         const k = String(btn.getAttribute('data-nut-detail'));
@@ -2648,10 +2639,40 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     // Auto-save real nutrition (no manual save button, no recalc/compare/full reload)
     const _nutSaveTimers = new Map();
     const _nutSaveInflight = new Map();
+
+    const collectActualFromGroup = (group) => {
+      const items = {};
+      group.querySelectorAll('[data-actual-qty]').forEach(inp => {
+        const pid = inp.getAttribute('data-actual-qty');
+        const chk = group.querySelector(`[data-actual-check="${CSS.escape(String(pid))}"]`);
+        const entered = !!chk?.checked;
+        if (!entered) return; // not entered => absent
+        const qty = Math.max(0, Math.round(Number(inp.value || 0) || 0));
+        items[String(pid)] = qty; // 0 is valid (explicitly entered as 0)
+      });
+      const notes = strOrNull(group.querySelector('[data-actual-notes]')?.value ?? '');
+      return { items, notes };
+    };
+
+    const applyActualToState = (group) => {
+      if (!group) return;
+      const segmentId = Number(group.getAttribute('data-segment-id'));
+      if (!Number.isFinite(segmentId)) return;
+      const actual = collectActualFromGroup(group);
+      const nutId = group.getAttribute('data-nut-id');
+      const idx = (state.nutrition || []).findIndex(x => Number(x.segment_id) === segmentId);
+      const merged = { ...(idx >= 0 ? state.nutrition[idx] : {}), segment_id: segmentId, actual_plan_json: actual };
+      if (nutId && !merged.id) merged.id = Number(nutId);
+      if (idx >= 0) state.nutrition[idx] = merged; else (state.nutrition = state.nutrition || []).push(merged);
+      state.nutActualMsg = '';
+      return actual;
+    };
+
     const queueActualSave = (group, delay = 700) => {
       if (!group) return;
       const gi = group.getAttribute('data-actual-group') || '';
-      const statusEl = group.querySelector(`[data-actual-status="${gi}"]`) || nutActualMsg();
+      state.nutActualMsg = 'Enregistrement…';
+      const statusEl = root.querySelector(`[data-actual-status="${gi}"]`) || nutActualMsg();
       if (statusEl) statusEl.textContent = 'Enregistrement…';
       const prev = _nutSaveTimers.get(gi);
       if (prev) clearTimeout(prev);
@@ -2662,17 +2683,7 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
         const job = prevInflight.catch(() => {}).then(async () => {
           const nutId = group.getAttribute('data-nut-id');
           const segmentId = Number(group.getAttribute('data-segment-id'));
-          const items = {};
-          group.querySelectorAll('[data-actual-qty]').forEach(inp => {
-            const pid = inp.getAttribute('data-actual-qty');
-            const chk = group.querySelector(`[data-actual-check="${CSS.escape(String(pid))}"]`);
-            const entered = !!chk?.checked;
-            if (!entered) return; // not entered => absent
-            const qty = Math.max(0, Math.round(Number(inp.value || 0) || 0));
-            items[String(pid)] = qty; // 0 is valid (explicitly entered as 0)
-          });
-          const notes = strOrNull(group.querySelector('[data-actual-notes]')?.value ?? '');
-          const actual = { items, notes };
+          const actual = collectActualFromGroup(group);
           let saved;
           if (nutId) {
             saved = await updateNutritionSegment(roadbook.id, Number(nutId), { actual_plan_json: actual });
@@ -2684,12 +2695,13 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
           const merged = { ...(idx >= 0 ? state.nutrition[idx] : {}), ...(saved || {}), segment_id: segIdNum, actual_plan_json: actual };
           if (idx >= 0) state.nutrition[idx] = merged; else (state.nutrition = state.nutrition || []).push(merged);
           if (merged.id) group.setAttribute('data-nut-id', String(merged.id));
-          state.nutActualMsg = '';
-          const s = group.querySelector(`[data-actual-status="${gi}"]`) || nutActualMsg();
-          if (s) s.textContent = 'Enregistré automatiquement';
+          state.nutActualMsg = 'Enregistré automatiquement';
+          const s = root.querySelector(`[data-actual-status="${gi}"]`) || nutActualMsg();
+          if (s) s.textContent = state.nutActualMsg;
         }).catch((e) => {
-          const s = group.querySelector(`[data-actual-status="${gi}"]`) || nutActualMsg();
-          if (s) s.textContent = `Erreur enregistrement: ${e?.data?.detail || e?.message || 'inconnue'}`;
+          state.nutActualMsg = `Erreur enregistrement: ${e?.data?.detail || e?.message || 'inconnue'}`;
+          const s = root.querySelector(`[data-actual-status="${gi}"]`) || nutActualMsg();
+          if (s) s.textContent = state.nutActualMsg;
         });
         _nutSaveInflight.set(gi, job);
         await job;
@@ -2699,12 +2711,12 @@ export async function openStrategyPanel({ roadbook, goal = null, goals = [], sea
     // Bind auto-save triggers on actual nutrition groups
     root.querySelectorAll('[data-actual-group]').forEach(group => {
       group.querySelectorAll('[data-actual-qty],[data-actual-notes]').forEach(inp => {
-        inp.addEventListener('input', () => queueActualSave(group, 800));
-        inp.addEventListener('change', () => queueActualSave(group, 0));
+        inp.addEventListener('input', () => { applyActualToState(group); queueActualSave(group, 800); });
+        inp.addEventListener('change', () => { applyActualToState(group); queueActualSave(group, 0); render(); });
       });
       group.querySelectorAll('[data-actual-check],[data-actual-inc],[data-actual-dec]').forEach(el => {
-        el.addEventListener('click', () => queueActualSave(group, 250));
-        el.addEventListener('change', () => queueActualSave(group, 250));
+        el.addEventListener('click', () => { applyActualToState(group); queueActualSave(group, 250); render(); });
+        el.addEventListener('change', () => { applyActualToState(group); queueActualSave(group, 250); render(); });
       });
     });
     // Params tab handlers

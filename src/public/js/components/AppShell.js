@@ -1,5 +1,5 @@
 ﻿import { Sidebar } from './Sidebar.js?v=3';
-import { Header } from './Header.js?v=4';
+import { Header } from './Header.js?v=5';
 import { MainContent } from './MainContent.js';
 import { MobileSidebar } from './MobileSidebar.js?v=3';
 import { authStore } from '../stores/auth.js';
@@ -262,10 +262,13 @@ export class AppShell {
   }
 
   _handleResize() {
-    const isMobile = window.innerWidth <= 1024;
+    const isMobile = window.innerWidth <= 1199;
     const sidebar = document.getElementById('sidebar');
     if (sidebar) {
       sidebar.classList.toggle('sidebar--mobile-hidden', isMobile);
+    }
+    if (!isMobile) {
+      this.mobileSidebar?.close();
     }
   }
 

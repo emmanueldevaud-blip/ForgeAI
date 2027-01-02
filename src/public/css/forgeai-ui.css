@@ -118,6 +118,164 @@ button, input, select, textarea { font: inherit; }
 
 .intendance-expenses-page > .admin-tabs { margin-bottom: var(--spacing-4); }
 .intendance-dashboard-page .intendance-dashboard-tabs { margin: 0 0 var(--spacing-4); }
+
+/* Theme toggle */
+.header-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.header-theme-btn:hover { background: var(--color-surface-hover); color: var(--color-text-primary); }
+.header-theme-btn .icon-theme-sun { display: none; }
+.header-theme-btn .icon-theme-moon { display: inline-flex; }
+.header-theme-btn.is-dark .icon-theme-sun { display: inline-flex; }
+.header-theme-btn.is-dark .icon-theme-moon { display: none; }
+
+/* Global responsive safeguards */
+html, body { overflow-x: clip; }
+body { min-width: 0; }
+img, video, canvas, svg { max-width: 100%; }
+iframe { max-width: 100%; }
+pre { max-width: 100%; overflow: auto; }
+.main-content { min-width: 0; overflow-x: clip; }
+.page-content, .page-header, .page-body, .card, .card-body, .card-header { min-width: 0; max-width: 100%; }
+.page-header { flex-wrap: wrap; }
+.page-header-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-2); }
+.table-wrapper, .table-container, .table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+.table-wrapper > table, .table-container > table, .table-responsive > table { min-width: max(100%, 640px); }
+@supports not (overflow: clip) {
+  html, body, .main-content { overflow-x: hidden; }
+}
+
+/* Modals / drawers on small screens */
+.modal, .modal-dialog, .modal-content { max-width: 100%; }
+.modal-body { overflow-x: auto; }
+
+@media (max-width: 767px) {
+  .page-content { padding: var(--spacing-4); }
+  .page-header { flex-direction: column; align-items: stretch; }
+  .page-header-actions { width: 100%; }
+  .page-header-actions .btn, .page-header-actions button { flex: 1 1 auto; }
+  .page-filters, .page-toolbar, .filters-row { flex-direction: column; align-items: stretch; }
+  .page-filters > .filter-group, .page-toolbar > .filter-group, .filters-row > * { min-width: 0; width: 100%; }
+  .modal-content, .modal-dialog { width: min(100vw - 2rem, 100%); margin-inline: auto; }
+  .form-row, .form-grid, .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr !important; }
+  .detail-grid, .details-grid { grid-template-columns: 1fr !important; }
+}
+@media (max-width: 480px) {
+  .page-content { padding: var(--spacing-3); }
+  .btn { max-width: 100%; }
+}
+
+/* Dark-mode compatibility for native controls and common hardcoded surfaces */
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea {
+  background-color: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  border-color: var(--color-border-medium);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) input,
+  :root:not([data-theme="light"]) select,
+  :root:not([data-theme="light"]) textarea {
+    background-color: var(--color-bg-primary);
+    color: var(--color-text-primary);
+    border-color: var(--color-border-medium);
+  }
+}
+
+/* Safety net for hardcoded white cards in dark mode (common pattern) */
+:root[data-theme="dark"] .card,
+:root[data-theme="dark"] .modal-content,
+:root[data-theme="dark"] .dropdown-menu,
+:root[data-theme="dark"] .panel,
+:root[data-theme="dark"] .table-wrapper,
+:root[data-theme="dark"] .table-container,
+:root[data-theme="dark"] .table-responsive {
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  border-color: var(--color-border-light);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .card,
+  :root:not([data-theme="light"]) .modal-content,
+  :root:not([data-theme="light"]) .dropdown-menu,
+  :root:not([data-theme="light"]) .panel,
+  :root:not([data-theme="light"]) .table-wrapper,
+  :root:not([data-theme="light"]) .table-container,
+  :root:not([data-theme="light"]) .table-responsive {
+    background: var(--color-surface-raised);
+    color: var(--color-text-primary);
+    border-color: var(--color-border-light);
+  }
+}
+
+/* Broad dark-mode safety net for modules with hardcoded light colors */
+:root[data-theme="dark"] .cm-ig-studio,
+:root[data-theme="dark"] .am-page,
+:root[data-theme="dark"] .garmin-quick-flow,
+:root[data-theme="dark"] .garmin-quick-header { color: var(--color-text-primary); }
+:root[data-theme="dark"] .cm-ig-post-head,
+:root[data-theme="dark"] .cm-ig-caption,
+:root[data-theme="dark"] .cm-ig-time,
+:root[data-theme="dark"] .cm-ig-media { background: var(--color-surface-raised); color: var(--color-text-primary); }
+:root[data-theme="dark"] .garmin-quick-step,
+:root[data-theme="dark"] .garmin-audio-proposal,
+:root[data-theme="dark"] .garmin-style-card,
+:root[data-theme="dark"] .am-kpi,
+:root[data-theme="dark"] .am-empty { background: var(--color-surface-raised) !important; color: var(--color-text-primary) !important; border-color: var(--color-border-light) !important; }
+:root[data-theme="dark"] .garmin-quick-header p,
+:root[data-theme="dark"] .garmin-step-heading p,
+:root[data-theme="dark"] .garmin-style-card small,
+:root[data-theme="dark"] .garmin-music-main small,
+:root[data-theme="dark"] .garmin-excerpt small,
+:root[data-theme="dark"] .garmin-empty-music,
+:root[data-theme="dark"] .garmin-audio-proposals > p,
+:root[data-theme="dark"] .garmin-audio-proposals > small,
+:root[data-theme="dark"] .garmin-audio-proposal-main small,
+:root[data-theme="dark"] .garmin-audio-proposal-main em { color: var(--color-text-muted) !important; }
+:root[data-theme="dark"] .garmin-style-card strong,
+:root[data-theme="dark"] .garmin-audio-proposal-heading strong,
+:root[data-theme="dark"] .garmin-audio-proposal-main strong,
+:root[data-theme="dark"] .am-tab { color: var(--color-text-primary) !important; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cm-ig-studio,
+  :root:not([data-theme="light"]) .am-page,
+  :root:not([data-theme="light"]) .garmin-quick-flow,
+  :root:not([data-theme="light"]) .garmin-quick-header { color: var(--color-text-primary); }
+  :root:not([data-theme="light"]) .cm-ig-post-head,
+  :root:not([data-theme="light"]) .cm-ig-caption,
+  :root:not([data-theme="light"]) .cm-ig-time,
+  :root:not([data-theme="light"]) .cm-ig-media { background: var(--color-surface-raised); color: var(--color-text-primary); }
+  :root:not([data-theme="light"]) .garmin-quick-step,
+  :root:not([data-theme="light"]) .garmin-audio-proposal,
+  :root:not([data-theme="light"]) .garmin-style-card,
+  :root:not([data-theme="light"]) .am-kpi,
+  :root:not([data-theme="light"]) .am-empty { background: var(--color-surface-raised) !important; color: var(--color-text-primary) !important; border-color: var(--color-border-light) !important; }
+  :root:not([data-theme="light"]) .garmin-quick-header p,
+  :root:not([data-theme="light"]) .garmin-step-heading p,
+  :root:not([data-theme="light"]) .garmin-style-card small,
+  :root:not([data-theme="light"]) .garmin-music-main small,
+  :root:not([data-theme="light"]) .garmin-excerpt small,
+  :root:not([data-theme="light"]) .garmin-empty-music,
+  :root:not([data-theme="light"]) .garmin-audio-proposals > p,
+  :root:not([data-theme="light"]) .garmin-audio-proposals > small,
+  :root:not([data-theme="light"]) .garmin-audio-proposal-main small,
+  :root:not([data-theme="light"]) .garmin-audio-proposal-main em { color: var(--color-text-muted) !important; }
+  :root:not([data-theme="light"]) .garmin-style-card strong,
+  :root:not([data-theme="light"]) .garmin-audio-proposal-heading strong,
+  :root:not([data-theme="light"]) .garmin-audio-proposal-main strong,
+  :root:not([data-theme="light"]) .am-tab { color: var(--color-text-primary) !important; }
+}
 .intendance-dashboard-page .intendance-site-card { grid-column: 1 / -1; }
 
 :where(.status-badge, .badge) {

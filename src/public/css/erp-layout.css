@@ -1131,7 +1131,7 @@
 @media (max-width: 639px) {
   .header {
     padding: 0 var(--spacing-3);
-    gap: var(--spacing-3);
+    gap: var(--spacing-2);
   }
 
   .header-page-title {
@@ -1143,13 +1143,12 @@
     height: 36px;
   }
 
-  .header-search {
-    max-width: none;
+  .header-center {
+    display: none;
   }
 
-  .header-search-input {
-    font-size: var(--font-size-base);
-    padding-left: calc(var(--spacing-4) + 20px + var(--spacing-2));
+  .header-right {
+    gap: var(--spacing-2);
   }
 
   .main-content {

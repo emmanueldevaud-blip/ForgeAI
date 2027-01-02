@@ -161,10 +161,89 @@
 
   --focus-ring: 0 0 0 3px var(--color-primary-light);
   --focus-ring-offset: 2px;
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+    --color-primary: #3b82f6;
+    --color-primary-hover: #60a5fa;
+    --color-primary-light: #1e3a5f;
+    --color-primary-dark: #60a5fa;
+
+    --color-success: #22c55e;
+    --color-success-hover: #4ade80;
+    --color-success-light: #14532d;
+
+    --color-warning: #fbbf24;
+    --color-warning-hover: #fcd34d;
+    --color-warning-light: #78350f;
+
+    --color-danger: #ef4444;
+    --color-danger-hover: #f87171;
+    --color-danger-light: #7f1d1d;
+
+    --color-info: #06b6d4;
+    --color-info-hover: #22d3ee;
+    --color-info-light: #164e63;
+
+    --color-gray-50: #111827;
+    --color-gray-100: #1f2937;
+    --color-gray-200: #374151;
+    --color-gray-300: #4b5563;
+    --color-gray-400: #6b7280;
+    --color-gray-500: #9ca3af;
+    --color-gray-600: #d1d5db;
+    --color-gray-700: #e5e7eb;
+    --color-gray-800: #f3f4f6;
+    --color-gray-900: #f9fafb;
+
+    --color-bg-primary: #111827;
+    --color-bg-secondary: #1f2937;
+    --color-bg-tertiary: #374151;
+    --color-bg-inverse: #f9fafb;
+
+    --color-text-primary: #f9fafb;
+    --color-text-secondary: #e5e7eb;
+    --color-text-tertiary: #d1d5db;
+    --color-text-inverse: #111827;
+    --color-text-muted: #9ca3af;
+
+    --color-border-light: #374151;
+    --color-border-medium: #4b5563;
+    --color-border-dark: #6b7280;
+    --color-border-focus: #3b82f6;
+
+    --color-sidebar-bg: #1f2937;
+    --color-sidebar-border: #374151;
+    --color-sidebar-item-hover: #374151;
+    --color-sidebar-item-active: #1e3a5f;
+    --color-sidebar-item-active-text: #93c5fd;
+    --color-sidebar-text: #e5e7eb;
+    --color-sidebar-text-muted: #9ca3af;
+
+    --color-header-bg: #1f2937;
+    --color-header-border: #374151;
+    --color-header-text: #f9fafb;
+    --color-surface-raised: #1f2937;
+    --color-surface-hover: #374151;
+    --color-text-on-primary: #ffffff;
+    --color-focus-ring: rgba(96, 165, 250, 0.3);
+
+    --color-overlay: rgba(0, 0, 0, 0.7);
+    --color-modal-bg: #1f2937;
+
+    --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.4), 0 4px 6px -4px rgba(0, 0, 0, 0.3);
+    --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.3);
+    --shadow-focus: 0 0 0 3px rgba(59, 130, 246, 0.15);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --color-primary: #3b82f6;
     --color-primary-hover: #60a5fa;
     --color-primary-light: #1e3a5f;
